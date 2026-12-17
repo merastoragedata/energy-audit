@@ -5,6 +5,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;'
 export const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const P = {
+  sld: '<path d="M3 5h18M3 19h18"/><path d="M7 5v4m0 6v4M17 5v14"/><rect x="5.5" y="9" width="3" height="3" rx=".5"/><circle cx="7" cy="14" r="1.2"/><path d="M17 10l2 2"/>',
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/>',
   check: '<path d="m5 12 4.5 4.5L19 7"/>',

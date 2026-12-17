@@ -6,6 +6,7 @@ import { $, $$, esc, icon, toast, modal, countUp, typewrite, sparkline, gauge, a
 import { flowSVG, areaChart, ringSVG, animateRings } from './viz.js';
 import { S, load, isAdmin, isStaff } from './state.js';
 import { entryPage } from './entry.js';
+import { sldPage } from './sld.js';
 import { reviewPage, reportPage, intrPage, planPage, adminPage } from './pages.js';
 
 const app = $('#app');
@@ -15,13 +16,14 @@ const NAV = [
   { id: 'entry', label: 'Enter / edit readings', ic: 'edit' },
   { id: 'review', label: 'Review', ic: 'review', badge: () => S.flags.filter(f => f.Status === 'Open').length },
   { id: 'report', label: 'Monthly report', ic: 'report' },
+  { id: 'sld', label: 'Single line diagram', ic: 'sld' },
   { sec: 'Operations' },
   { id: 'interruptions', label: 'Interruptions', ic: 'flash' },
   { id: 'planning', label: 'Outage planning', ic: 'cal' },
   { sec: 'System', admin: true },
   { id: 'admin', label: 'Admin', ic: 'cog', admin: true },
 ];
-const PAGES = { home: homePage, entry: entryPage, review: reviewPage, report: reportPage, interruptions: intrPage, planning: planPage, admin: adminPage };
+const PAGES = { home: homePage, entry: entryPage, review: reviewPage, report: reportPage, sld: sldPage, interruptions: intrPage, planning: planPage, admin: adminPage };
 
 // ---------- boot ----------
 async function boot() {

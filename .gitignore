@@ -4,3 +4,4 @@ ENERGY-AUDIT-HANDOFF.md
 *.csv
 .env
 .clasprc.json
+*.pdf
