@@ -1,0 +1,155 @@
+// Review queue, monthly report, interruptions register, outage planning, admin.
+import { api, store } from './api.js';
+import { fmt, fmtDate, addDays, iso, DEFAULTS } from './engine.js';
+import { CHANNELS, BAYS, AUDIT_BAYS, BALANCES, INTERRUPTION_TYPES } from './channels.js';
+import { $, $$, esc, icon, toast, modal, download, sparkline } from './ui.js';
+import { S, isStaff, isAdmin, today } from './state.js';
+import { top, reload, route } from './app.js';
+
+const bayName = b => BAYS.find(x => x.bay === b)?.name || b;
+const status = s => `<span class="status ${s === 'Open' || s === 'Requested' ? 'warn' : s === 'Accepted' || s === 'Approved' || s === 'Completed' ? 'good' : s === 'Rejected' ? 'bad' : 'info'}">${esc(s)}</span>`;
+const when = t => t ? new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+
+// ---------- review ----------
+export function reviewPage(main) {
+  const a = S.audit, open = S.flags.filter(f => f.Status === 'Open'), done = S.flags.filter(f => f.Status !== 'Open').slice(-30).reverse();
+  const days = a.dates.slice(-90).map(d => a.day(d)).filter(x => x && (x.bal.SS.loss == null || Math.abs(x.bal.SS.loss) >= a.s.ignoreBelow)).reverse();
+  const flagRow = f => `<tr><td>${esc(fmtDate(String(f.Date).slice(0, 10)))}</td><td>${esc(f.Channel)}</td><td class="r num">${fmt(+f.Value, 2)}</td><td class="small">${esc(f.Check)}</td><td class="small">${esc(f.Reason)}<div class="muted">${esc(f.User)} · ${when(f.Time)}</div></td><td>${status(f.Status)}</td>
+    <td>${f.Status === 'Open' && isStaff() ? `<div class="row"><button class="btn sm" data-fl="${f._row}" data-s="Accepted">${icon('check')} Accept</button><button class="btn sm" data-fl="${f._row}" data-s="Rejected">${icon('x')} Reject</button></div>` : `<a class="btn ghost sm" href="#/entry/${String(f.Date).slice(0, 10)}">Open</a>`}</td></tr>`;
+  main.innerHTML = top('Review', 'Readings saved with a reason, and days outside the band') +
+  `<section class="card" style="margin-bottom:16px"><h3>${icon('review')} Waiting for review <span class="status warn">${open.length}</span><span class="sp"></span><span class="small muted">${isStaff() ? 'Accept keeps the value. Reject: open the date and correct it.' : 'An engineer reviews these.'}</span></h3>
+   ${open.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Reading</th><th class="r">Value</th><th>Check</th><th>Reason</th><th>Status</th><th></th></tr></thead><tbody>${open.map(flagRow).join('')}</tbody></table></div>` : '<div class="empty">Nothing waiting. Calm waters.</div>'}</section>
+  <section class="card" style="margin-bottom:16px"><h3>${icon('alert')} Days outside ±${a.s.ignoreBelow} % · last 90 days <span class="sp"></span><span class="small muted">days under ${a.s.ignoreBelow} % are not listed</span></h3>
+   <div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th class="r">Substation</th><th class="r">400 kV bus</th><th class="r">220 kV bus</th><th class="r">Loading</th><th>Assistant</th></tr></thead><tbody>
+   ${days.map(x => `<tr><td><a href="#/entry/${x.date}">${fmtDate(x.date)}</a></td><td class="r num">${x.bal.SS.loss == null ? '–' : x.bal.SS.loss.toFixed(2) + ' %'}</td><td class="r num">${x.bal.B4.loss == null ? '–' : x.bal.B4.loss.toFixed(2) + ' %'}</td><td class="r num">${x.bal.B2.loss == null ? '–' : x.bal.B2.loss.toFixed(2) + ' %'}</td><td class="r num">${x.loadMW.toFixed(0)} MW</td><td class="small">${esc(a.explain(x.date))}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Every day is within the band.</td></tr>'}</tbody></table></div></section>
+  ${done.length ? `<section class="card"><h3>${icon('check')} Reviewed</h3><div class="scroll"><table class="tbl"><tbody>${done.map(flagRow).join('')}</tbody></table></div></section>` : ''}`;
+  main.onclick = async e => {
+    const b = e.target.closest('[data-fl]'); if (!b) return;
+    b.disabled = true;
+    try { await api.run('resolveFlag', { row: +b.dataset.fl, status: b.dataset.s }); toast(`Marked ${b.dataset.s.toLowerCase()}.`, 'good'); await reload(); route(); } catch (err) { toast(err.message, 'bad'); b.disabled = false; }
+  };
+}
+
+// ---------- monthly report ----------
+export function reportPage(main, ym) {
+  const a = S.audit, months = [];
+  for (const d of a.dates) { const m = d.slice(0, 7); if (!months.includes(m)) months.push(m); }
+  const ok = months.filter(m => { const [y, mo] = m.split('-').map(Number); return a.month(y, mo); }).reverse();
+  ym = ym && ok.includes(ym) ? ym : ok[0];
+  if (!ym) { main.innerHTML = top('Monthly report') + '<div class="card empty">A month needs readings on its last day and on the last day of the month before.</div>'; return; }
+  const [y, m] = ym.split('-').map(Number), r = a.month(y, m), label = new Date(y, m - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  const days = []; for (let d = addDays(r.start, 1); d <= r.end; d = addDays(d, 1)) { const x = a.has(d) ? a.day(d) : null; days.push({ d, x }); }
+  const bal = (k, lab) => { const b = k === 'ICT' ? r.ict : r.bal[k]; return `<tr><td>${lab}</td><td class="r num">${(k === 'ICT' ? b.E : b.I).toFixed(3)}</td><td class="r num">${(k === 'ICT' ? b.I : b.E).toFixed(3)}</td><td class="r num">${b.lossMU.toFixed(3)}</td><td class="r num"><b>${b.loss == null ? '–' : b.loss.toFixed(2) + ' %'}</b></td></tr>`; };
+  main.innerHTML = top('Monthly report', `SS &amp; BUS LOSS · ${label}`, `<select id="ym" aria-label="Month">${ok.map(x => `<option ${x === ym ? 'selected' : ''} value="${x}">${new Date(+x.slice(0, 4), +x.slice(5) - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</option>`).join('')}</select>
+    <button class="btn sm" id="xls">${icon('down')} Excel</button><button class="btn sm" id="csv">${icon('down')} CSV</button><button class="btn sm" id="pdf">${icon('print')} PDF</button>`) +
+  `<div id="rep"><section class="card" style="margin-bottom:16px"><h3>400 kV R.S. Karjat · energy audit · ${label}<span class="sp"></span><span class="small muted">${fmtDate(r.start)} to ${fmtDate(r.end)} readings · average loading ${r.loadMW.toFixed(0)} MW</span></h3>
+   <table class="tbl"><thead><tr><th>Balance</th><th class="r">Import MU</th><th class="r">Export MU</th><th class="r">Loss MU</th><th class="r">Loss</th></tr></thead><tbody>${bal('B4', '400 kV bus')}${bal('B2', '220 kV bus')}${bal('SS', 'Substation')}${bal('ICT', 'ICT (HV in, LV out)')}</tbody></table></section>
+   <div class="grid g2"><section class="card"><h3>Energy by bay</h3><div class="scroll"><table class="tbl"><thead><tr><th>Bay</th><th class="r">Opening</th><th class="r">Closing</th><th class="r">MWh</th><th class="r">Avg MW</th></tr></thead><tbody>
+   ${r.rows.filter(x => x.mwh).map(x => `<tr><td>${esc(x.name)}</td><td class="r num">${fmt(x.start, 2)}</td><td class="r num">${fmt(x.end, 2)}</td><td class="r num">${fmt(x.mwh, 2)}</td><td class="r num">${fmt(x.mwh / 24 / new Date(y, m, 0).getDate(), 1)}</td></tr>`).join('')}</tbody></table></div></section>
+   <section class="card"><h3>Daily losses and loading</h3><div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th class="r">Substation</th><th class="r">400 kV</th><th class="r">220 kV</th><th class="r">MW</th></tr></thead><tbody>
+   ${days.map(({ d, x }) => x ? `<tr><td><a href="#/entry/${d}">${fmtDate(d)}</a></td><td class="r num">${x.bal.SS.loss?.toFixed(2) ?? '–'}</td><td class="r num">${x.bal.B4.loss?.toFixed(2) ?? '–'}</td><td class="r num">${x.bal.B2.loss?.toFixed(2) ?? '–'}</td><td class="r num">${x.loadMW.toFixed(0)}</td></tr>` : `<tr><td><a href="#/entry/${d}">${fmtDate(d)}</a></td><td colspan="4"><span class="status bad">not entered</span></td></tr>`).join('')}</tbody></table></div></section></div></div>`;
+  $('#ym').onchange = e => location.hash = '#/report/' + e.target.value;
+  const sheet = () => {
+    const t = [['400 kV R.S. Karjat – SS & BUS LOSS – ' + label], [], ['Balance', 'Import MU', 'Export MU', 'Loss MU', 'Loss %']];
+    for (const [k, lab] of [['B4', '400 kV bus'], ['B2', '220 kV bus'], ['SS', 'Substation']]) { const b = r.bal[k]; t.push([lab, b.I.toFixed(3), b.E.toFixed(3), b.lossMU.toFixed(3), b.loss?.toFixed(2)]); }
+    t.push(['ICT', r.ict.E.toFixed(3), r.ict.I.toFixed(3), r.ict.lossMU.toFixed(3), r.ict.loss?.toFixed(2)], [], ['Bay', 'Opening', 'Closing', 'MWh']);
+    r.rows.forEach(x => t.push([x.name, x.start, x.end, x.mwh?.toFixed(2)]));
+    t.push([], ['Date', 'Substation %', '400 kV %', '220 kV %', 'Average MW']);
+    days.forEach(({ d, x }) => t.push(x ? [fmtDate(d), x.bal.SS.loss?.toFixed(2), x.bal.B4.loss?.toFixed(2), x.bal.B2.loss?.toFixed(2), x.loadMW.toFixed(0)] : [fmtDate(d), 'not entered']));
+    return t;
+  };
+  $('#csv').onclick = () => download(`Karjat-energy-audit-${ym}.csv`, sheet().map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv');
+  $('#xls').onclick = () => download(`Karjat-energy-audit-${ym}.xls`, `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><table border="1">${sheet().map(r => `<tr>${r.map(c => `<td>${esc(c ?? '')}</td>`).join('')}</tr>`).join('')}</table></body></html>`, 'application/vnd.ms-excel');
+  $('#pdf').onclick = () => window.print();
+}
+
+// ---------- interruptions ----------
+export function intrPage(main, ym) {
+  const months = [...new Set(S.intrRows.map(r => String(r.Date).slice(0, 7)))].sort().reverse();
+  const rows = S.intrRows.filter(r => !ym || String(r.Date).startsWith(ym)).sort((p, q) => String(q.Date).localeCompare(String(p.Date)));
+  const a = S.audit;
+  main.innerHTML = top('Interruptions', 'Outages, trippings and other interruptions, by bay', `<select id="im"><option value="">All months</option>${months.map(m => `<option ${m === ym ? 'selected' : ''}>${m}</option>`).join('')}</select><button class="btn pri sm" id="add">${icon('plus')} Record</button>`) +
+  `<section class="card"><div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Bay</th><th>Type</th><th>From – to</th><th class="r">Hours</th><th>Relay / reason</th><th class="r">MW that day</th><th class="r">7-day MW</th><th>By</th></tr></thead><tbody>
+  ${rows.map(r => { const d = String(r.Date).slice(0, 10), x = a.day(d), l7 = a.has(d) ? a.loading7(d) : null, k = ['I', 'E'].map(s => r.Bay + s).sort((p, q) => ((l7?.mw[q]) || 0) - ((l7?.mw[p]) || 0))[0];
+    return `<tr><td><a href="#/entry/${d}">${fmtDate(d)}</a></td><td>${esc(bayName(r.Bay))}</td><td>${status(r.Type)}</td><td class="small num">${esc(String(r.From || '').slice(-5))} – ${esc(String(r.To || '').slice(-5))}</td><td class="r num">${esc(r['Hours out'])}</td><td class="small">${esc(r['Relay / reason'])}</td><td class="r num">${fmt(x?.mw[k], 1)}</td><td class="r num muted">${fmt(l7?.mw[k], 1)}</td><td class="small muted">${esc(r.User)}</td></tr>`; }).join('') || '<tr><td colspan="9" class="empty">No interruptions recorded. Record them here or on the Enter readings page.</td></tr>'}
+  </tbody></table></div></section>
+  <p class="small muted">The same register feeds the energy audit: an outage tells the checks why a bay and its twin carried different energy.</p>`;
+  $('#im').onchange = e => location.hash = '#/interruptions/' + e.target.value;
+  $('#add').onclick = () => modal(`<h3>${icon('flash')} Record an interruption</h3><form id="fi" style="display:grid;gap:10px">
+    <div class="grid g2"><label class="f">Date<input type="date" name="date" value="${addDays(today(), -1)}" max="${today()}" required></label><label class="f">Bay<select name="bay">${AUDIT_BAYS.map(b => `<option value="${b.bay}">${esc(b.name)}</option>`).join('')}</select></label></div>
+    <label class="f">Type<select name="type">${INTERRUPTION_TYPES.slice(1).map(t => `<option>${t}</option>`).join('')}</select></label>
+    <div class="grid g3"><label class="f">From<input type="time" name="from"></label><label class="f">To<input type="time" name="to"></label><label class="f">Hours out<input name="hours" class="num"></label></div>
+    <div class="grid g2"><label class="f">Relay / reason<input name="relay"></label><label class="f">PTW / permit<input name="ptw"></label></div>
+    <label class="f">Remarks<input name="remarks"></label>
+    <div class="row" style="justify-content:flex-end"><button class="btn" type="button" data-close>Cancel</button><button class="btn pri">Save</button></div></form>`, (card, close) => {
+    $('#fi', card).onsubmit = async e => {
+      e.preventDefault(); const it = Object.fromEntries(new FormData(e.target));
+      if (!it.hours && it.from && it.to) { const [a1, b1] = it.from.split(':').map(Number), [a2, b2] = it.to.split(':').map(Number); let h = (a2 * 60 + b2 - a1 * 60 - b1) / 60; if (h < 0) h += 24; it.hours = h.toFixed(2); }
+      const items = S.intrRows.filter(r => String(r.Date).slice(0, 10) === it.date && r.Bay !== it.bay).map(r => ({ bay: r.Bay, type: r.Type, from: r.From, to: r.To, hours: r['Hours out'], relay: r['Relay / reason'], ptw: r['PTW / permit'], remarks: r.Remarks }));
+      items.push(it);
+      try { await api.run('saveInterruptions', { date: it.date, items }); close(); toast('Interruption saved.', 'good'); await reload(); route(); } catch (err) { toast(err.message, 'bad'); }
+    };
+  });
+}
+
+// ---------- outage planning ----------
+export function planPage(main) {
+  const rows = [...S.plan].sort((p, q) => String(q.From).localeCompare(String(p.From)));
+  main.innerHTML = top('Outage planning', 'Request, approve and track planned shutdowns', `<button class="btn pri sm" id="req">${icon('plus')} Request an outage</button>`) +
+  `<section class="card"><div class="scroll"><table class="tbl"><thead><tr><th>Bay</th><th>From</th><th>To</th><th>Purpose</th><th>Agency</th><th>Status</th><th>Requested by</th><th></th></tr></thead><tbody>
+  ${rows.map(p => `<tr><td>${esc(bayName(p.Bay))}</td><td class="small num">${esc(String(p.From).replace('T', ' '))}</td><td class="small num">${esc(String(p.To).replace('T', ' '))}</td><td>${esc(p.Purpose)}</td><td class="small">${esc(p.Agency)}</td><td>${status(p.Status)}</td><td class="small muted">${esc(p['Requested by'])}</td>
+    <td>${isStaff() && p.Status === 'Requested' ? `<div class="row"><button class="btn sm" data-p="${p.Id}" data-s="Approved">Approve</button><button class="btn sm" data-p="${p.Id}" data-s="Rejected">Reject</button></div>` : p.Status === 'Approved' ? `<button class="btn sm" data-p="${p.Id}" data-s="Completed">Mark completed</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">No planned outages yet.</td></tr>'}
+  </tbody></table></div></section>
+  <p class="small muted">Approved outages appear on the overview. When the outage happens, record it in Interruptions so the energy audit knows.</p>`;
+  $('#req').onclick = () => modal(`<h3>${icon('cal')} Request an outage</h3><form id="fp" style="display:grid;gap:10px">
+    <label class="f">Bay<select name="Bay">${AUDIT_BAYS.map(b => `<option value="${b.bay}">${esc(b.name)}</option>`).join('')}</select></label>
+    <div class="grid g2"><label class="f">From<input type="datetime-local" name="From" required></label><label class="f">To<input type="datetime-local" name="To" required></label></div>
+    <label class="f">Purpose<input name="Purpose" required placeholder="e.g. CT tan-delta testing"></label><label class="f">Agency<input name="Agency"></label><label class="f">Remarks<input name="Remarks"></label>
+    <div class="row" style="justify-content:flex-end"><button class="btn" type="button" data-close>Cancel</button><button class="btn pri">Send request</button></div></form>`, (card, close) => {
+    $('#fp', card).onsubmit = async e => { e.preventDefault(); const it = Object.fromEntries(new FormData(e.target)); if (it.To <= it.From) return toast('End must be after start.', 'bad');
+      try { await api.run('savePlan', { item: it }); close(); toast('Request sent.', 'good'); await reload(); route(); } catch (err) { toast(err.message, 'bad'); } };
+  });
+  main.onclick = async e => { const b = e.target.closest('[data-p]'); if (!b) return; const it = { ...S.plan.find(p => p.Id === b.dataset.p), Status: b.dataset.s };
+    try { await api.run('savePlan', { item: it }); toast(`Outage ${b.dataset.s.toLowerCase()}.`, 'good'); await reload(); route(); } catch (err) { toast(err.message, 'bad'); } };
+}
+
+// ---------- admin ----------
+export async function adminPage(main) {
+  if (!isAdmin()) { main.innerHTML = top('Admin') + '<div class="card empty">Admin only.</div>'; return; }
+  const s = { ...DEFAULTS, ...S.settings };
+  const SET = [['ssAvgLoss', 'Average substation loss, %'], ['b4AvgLoss', 'Average 400 kV bus loss, %'], ['b2AvgLoss', 'Average 220 kV bus loss, %'], ['ignoreBelow', 'Ignore days with loss under, %'], ['alertAbove', 'Alert above, %'], ['ictRatingMVA', 'ICT rating, MVA'], ['pf', 'Power factor for ICT loading'], ['rollover', 'Meter rollover constant']];
+  main.innerHTML = top('Admin', 'Users, settings, data service and the change log') +
+  `<div class="grid g2" style="margin-bottom:16px"><section class="card"><h3>${icon('users')} Users<span class="sp"></span><button class="btn sm" id="nu">${icon('plus')} Add user</button></h3><div id="users"><div class="skeleton" style="height:120px"></div></div></section>
+   <section class="card"><h3>${icon('cog')} Audit settings</h3><form id="fs" class="grid g2">${SET.map(([k, l]) => `<label class="f">${l}<input class="num" name="${k}" value="${s[k]}"></label>`).join('')}
+     <div class="row" style="grid-column:1/-1;justify-content:flex-end"><button class="btn pri">Save settings</button></div></form></section></div>
+  <section class="card" style="margin-bottom:16px"><h3>${icon('bolt')} Data service</h3><div class="row"><input id="url" style="flex:1;min-width:260px" value="${esc(store.url)}" placeholder="Apps Script web app URL"><button class="btn" id="su">Save URL</button></div>
+    <p class="small muted">Writing to: <b>${store.demo ? 'demo data in this browser' : esc(S.target)}</b>. The URL is kept in this browser only. Set TARGET_SHEET in Script properties to write to a copy during a trial.</p></section>
+  <section class="card"><h3>${icon('clock')} Change log<span class="sp"></span><span class="small muted">last 500 entries</span></h3><div id="log"><div class="skeleton" style="height:160px"></div></div></section>`;
+  $('#su').onclick = () => { store.url = $('#url').value.trim(); toast('Saved. Sign in again to use it.', 'good'); };
+  $('#fs').onsubmit = async e => { e.preventDefault(); const v = Object.fromEntries([...new FormData(e.target)].map(([k, x]) => [k, +x]));
+    if (Object.values(v).some(x => !Number.isFinite(x))) return toast('Every setting must be a number.', 'bad');
+    try { await api.run('saveSettings', { settings: v }); toast('Settings saved.', 'good'); await reload(); } catch (err) { toast(err.message, 'bad'); } };
+  $('#nu').onclick = () => userForm();
+  const users = async () => {
+    const j = await api.run('users', { op: 'list' });
+    $('#users').innerHTML = `<table class="tbl"><thead><tr><th>Name</th><th>Role</th><th>Active</th><th></th></tr></thead><tbody>${j.users.map(u => `<tr><td>${esc(u.name)}</td><td>${esc(u.role)}</td><td>${u.active ? status('Active') : status('Disabled')}</td>
+      <td><button class="btn ghost sm" data-u="${esc(u.name)}">Edit</button></td></tr>`).join('')}</tbody></table>`;
+    $('#users').onclick = e => { const b = e.target.closest('[data-u]'); if (b) userForm(j.users.find(u => u.name === b.dataset.u)); };
+  };
+  const userForm = u => modal(`<h3>${u ? 'Edit ' + esc(u.name) : 'Add user'}</h3><form id="fu" style="display:grid;gap:10px">
+    <label class="f">Name<input name="name" value="${esc(u?.name || '')}" ${u ? 'readonly' : 'required'}></label>
+    <label class="f">Role<select name="role">${['Operator', 'Engineer', 'Admin'].map(r => `<option ${u?.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
+    <label class="f">${u ? 'New PIN (leave blank to keep)' : 'PIN'}<input name="pin" type="password" inputmode="numeric" minlength="4" ${u ? '' : 'required'}></label>
+    ${u ? `<label class="row small"><input type="checkbox" name="active" ${u.active ? 'checked' : ''} style="min-height:auto"> Active</label>` : ''}
+    <p class="small muted">Operators enter and correct readings for last month and this month. Engineers also review flags and approve outages. Admin can change any date.</p>
+    <div class="row" style="justify-content:flex-end"><button class="btn" type="button" data-close>Cancel</button><button class="btn pri">Save</button></div></form>`, (card, close) => {
+    $('#fu', card).onsubmit = async e => { e.preventDefault(); const fd = new FormData(e.target), user = { name: fd.get('name'), role: fd.get('role') };
+      if (fd.get('pin')) user.pin = fd.get('pin'); if (u) user.active = fd.get('active') === 'on';
+      try { await api.run('users', { op: 'save', user }); close(); toast('User saved.', 'good'); users(); } catch (err) { toast(err.message, 'bad'); } };
+  });
+  try { await users(); } catch (err) { $('#users').innerHTML = `<p class="small">${esc(err.message)}</p>`; }
+  try {
+    const j = await api.run('log'); const rows = (j.rows || []).slice().reverse();
+    $('#log').innerHTML = `<div class="scroll"><table class="tbl"><thead><tr><th>Time</th><th>User</th><th>Action</th><th>Date</th><th>Cell</th><th class="r">Old</th><th class="r">New</th><th>Reason</th></tr></thead><tbody>${rows.map(r => `<tr><td class="small">${when(r.Time)}</td><td>${esc(r.User)}</td><td>${esc(r.Action)}</td><td class="small">${esc(String(r.Date || '').slice(0, 10))}</td><td class="num small">${esc(r.Cell)}</td><td class="r num small">${esc(r['Old value'])}</td><td class="r num small">${esc(r['New value'])}</td><td class="small">${esc(r.Reason)}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">No changes yet.</td></tr>'}</tbody></table></div>`;
+  } catch (err) { $('#log').innerHTML = `<p class="small">${esc(err.message)}</p>`; }
+}

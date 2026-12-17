@@ -1,0 +1,261 @@
+/**
+ * 400 kV R.S. Karjat – Energy Audit Portal: data service.
+ * Bound to the "Online MWh Data" spreadsheet. Deploy as a Web App
+ * (Execute as: Me, Who has access: Anyone). The front end on GitHub Pages
+ * talks only to this service. No sheet ID, PIN or meter data lives in the repo.
+ *
+ * Script properties (Project Settings > Script properties):
+ *   ADMIN_NAME   name of the first admin, e.g. "Admin"
+ *   ADMIN_PIN    first admin PIN (used only while Portal_Users is empty)
+ *   TOKEN_SECRET any long random text (signs session tokens)
+ *   TARGET_SHEET optional: tab name to write to (default "Form Responses 2").
+ *                Set it to a copy of the tab for the trial period.
+ */
+var FORM_TAB = 'Form Responses 2';
+var FIRST_COL = 4;          // column D = first reading
+var N_READ = 46;            // D..AW
+var TOKEN_HOURS = 12;
+var TABS = {
+  users: ['Portal_Users', ['Name', 'Role', 'Salt', 'PinHash', 'Active', 'Created', 'FailCount', 'LockedUntil']],
+  log: ['Portal_Log', ['Time', 'User', 'Action', 'Date', 'Cell', 'Old value', 'New value', 'Reason']],
+  flags: ['Portal_Flags', ['Time', 'User', 'Date', 'Channel', 'Value', 'Check', 'Reason', 'Status', 'Reviewed by', 'Reviewed at']],
+  intr: ['Portal_Interruptions', ['Id', 'Date', 'Bay', 'Type', 'From', 'To', 'Hours out', 'Relay / reason', 'PTW / permit', 'Remarks', 'User', 'Saved at', 'Planned id']],
+  settings: ['Portal_Settings', ['Key', 'Value', 'Note']],
+  plan: ['Portal_OutagePlan', ['Id', 'Bay', 'From', 'To', 'Purpose', 'Agency', 'Status', 'Requested by', 'Approved by', 'Remarks']]
+};
+
+function doGet() {
+  return json_({ ok: true, service: 'karjat-energy-audit', time: new Date().toISOString() });
+}
+
+function doPost(e) {
+  var lock = LockService.getScriptLock();
+  try {
+    var req = JSON.parse(e.postData.contents || '{}');
+    var a = req.action;
+    if (a === 'login') return json_(login_(req.name, req.pin));
+    var user = verify_(req.token);
+    if (!user) return json_({ ok: false, error: 'Session expired. Please sign in again.', auth: true });
+    switch (a) {
+      case 'data': return json_(data_(user));
+      case 'save':
+        lock.waitLock(20000);
+        return json_(save_(user, req));
+      case 'saveInterruptions':
+        lock.waitLock(20000);
+        return json_(saveInterruptions_(user, req.date, req.items || []));
+      case 'resolveFlag':
+        lock.waitLock(20000);
+        return json_(resolveFlag_(user, req.row, req.status));
+      case 'users': return json_(users_(user, req));
+      case 'log': return json_(readTab_('log', 500));
+      case 'saveSettings':
+        if (user.role !== 'Admin') return json_({ ok: false, error: 'Admin only' });
+        return json_(saveSettings_(user, req.settings || {}));
+      case 'savePlan':
+        lock.waitLock(20000);
+        return json_(savePlan_(user, req.item));
+      default: return json_({ ok: false, error: 'Unknown action' });
+    }
+  } catch (err) {
+    return json_({ ok: false, error: String(err && err.message || err) });
+  } finally {
+    try { lock.releaseLock(); } catch (x) {}
+  }
+}
+
+/* ---------- helpers ---------- */
+function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+function ss_() { return SpreadsheetApp.getActiveSpreadsheet(); }
+function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
+function tab_(key) {
+  var def = TABS[key], sh = ss_().getSheetByName(def[0]);
+  if (!sh) { sh = ss_().insertSheet(def[0]); sh.appendRow(def[1]); sh.setFrozenRows(1); sh.hideSheet(); }
+  return sh;
+}
+function target_() { return ss_().getSheetByName(prop_('TARGET_SHEET') || FORM_TAB); }
+function hash_(s) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+}
+function sign_(payload) {
+  var sig = Utilities.computeHmacSha256Signature(payload, prop_('TOKEN_SECRET') || 'change-me');
+  return Utilities.base64EncodeWebSafe(sig);
+}
+function token_(u) {
+  var p = Utilities.base64EncodeWebSafe(JSON.stringify({ n: u.name, r: u.role, x: Date.now() + TOKEN_HOURS * 3600e3 }));
+  return p + '.' + sign_(p);
+}
+function verify_(t) {
+  if (!t || t.indexOf('.') < 0) return null;
+  var parts = t.split('.');
+  if (sign_(parts[0]) !== parts[1]) return null;
+  var o = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(parts[0])).getDataAsString());
+  if (o.x < Date.now()) return null;
+  return { name: o.n, role: o.r };
+}
+function iso_(d) { return Utilities.formatDate(d, ss_().getSpreadsheetTimeZone(), 'yyyy-MM-dd'); }
+function parseIso_(s) { var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+function log_(user, action, date, cell, oldv, newv, reason) {
+  tab_('log').appendRow([new Date(), user.name, action, date || '', cell || '', oldv === undefined ? '' : oldv, newv === undefined ? '' : newv, reason || '']);
+}
+function colLetter_(c) { var s = ''; while (c > 0) { var m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = (c - m - 1) / 26; } return s; }
+
+/* ---------- users and login ---------- */
+function login_(name, pin) {
+  if (!name || !pin) return { ok: false, error: 'Enter name and PIN.' };
+  var sh = tab_('users'), v = sh.getDataRange().getValues();
+  if (v.length === 1) {       // bootstrap the first admin from script properties
+    if (name === prop_('ADMIN_NAME') && String(pin) === prop_('ADMIN_PIN')) {
+      var salt = Utilities.getUuid();
+      sh.appendRow([name, 'Admin', salt, hash_(salt + pin), true, new Date(), 0, '']);
+      return { ok: true, token: token_({ name: name, role: 'Admin' }), user: { name: name, role: 'Admin' } };
+    }
+    return { ok: false, error: 'No users yet. Sign in with the admin name and PIN set in Script properties.' };
+  }
+  for (var i = 1; i < v.length; i++) {
+    if (String(v[i][0]).toLowerCase() !== String(name).toLowerCase()) continue;
+    if (v[i][4] !== true) return { ok: false, error: 'This user is disabled.' };
+    if (v[i][7] && new Date(v[i][7]) > new Date()) return { ok: false, error: 'Too many wrong PINs. Try again after ' + Utilities.formatDate(new Date(v[i][7]), ss_().getSpreadsheetTimeZone(), 'HH:mm') + '.' };
+    if (hash_(v[i][2] + pin) !== v[i][3]) {
+      var f = (+v[i][6] || 0) + 1;
+      sh.getRange(i + 1, 7, 1, 2).setValues([[f, f >= 5 ? new Date(Date.now() + 15 * 60e3) : '']]);
+      return { ok: false, error: 'Wrong PIN.' + (f >= 5 ? ' Locked for 15 minutes.' : '') };
+    }
+    sh.getRange(i + 1, 7, 1, 2).setValues([[0, '']]);
+    var u = { name: v[i][0], role: v[i][1] };
+    return { ok: true, token: token_(u), user: u };
+  }
+  return { ok: false, error: 'Unknown user.' };
+}
+
+function users_(user, req) {
+  var sh = tab_('users'), v = sh.getDataRange().getValues();
+  if (req.op === 'list') return { ok: true, users: v.slice(1).map(function (r) { return { name: r[0], role: r[1], active: r[4] === true }; }) };
+  if (user.role !== 'Admin') return { ok: false, error: 'Admin only' };
+  var u = req.user || {};
+  for (var i = 1; i < v.length; i++) {
+    if (String(v[i][0]).toLowerCase() === String(u.name).toLowerCase()) {
+      if (u.role) sh.getRange(i + 1, 2).setValue(u.role);
+      if (u.active !== undefined) sh.getRange(i + 1, 5).setValue(!!u.active);
+      if (u.pin) { var s = Utilities.getUuid(); sh.getRange(i + 1, 3, 1, 2).setValues([[s, hash_(s + u.pin)]]); sh.getRange(i + 1, 7, 1, 2).setValues([[0, '']]); }
+      log_(user, 'user-update', '', u.name, '', u.role || '', u.pin ? 'PIN reset' : '');
+      return { ok: true };
+    }
+  }
+  if (!u.pin) return { ok: false, error: 'New user needs a PIN.' };
+  var salt = Utilities.getUuid();
+  sh.appendRow([u.name, u.role || 'Operator', salt, hash_(salt + u.pin), true, new Date(), 0, '']);
+  log_(user, 'user-add', '', u.name, '', u.role || 'Operator', '');
+  return { ok: true };
+}
+
+/* ---------- read ---------- */
+function data_(user) {
+  var sh = target_(), last = sh.getLastRow();
+  var v = sh.getRange(1, 1, last, FIRST_COL - 1 + N_READ).getValues();
+  var rows = [];
+  for (var i = 1; i < v.length; i++) {
+    var d = v[i][2];
+    if (!(d instanceof Date)) continue;
+    rows.push({ row: i + 1, ts: v[i][0] instanceof Date ? v[i][0].toISOString() : '', by: v[i][1], date: iso_(d),
+      vals: v[i].slice(FIRST_COL - 1).map(function (x) { return (x === '' || x === null || isNaN(+x)) ? null : +x; }) });
+  }
+  return { ok: true, user: user, rows: rows, header: v[0].slice(FIRST_COL - 1).map(String),
+    settings: readTab_('settings').rows, interruptions: readTab_('intr').rows, flags: readTab_('flags').rows, plan: readTab_('plan').rows,
+    target: sh.getName() };
+}
+function readTab_(key, limit) {
+  var sh = tab_(key), v = sh.getDataRange().getValues(), h = v[0], out = [];
+  var start = limit ? Math.max(1, v.length - limit) : 1;
+  for (var i = start; i < v.length; i++) {
+    var o = { _row: i + 1 };
+    h.forEach(function (k, j) { var x = v[i][j]; o[k] = x instanceof Date ? ((k === 'Date' || k === 'From' || k === 'To') && key !== 'log' ? Utilities.formatDate(x, ss_().getSpreadsheetTimeZone(), k === 'Date' ? 'yyyy-MM-dd' : "yyyy-MM-dd'T'HH:mm") : x.toISOString()) : x; });
+    out.push(o);
+  }
+  return { ok: true, rows: out };
+}
+
+/* ---------- write readings ---------- */
+function canEdit_(user, dateIso) {
+  if (user.role === 'Admin') return true;
+  var d = parseIso_(dateIso), now = new Date();
+  var startPrev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  return d >= startPrev && d <= now;
+}
+/**
+ * req: { date, values: {colIndex0: number|null}, reasons: {colIndex0: text}, flags:[{ch,value,check,reason}], expectRow }
+ * Updates the FIRST row for that date; appends a row only if the date has none.
+ */
+function save_(user, req) {
+  if (!req.date || !/^\d{4}-\d{2}-\d{2}$/.test(req.date)) return { ok: false, error: 'Bad date' };
+  if (parseIso_(req.date) > new Date()) return { ok: false, error: 'Date is in the future.' };
+  if (!canEdit_(user, req.date)) return { ok: false, error: 'Only Admin can change dates before last month.' };
+  var sh = target_(), last = sh.getLastRow();
+  var dates = sh.getRange(2, 3, last - 1, 1).getValues(), row = 0;
+  for (var i = 0; i < dates.length; i++) if (dates[i][0] instanceof Date && iso_(dates[i][0]) === req.date) { row = i + 2; break; }
+  var changes = 0;
+  if (!row) {
+    var line = [new Date(), user.name + ' (portal)', parseIso_(req.date)];
+    for (var c = 0; c < N_READ; c++) { var x = req.values[c]; line.push(x === null || x === undefined ? '' : x); }
+    sh.appendRow(line);
+    row = sh.getLastRow();
+    log_(user, 'new-entry', req.date, 'row ' + row, '', '', req.note || '');
+    changes = N_READ;
+  } else {
+    var cur = sh.getRange(row, FIRST_COL, 1, N_READ).getValues()[0];
+    Object.keys(req.values).forEach(function (k) {
+      var c = +k, nv = req.values[k], ov = cur[c];
+      var same = (nv === null || nv === '') ? (ov === '' || ov === null) : (+ov === +nv);
+      if (same) return;
+      sh.getRange(row, FIRST_COL + c).setValue(nv === null ? '' : nv);
+      log_(user, 'edit', req.date, colLetter_(FIRST_COL + c) + row, ov, nv, (req.reasons || {})[k] || req.note || '');
+      changes++;
+    });
+  }
+  (req.flags || []).forEach(function (f) {
+    tab_('flags').appendRow([new Date(), user.name, req.date, f.ch, f.value, f.check, f.reason || '', 'Open', '', '']);
+  });
+  return { ok: true, row: row, changes: changes };
+}
+
+function saveInterruptions_(user, date, items) {
+  var sh = tab_('intr'), v = sh.getDataRange().getValues();
+  for (var i = v.length - 1; i >= 1; i--) if (String(v[i][1]).slice(0, 10) === date || (v[i][1] instanceof Date && iso_(v[i][1]) === date)) sh.deleteRow(i + 1);
+  items.forEach(function (it) {
+    sh.appendRow([Utilities.getUuid().slice(0, 8), date, it.bay, it.type, it.from || '', it.to || '', it.hours || '', it.relay || '', it.ptw || '', it.remarks || '', user.name, new Date(), it.planId || '']);
+  });
+  log_(user, 'interruptions', date, '', '', items.length + ' item(s)', '');
+  return { ok: true };
+}
+
+function resolveFlag_(user, row, status) {
+  if (user.role === 'Operator') return { ok: false, error: 'Engineer or Admin only' };
+  tab_('flags').getRange(row, 8, 1, 3).setValues([[status, user.name, new Date()]]);
+  log_(user, 'flag-' + status, '', 'flag row ' + row, '', '', '');
+  return { ok: true };
+}
+
+function saveSettings_(user, s) {
+  var sh = tab_('settings'), v = sh.getDataRange().getValues();
+  Object.keys(s).forEach(function (k) {
+    var found = false;
+    for (var i = 1; i < v.length; i++) if (v[i][0] === k) { sh.getRange(i + 1, 2).setValue(s[k]); found = true; }
+    if (!found) sh.appendRow([k, s[k], '']);
+  });
+  log_(user, 'settings', '', '', '', JSON.stringify(s), '');
+  return { ok: true };
+}
+
+function savePlan_(user, it) {
+  var sh = tab_('plan');
+  if (!it.Id) { it.Id = Utilities.getUuid().slice(0, 8); sh.appendRow([it.Id, it.Bay, it.From, it.To, it.Purpose, it.Agency || '', 'Requested', user.name, '', it.Remarks || '']); }
+  else {
+    var v = sh.getDataRange().getValues();
+    for (var i = 1; i < v.length; i++) if (v[i][0] === it.Id) {
+      if (it.Status && it.Status !== v[i][6] && user.role === 'Operator') return { ok: false, error: 'Engineer or Admin approves.' };
+      sh.getRange(i + 1, 1, 1, 10).setValues([[it.Id, it.Bay, it.From, it.To, it.Purpose, it.Agency || '', it.Status || v[i][6], v[i][7], it.Status === 'Approved' ? user.name : v[i][8], it.Remarks || '']]);
+    }
+  }
+  log_(user, 'outage-plan', '', it.Id, '', it.Status || 'Requested', it.Purpose);
+  return { ok: true, id: it.Id };
+}

@@ -1,0 +1,267 @@
+// Enter or edit one day's readings. An existing date opens with its saved values.
+// Every suggestion shows its effect on loss and on average loading, for this day and
+// the next, before it is applied. Nothing changes until the operator chooses.
+import { api } from './api.js';
+import { Audit, fmt, fmtDate, addDays, iso } from './engine.js';
+import { CHANNELS, CH, BAYS, AUDIT_BAYS, BALANCES, colLetter, INTERRUPTION_TYPES } from './channels.js';
+import { $, $$, esc, icon, toast, modal } from './ui.js';
+import { S, canEdit, isAdmin, today } from './state.js';
+import { top, reload, route } from './app.js';
+
+const GROUPS = [
+  ['400 kV lines', ['404', '407', '410', '413']],
+  ['ICT 400 kV side', ['H1', 'H2']],
+  ['ICT 220 kV side', ['L1', 'L2']],
+  ['220 kV feeders', ['205', '206', '209', '210', '211', '212']],
+  ['Bus coupler and TBC', ['BC', 'TBC']],
+  ['Spare bays', BAYS.filter(b => b.kind === 'spare').map(b => b.bay)],
+];
+let E = null;                 // editor state
+const same = (a, b) => (a == null && b == null) || (a != null && b != null && Math.abs(a - b) < 1e-9);
+const reg = v => v == null ? '–' : String(Number.isInteger(v) ? v : +v.toFixed(2));
+const num = s => { s = String(s ?? '').replace(/,/g, '').trim(); if (s === '') return null; const v = +s; return Number.isFinite(v) ? v : NaN; };
+
+function defaultDate() {
+  const a = S.audit, miss = a.missingDates().filter(d => d >= addDays(today(), -45));
+  if (miss.length) return miss[0];
+  const y = addDays(today(), -1);
+  return a.has(y) ? y : (a.dates.at(-1) && a.dates.at(-1) < y ? addDays(a.dates.at(-1), 1) : y);
+}
+
+export function entryPage(main, d) {
+  d = d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : defaultDate();
+  const a = S.audit, ent = a.entry(d), exists = !!ent;
+  const base = {}, vals = exists ? ent.first.vals : Array(46).fill(null);
+  CHANNELS.forEach(c => { base[c.key] = vals[c.idx]; });
+  // a private copy of the engine, so unsaved edits never leak into other pages
+  const ea = new Audit(exists ? S.rows : [...S.rows, { date: d, row: null, vals: Array(46).fill(null) }], { settings: a.s, interruptions: S.intr });
+  ea._norms = a.norms();
+  const intr = {};
+  AUDIT_BAYS.forEach(b => { const x = (S.intr[d] || {})[b.bay]; intr[b.bay] = x ? { ...x } : { type: 'No interruption' }; });
+  ea.intr = { ...S.intr, [d]: intr };
+  E = { d, ea, exists, ent, base, work: { ...base }, hist: [], fut: [], reapply: {}, reasons: {}, intr, intr0: JSON.stringify(intr), showSpare: false,
+    readonly: !canEdit(d) || d > today() };
+  render(main);
+}
+
+function render(main) {
+  const { d, exists, ent, readonly } = E;
+  const prev = addDays(d, -1), next = addDays(d, 1);
+  const who = exists ? `${esc(ent.first.by || 'form')}${ent.first.ts ? ' · ' + new Date(ent.first.ts).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : ''}` : '';
+  main.innerHTML = top(exists ? 'Edit readings' : 'Enter readings', `${fmtDate(d)} · ${exists ? `row ${ent.first.row} in Form Responses 2` : 'new date'}`,
+    `<div class="row"><a class="btn sm" href="#/entry/${prev}" aria-label="Previous day">‹</a><input type="date" id="dpick" value="${d}" max="${today()}" aria-label="Date"><a class="btn sm" href="#/entry/${next}" aria-label="Next day">›</a></div>`) +
+  (readonly ? `<div class="alert">${icon('alert')}<div><b>Read only.</b> ${d > today() ? 'This date is in the future.' : 'Only Admin can change dates before last month. You can still view the checks and suggestions.'}</div></div>` : '') +
+  (exists ? `<div class="banner">${icon('info')}<span><b>Readings for ${fmtDate(d)} are already saved</b> (${who}). The saved values are shown below; edit any of them, or use a suggestion. Revert puts the saved value back.${ent.all.length > 1 ? ` This date has ${ent.all.length} rows in the form; the first row is used.` : ''}</span></div>`
+          : `<div class="banner">${icon('info')}<span>New date. Type the readings from the panel. Checks run as you go; suggestions appear only where a reading looks wrong.${isAdmin() ? ' As Admin you can enter any date.' : ''}</span></div>`) +
+  `<div class="toolbar" role="toolbar" aria-label="Editing tools">
+     <button class="btn sm" id="undo" title="Undo (Ctrl+Z)">${icon('undo')} Undo</button>
+     <button class="btn sm" id="redo" title="Redo (Ctrl+Y)">${icon('redo')} Redo</button>
+     <span class="muted small" style="margin:0 4px">|</span>
+     <button class="btn sm ai" id="applyAll" title="Use the best suggestion for every reading marked red">${icon('wand')} Use all suggestions</button>
+     <button class="btn sm" id="revertAll" title="Put every saved value back">${icon('revert')} Revert all</button>
+     <button class="btn sm" id="reapplyAll" title="Apply again what Revert all took back">${icon('redo')} Re-apply all</button>
+     <span class="sp" style="flex:1"></span><span class="small muted" id="chg"></span>
+     <label class="small row" style="gap:6px"><input type="checkbox" id="spare" style="min-height:auto"> Spare bays</label>
+     <button class="btn pri" id="save">${icon('save')} Save</button></div>
+   <div class="entry"><div id="fields"></div>
+   <aside class="impact"><section class="card ai-card"><h3><span class="orb"></span>Impact before you save</h3><div id="impact"></div></section>
+   <section class="card" style="margin-top:12px"><h3>${icon('info')} How suggestions are made</h3><ol class="small muted" style="margin:0;padding-left:18px;display:grid;gap:4px">
+     <li>Same day, same ICT (HV and LV side of one transformer)</li><li>Same day, twin circuit, if both were in service</li><li>Two-day total split the way the partner meter split it</li>
+     <li>Same-day bus balance at the average loss</li><li>Outage hours entered below</li><li>Neighbouring days, last</li></ol>
+     <p class="small muted" style="margin:8px 0 0">If a suggestion matches a typing slip of the typed value (one digit, a digit missing or extra, two digits swapped, decimal point), the exact digits are offered first. A value that would make a register run backwards on either day is never offered.</p></section></aside></div>`;
+  const f = $('#fields');
+  f.innerHTML = GROUPS.map(([g, bays], gi) => `<div class="group" data-g="${gi}" ${gi === 5 ? 'hidden' : ''}><header>${g}</header>${bays.flatMap(b => [b + 'I', b + 'E']).map(fieldHtml).join('')}</div>`).join('') + intrHtml() +
+    `<div class="card" style="margin-top:12px"><label class="f">Note for this save (optional)<input id="note" placeholder="e.g. corrected from log book"></label></div>`;
+  wire(main); refresh();
+}
+
+function fieldHtml(k) {
+  const c = CH[k], v = E.work[k];
+  return `<div class="field" id="row-${k}" data-k="${k}">
+    <div class="nm">${esc(c.name)}<small>column ${colLetter(c.idx)}${E.exists ? ' · row ' + E.ent.first.row : ''}</small></div>
+    <input class="num" id="f-${k}" inputmode="decimal" autocomplete="off" value="${v == null ? '' : v}" aria-label="${esc(c.name)}" ${E.readonly ? 'readonly' : ''}>
+    <div class="calc" id="c-${k}"></div><div class="msgs" id="m-${k}"></div><div class="tools" id="t-${k}"></div></div>`;
+}
+function intrRow(b) {
+  const x = E.intr[b.bay], on = x.type !== 'No interruption', dis = E.readonly ? 'disabled' : '';
+  return `<tr data-bay="${b.bay}"><td>${esc(b.name)}</td>
+    <td><select data-f="type" ${dis} aria-label="Interruption on ${esc(b.name)}">${INTERRUPTION_TYPES.map(t => `<option ${t === x.type ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
+    ${on ? `<td><input data-f="from" type="time" value="${esc((x.from || '').slice(-5))}" ${dis} aria-label="From"> <input data-f="to" type="time" value="${esc((x.to || '').slice(-5))}" ${dis} aria-label="To"></td>
+    <td><input data-f="hours" class="num" style="width:72px" value="${esc(x.hours || '')}" ${dis} aria-label="Hours out"></td>
+    <td><input data-f="relay" value="${esc(x.relay || '')}" ${dis} placeholder="relay / reason" aria-label="Relay or reason"></td>`
+    : '<td colspan="3" class="muted small">in service all day</td>'}</tr>`;
+}
+function intrHtml() {
+  return `<div class="group"><header>${icon('flash')} Interruptions on this day <span class="muted small" style="font-weight:400">· default: no interruption. An outage tells the checks why a bay and its twin differ.</span></header>
+  <div class="card" style="padding:6px 12px"><table class="tbl intr"><thead><tr><th>Bay</th><th>Interruption</th><th>From – to</th><th>Hours</th><th>Relay / reason</th></tr></thead><tbody>
+  ${AUDIT_BAYS.map(intrRow).join('')}</tbody></table></div></div>`;
+}
+
+// ---------- changes, undo / redo ----------
+function apply(changes, label) {
+  changes = changes.filter(c => !same(c.from, c.to));
+  if (!changes.length) return;
+  E.hist.push({ changes, label }); E.fut = [];
+  changes.forEach(c => { E.work[c.k] = c.to; if (c.reason !== undefined) E.reasons[c.k] = c.reason; });
+  refresh(changes.map(c => c.k));
+}
+const set = (k, v, label, reason) => apply([{ k, from: E.work[k], to: v, reason }], label);
+function undo() { const h = E.hist.pop(); if (!h) return; h.changes.forEach(c => E.work[c.k] = c.from); E.fut.push(h); refresh(h.changes.map(c => c.k)); toast('Undone: ' + h.label); }
+function redo() { const h = E.fut.pop(); if (!h) return; h.changes.forEach(c => E.work[c.k] = c.to); E.hist.push(h); refresh(h.changes.map(c => c.k)); toast('Redone: ' + h.label); }
+
+function wire(main) {
+  $('#dpick').onchange = e => { if (e.target.value) location.hash = '#/entry/' + e.target.value; };
+  $('#undo').onclick = undo; $('#redo').onclick = redo;
+  $('#spare').onchange = e => { $('[data-g="5"]').hidden = !e.target.checked; };
+  $('#applyAll').onclick = applyAll;
+  $('#revertAll').onclick = () => {
+    const ch = CHANNELS.filter(c => !same(E.work[c.key], E.base[c.key])).map(c => ({ k: c.key, from: E.work[c.key], to: E.base[c.key] }));
+    if (!ch.length) return toast('Nothing to revert.');
+    ch.forEach(c => E.reapply[c.k] = { v: c.from, reason: E.reasons[c.k] });
+    apply(ch, `revert ${ch.length} value${ch.length > 1 ? 's' : ''}`); toast(`Reverted ${ch.length} value${ch.length > 1 ? 's' : ''} to the saved readings.`);
+  };
+  $('#reapplyAll').onclick = () => {
+    const ch = Object.entries(E.reapply).filter(([k, r]) => !same(E.work[k], r.v)).map(([k, r]) => ({ k, from: E.work[k], to: r.v, reason: r.reason }));
+    if (!ch.length) return toast('Nothing to re-apply.');
+    apply(ch, `re-apply ${ch.length}`); toast(`Re-applied ${ch.length} value${ch.length > 1 ? 's' : ''}.`);
+  };
+  $('#save').onclick = save;
+  const f = $('#fields');
+  f.addEventListener('change', e => {
+    const inp = e.target.closest('input.num[id^="f-"]'); if (!inp) return;
+    const k = inp.id.slice(2), v = num(inp.value);
+    if (Number.isNaN(v)) { toast('Enter a number, e.g. 1530956 or 2546527.61', 'bad'); inp.value = E.work[k] ?? ''; return; }
+    set(k, v, `${CH[k].name} typed`, E.exists ? '' : undefined);
+  });
+  f.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || !e.target.matches('input.num[id^="f-"]')) return;
+    e.preventDefault(); const all = $$('input.num[id^="f-"]', f).filter(x => x.offsetParent); const i = all.indexOf(e.target); (all[i + 1] || all[i]).focus();
+  });
+  f.addEventListener('click', e => {
+    const b = e.target.closest('[data-act]'); if (!b || E.readonly) return;
+    const k = b.dataset.k;
+    if (b.dataset.act === 'use') { const s = E.sugs[k][+b.dataset.i]; set(k, s.v, `${CH[k].name}: suggestion`, s.how); toast(`${CH[k].name} set to ${reg(s.v)}. Undo with Ctrl+Z.`, 'good'); }
+    if (b.dataset.act === 'revert') { E.reapply[k] = { v: E.work[k], reason: E.reasons[k] }; set(k, E.base[k], `${CH[k].name}: revert`); }
+    if (b.dataset.act === 'reapply') { const r = E.reapply[k]; set(k, r.v, `${CH[k].name}: re-apply`, r.reason); }
+  });
+  f.addEventListener('input', e => { const r = e.target.closest('[data-reason]'); if (r) E.reasons[r.dataset.reason] = r.value; });
+  f.addEventListener('change', e => {
+    const tr = e.target.closest('tr[data-bay]'); if (!tr) return;
+    const x = E.intr[tr.dataset.bay], fld = e.target.dataset.f; x[fld] = e.target.value;
+    if (fld === 'type') { if (x.type === 'No interruption') Object.assign(x, { hours: '', from: '', to: '', relay: '' }); else if (!x.hours) x.hours = '24'; tr.outerHTML = intrRow(AUDIT_BAYS.find(b => b.bay === tr.dataset.bay)); }
+    if ((fld === 'from' || fld === 'to') && x.from && x.to) { const [h1, m1] = x.from.split(':').map(Number), [h2, m2] = x.to.split(':').map(Number); let h = (h2 * 60 + m2 - h1 * 60 - m1) / 60; if (h < 0) h += 24; x.hours = h.toFixed(2); tr.querySelector('[data-f="hours"]').value = x.hours; }
+    refresh();
+  });
+  document.onkeydown = e => {
+    if (!location.hash.startsWith('#/entry') || !E) return;
+    const inField = e.target.matches('input,textarea,select');
+    const k = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && !inField && (k === 'z' && !e.shiftKey)) { e.preventDefault(); undo(); }
+    if ((e.ctrlKey || e.metaKey) && !inField && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
+    if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); save(); }
+  };
+}
+
+// ---------- checks, suggestions, impact ----------
+const ov = () => ({ [E.d]: E.work });
+function refresh(touched = []) {
+  const a = E.ea, o = ov(), l7 = a.loading7(E.d), x = a.day(E.d, o);
+  E.sugs = {}; E.checks = {};
+  for (const c of CHANNELS) {
+    const k = c.key, v = E.work[k], row = $('#row-' + k); if (!row) continue;
+    const inp = $('#f-' + k); if (document.activeElement !== inp) inp.value = v == null ? '' : v;
+    const checks = v == null && (c.kind === 'spare' || !E.exists) ? [] : a.checkReading(E.d, k, o);
+    E.checks[k] = checks;
+    const bad = checks.some(z => z.level === 'bad'), warn = checks.some(z => z.level === 'warn');
+    const sugs = (bad || warn) && c.kind !== 'spare' ? a.suggestions(E.d, k, o).filter(s => !same(s.v, v)) : [];
+    E.sugs[k] = sugs;
+    const changed = !same(v, E.base[k]);
+    row.classList.toggle('changed', changed); row.classList.toggle('flag-bad', bad); row.classList.toggle('flag-warn', !bad && warn);
+    if (touched.includes(k)) { row.animate?.([{ boxShadow: '0 0 0 4px rgba(99,102,241,.25)' }, { boxShadow: '0 0 0 0 rgba(99,102,241,0)' }], { duration: 700, easing: 'ease-out' }); }
+    const mw = x ? x.mw[k] : null, ref = l7.mw[k];
+    $('#c-' + k).innerHTML = v == null ? '<span class="muted">–</span>' :
+      `<b>${mw == null ? '–' : fmt(mw, 1)}</b> MW avg<br><span class="muted">7-day ${ref == null ? '–' : fmt(ref, 1)} MW · ${x && x.inc[k] != null ? fmt(x.inc[k], 2) + ' MWh' : ''}</span>${changed && E.exists ? `<br><span class="muted">saved ${E.base[k] == null ? 'blank' : reg(E.base[k])}</span>` : ''}`;
+    $('#m-' + k).innerHTML = checks.map(z => `<div class="m"><span class="status ${z.level}">${z.level === 'bad' ? 'Check' : 'Note'}</span><span>${esc(z.text)}</span></div>`).join('') +
+      (sugs.length && !E.readonly ? `<div class="sugs">${sugs.map((s, i) => sugChip(k, s, i)).join('')}</div>` : '') +
+      (changed && E.exists && !E.readonly ? `<input data-reason="${k}" placeholder="Reason for the change" value="${esc(E.reasons[k] || '')}" style="min-height:30px;font-size:12.5px">` : '');
+    $('#t-' + k).innerHTML = E.readonly ? '' :
+      (changed && E.exists ? `<button class="btn ghost sm" data-act="revert" data-k="${k}" title="Put the saved value back" aria-label="Revert ${esc(c.name)}">${icon('revert')}</button>` : '') +
+      (E.reapply[k] && !same(E.reapply[k].v, v) ? `<button class="btn ghost sm" data-act="reapply" data-k="${k}" title="Apply ${reg(E.reapply[k].v)} again" aria-label="Re-apply">${icon('redo')}</button>` : '');
+  }
+  impact(x, l7);
+  const n = CHANNELS.filter(c => !same(E.work[c.key], E.base[c.key])).length;
+  $('#chg').textContent = n ? `${n} change${n > 1 ? 's' : ''} not saved` : (E.exists ? 'No changes' : '');
+  $('#undo').disabled = !E.hist.length; $('#redo').disabled = !E.fut.length;
+  $('#reapplyAll').disabled = !Object.keys(E.reapply).length; $('#revertAll').disabled = !E.exists || !n;
+  $('#applyAll').disabled = E.readonly || !Object.entries(E.sugs).some(([k, s]) => s.length && E.checks[k].some(z => z.level === 'bad'));
+  $('#save').disabled = E.readonly || (!n && JSON.stringify(E.intr) === E.intr0);
+}
+const pct = v => v == null ? '–' : v.toFixed(2) + ' %';
+const arrow = (a, b, dp = 2, u = ' %') => `<span class="num">${a == null ? '–' : a.toFixed(dp) + u}</span><span class="arrow">→</span><b class="num">${b == null ? '–' : b.toFixed(dp) + u}</b>`;
+const inBal = (b, k) => BALANCES[b].imp.includes(k) || BALANCES[b].exp.includes(k);
+const balKey = k => inBal('SS', k) ? 'ss' : inBal('B4', k) ? 'b4' : 'b2';
+const balLab = k => ({ ss: 'SS', b4: '400 kV', b2: '220 kV' })[balKey(k)];
+function sugChip(k, s, i) {
+  const e = s.effect, ld = e.d ? e.d.mw : null, ln = e.n ? e.n.mw : null, ref = s.ref;
+  const ok = v => ref == null || v == null || Math.abs(v - ref) <= Math.max(0.3 * ref, 10);
+  const loadTxt = `${ld == null ? '–' : ld.toFixed(0)}${e.n ? ' / ' + (ln == null ? '–' : ln.toFixed(0)) : ''} MW`;
+  return `<button class="sug" data-act="use" data-k="${k}" data-i="${i}" title="${esc(s.how)}">${s.exact ? icon('check') : icon('spark')}<b>${reg(s.v)}</b>
+    <span class="eff">${balLab(k)} ${pct(e.d0?.[balKey(k)])}→${pct(e.d?.[balKey(k)])} · load ${loadTxt}${ok(ld) && ok(ln) ? '' : ' <span style="color:var(--warn)">(7-day ' + ref.toFixed(0) + ')</span>'}</span></button>`;
+}
+function impact(x, l7) {
+  const a = E.ea, d0 = E.exists ? a.day(E.d) : null, nx = a.nextDate(E.d);
+  const n0 = nx ? a.day(nx) : null, n1 = nx ? a.day(nx, ov()) : null;
+  const el = $('#impact');
+  const need = CHANNELS.filter(c => c.kind !== 'spare' && c.kind !== 'coupler'), have = need.filter(c => E.work[c.key] != null).length;
+  if (!x || have < need.length) { el.innerHTML = `<p class="small muted">${!x ? 'The previous day must be entered first.' : `${have} of ${need.length} readings entered. The balance and loading appear when all are in.`}</p><div class="bar"><i style="width:${100 * have / need.length}%"></i></div>`; return; }
+  const r = (lab, p, q, dp, u) => `<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span>${lab}</span><span>${arrow(p, q, dp, u)}</span></div>`;
+  const ok = l => l == null ? 'bad' : Math.abs(l) < 1 ? 'good' : Math.abs(l) < 2 ? 'warn' : 'bad';
+  el.innerHTML = `<div class="small muted" style="margin-bottom:6px">${E.exists ? 'Saved → with your changes' : 'With the values entered'} · ${fmtDate(E.d)}</div>
+   <div class="impact">${r('Substation loss', d0?.bal.SS.loss, x.bal.SS.loss, 2, ' %')}${r('400 kV bus loss', d0?.bal.B4.loss, x.bal.B4.loss, 2, ' %')}${r('220 kV bus loss', d0?.bal.B2.loss, x.bal.B2.loss, 2, ' %')}${r('ICT loss', d0?.ict.loss, x.ict.loss, 2, ' %')}
+   ${r('Average loading', d0?.loadMW, x.loadMW, 0, ' MW')}${r('ICT-1 loading', d0?.ictPct[0], x.ictPct[0], 0, ' %')}${r('ICT-2 loading', d0?.ictPct[1], x.ictPct[1], 0, ' %')}</div>
+   <div class="row" style="margin:8px 0"><span class="status ${ok(x.bal.SS.loss)}">Substation ${ok(x.bal.SS.loss) === 'good' ? 'within band' : 'outside band'}</span>${l7.loadMW ? `<span class="small muted">7-day loading ${l7.loadMW.toFixed(0)} MW</span>` : ''}</div>
+   ${nx ? `<div class="small muted" style="margin:10px 0 6px">Next day · ${fmtDate(nx)} (this reading closes it too)</div>${r('Substation loss', n0?.bal.SS.loss, n1?.bal.SS.loss, 2, ' %')}${r('Average loading', n0?.loadMW, n1?.loadMW, 0, ' MW')}` : ''}`;
+}
+
+function applyAll() {
+  const ch = [];
+  for (const [k, sugs] of Object.entries(E.sugs)) {
+    if (!sugs.length || !E.checks[k].some(z => z.level === 'bad')) continue;
+    const s = sugs[0], e = s.effect, bk = balKey(k), gain = (v0, v1) => Math.abs(v1 ?? 99) <= Math.abs(v0 ?? 99) + 0.05;
+    const better = Math.abs(e.d?.[bk] ?? 99) <= Math.abs(e.d0?.[bk] ?? 99) - 0.2 || s.exact;
+    if (better && gain(e.d0?.[bk], e.d?.[bk]) && (!e.n || gain(e.n0?.[bk], e.n?.[bk]) || Math.abs(e.n[bk]) < 1)) ch.push({ k, from: E.work[k], to: s.v, reason: s.how });
+  }
+  if (!ch.length) return toast('No suggestion improves the balance on its own. Choose one by hand, or save with a reason.');
+  apply(ch, `use ${ch.length} suggestion${ch.length > 1 ? 's' : ''}`);
+  toast(`Used ${ch.length} suggestion${ch.length > 1 ? 's' : ''}. Revert all or Undo takes them back.`, 'good');
+}
+
+// ---------- save ----------
+async function save() {
+  if (E.readonly) return;
+  const changed = CHANNELS.filter(c => !same(E.work[c.key], E.base[c.key]));
+  const intrChanged = JSON.stringify(E.intr) !== E.intr0;
+  if (!changed.length && !intrChanged) return toast('Nothing to save.');
+  if (!E.exists && CHANNELS.some(c => c.kind !== 'spare' && E.work[c.key] == null)) {
+    const blanks = CHANNELS.filter(c => c.kind !== 'spare' && E.work[c.key] == null).map(c => c.name);
+    if (!confirm(`${blanks.length} reading${blanks.length > 1 ? 's are' : ' is'} blank (${blanks.slice(0, 4).join(', ')}${blanks.length > 4 ? '…' : ''}). Save anyway?`)) return;
+  }
+  const open = CHANNELS.filter(c => (E.checks[c.key] || []).some(z => z.level === 'bad'));
+  const go = async flagReasons => {
+    const values = {}, reasons = {};
+    (E.exists ? changed : CHANNELS).forEach(c => { values[c.idx] = E.work[c.key]; if (E.reasons[c.key]) reasons[c.idx] = E.reasons[c.key]; });
+    const flags = open.map(c => ({ ch: c.name, value: E.work[c.key], check: E.checks[c.key].filter(z => z.level === 'bad').map(z => z.text).join('; '), reason: flagReasons[c.key] || '' }));
+    const b = $('#save'); b.disabled = true; b.innerHTML = 'Saving…';
+    try {
+      if (changed.length || !E.exists) { const r = await api.run('save', { date: E.d, values, reasons, flags, note: $('#note').value }); toast(`Saved ${fmtDate(E.d)}: ${r.changes} value${r.changes === 1 ? '' : 's'} written.`, 'good'); }
+      if (intrChanged) { await api.run('saveInterruptions', { date: E.d, items: Object.entries(E.intr).filter(([, x]) => x.type !== 'No interruption').map(([bay, x]) => ({ bay, ...x })) }); toast('Interruptions saved.', 'good'); }
+      await reload(); route();
+    } catch (err) { toast(err.message, 'bad', 6000); b.disabled = false; b.innerHTML = icon('save') + ' Save'; }
+  };
+  if (!open.length) return go({});
+  modal(`<h3>${icon('alert')} ${open.length} reading${open.length > 1 ? 's' : ''} still look${open.length > 1 ? '' : 's'} wrong</h3>
+    <p class="small muted">You can save them as entered. Give a reason for each; an engineer will review them in Review.</p>
+    <form id="fr" style="display:grid;gap:10px">${open.map(c => `<label class="f">${esc(c.name)} · ${reg(E.work[c.key])}<span class="small muted">${esc(E.checks[c.key].filter(z => z.level === 'bad').map(z => z.text).join('; '))}</span><input name="${c.key}" required placeholder="Reason, e.g. checked on panel twice"></label>`).join('')}
+    <div class="row" style="justify-content:flex-end"><button class="btn" type="button" data-close>Back to editing</button><button class="btn pri" type="submit">Save with reasons</button></div></form>`,
+    (card, close) => { $('#fr', card).onsubmit = e => { e.preventDefault(); const fd = new FormData(e.target); close(); go(Object.fromEntries(fd)); }; });
+}

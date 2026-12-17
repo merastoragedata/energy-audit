@@ -1,0 +1,29 @@
+// Shared state: the readings, the audit engine and the register tabs.
+import { api, store } from './api.js';
+import { Audit, iso, DEFAULTS } from './engine.js';
+
+export const S = { user: null, rows: [], audit: null, intr: {}, intrRows: [], flags: [], plan: [], settings: {}, target: '', sel: null };
+export const rowsOf = x => Array.isArray(x) ? x : (x && x.rows) || [];
+export const today = () => iso(new Date());
+export const isStaff = () => S.user && (S.user.role === 'Admin' || S.user.role === 'Engineer');
+export const isAdmin = () => S.user && S.user.role === 'Admin';
+export function canEdit(d) {
+  if (isAdmin()) return true;
+  const n = new Date(), start = iso(new Date(n.getFullYear(), n.getMonth() - 1, 1));
+  return d >= start && d <= today();
+}
+export function intrMap(rows) {
+  const m = {};
+  for (const r of rows) { const d = String(r.Date || '').slice(0, 10); if (!d) continue; (m[d] ||= {})[r.Bay] = { type: r.Type, hours: +r['Hours out'] || 0, from: r.From, to: r.To, relay: r['Relay / reason'], ptw: r['PTW / permit'], remarks: r.Remarks }; }
+  return m;
+}
+export async function load() {
+  const j = await api.run('data');
+  S.user = j.user || store.user; S.rows = j.rows || []; S.target = j.target || '';
+  S.settings = {};
+  for (const r of rowsOf(j.settings)) if (r.Key in DEFAULTS && r.Value !== '' && Number.isFinite(+r.Value)) S.settings[r.Key] = +r.Value;
+  S.intrRows = rowsOf(j.interruptions); S.intr = intrMap(S.intrRows);
+  S.flags = rowsOf(j.flags); S.plan = rowsOf(j.plan);
+  S.audit = new Audit(S.rows, { settings: S.settings, interruptions: S.intr });
+  return S;
+}
