@@ -123,6 +123,7 @@ export function fmtCell(v, nf) {
   if (/d.*mmm.*yyyy/.test(nf)) { const d = new Date(Date.UTC(1899, 11, 30) + v * 864e5); return `${d.getUTCDate()}-${d.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' })}-${d.getUTCFullYear()}`; }
   if (nf === 'mmmm - yyyy') { const d = new Date(Date.UTC(1899, 11, 30) + v * 864e5); return d.toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' }) + ' - ' + d.getUTCFullYear(); }
   const pct = nf.endsWith('%'), dec = (nf.match(/\.(0+)/) || [, ''])[1].length;
+  if (/^#,##0(\.0+)?$/.test(nf)) return v.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec });
   if (/^0+(\.0+)?%?$/.test(nf)) { const s = (pct ? v * 100 : v).toFixed(dec); return (nf.startsWith('00') && !pct ? s.padStart(nf.length, '0') : s) + (pct ? '%' : ''); }
   if (Number.isInteger(v)) return String(v);
   return String(+v.toPrecision(Math.abs(v) >= 1 ? 11 : 9));
