@@ -55,6 +55,31 @@ Draft 1, 17-Dec-2026. No code is written until this is approved.
 - For each flagged value, a panel lists **all candidate options**, each with the resulting daily MWh and loss: decimal missed or shifted, two digits interchanged, one digit wrong, one digit missing or extra, another bay's reading, import/export interchanged, rollover, meter replaced or reset, wrong date, *reading is correct (reason required)*, **re-read the meter** (always shown).
 - Nothing is changed automatically. The operator taps an option, which fills the field, or keeps the value with a reason.
 - Comparison is always against the last **good** reading.
+
+#### Interruptions (outages and trippings) for the day
+
+Shown on the entry page before the readings. It tells the portal why a feeder's MU can be lower or higher than normal, so checks do not raise false alarms and real errors are not passed off as outages.
+
+- One row per bay: 404, 407, 410, 413, ICT-1, ICT-2, 205, 206, 209, 210, 211, 212, plus Bus coupler (207) and TBC (208).
+- **Default for every bay: "No interruption".** The operator changes only the bays that had one.
+- For each interruption: type, from time, to time (may cross midnight, may be more than one per bay per day), remark.
+  - Types: Planned shutdown, Tripping (with relay indication, e.g. DPR Z1, O/C, E/F, Bucholz), Emergency shutdown, Hand-tripped / load management, Bay on TBC (transfer bus) from–to, Bus-coupler open / bus split, Meter or CT/PT problem (meter not recording).
+- The portal works out each bay's **hours in service** and shows them beside the readings.
+
+How the checks use it:
+
+| Situation | Expected behaviour | Check applied |
+|---|---|---|
+| No interruption on either circuit | Twin circuits share load almost equally | **Girawali 1 = Girawali 2, Lonikand 1 = Lonikand 2, ICT-1 = ICT-2 (HV and LV), Jeur 1 = Jeur 2**, within that pair's normal band (worked out from past clean days). A larger difference is flagged as a reading error. |
+| One twin circuit out for *h* hours | Healthy circuit carries the pair's load for those hours | Expected MU of the affected circuit ≈ twin MU × (24 − *h*)/24 × normal share; healthy circuit may rise. Twin check relaxed accordingly. |
+| One ICT out | Other ICT carries full transformation; ICT loss % shifts | ICT-wise loss for the out ICT not judged; HV–LV match checked on the healthy ICT. |
+| Bay on TBC | Feeder energy goes through the TBC meter, not the bay meter | Bay MU expected lower by the TBC share; TBC meter must move by about the same amount; TBC is then included for that bay's balance. |
+| Bus split (bus coupler open) | Each bus section balances separately | 220 kV bus check done per section if section mapping is given; otherwise relaxed. |
+| Meter/CT/PT problem | Reading not valid | Reading not used for loss; must be filled in "MWh Data Adjusted" with an assessed value and reason. |
+| Feeder normally idle in one direction (e.g. Girawali export, Lonikand import) | Should not move | Any movement needs a reason (rare reverse flow during a grid event). |
+
+- A reading is never accepted *because* an interruption was selected: the MU must still agree with the hours in service and with the twin circuit.
+- Interruptions are saved to a `Portal_Interruptions` tab (date, bay, type, from, to, hours, relay, remark, user) and shown on the daily dashboard and in the monthly remarks (e.g. "Lonikand 2 under planned S/D 09:12–16:40 on 14-Nov").
 - Save shows a summary of the losses and any flags, then a confirmation.
 
 ### 4. Corrections and review
