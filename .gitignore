@@ -1,0 +1,6 @@
+ENERGY-AUDIT-HANDOFF.md
+*.xlsx
+*.xls
+*.csv
+.env
+.clasprc.json
