@@ -1,3 +1,6 @@
+@font-face{font-family:'Fira Sans Rep';font-weight:400;font-display:swap;src:url(../fonts/fira-400.woff2) format('woff2')}
+@font-face{font-family:'Fira Sans Rep';font-weight:600;font-display:swap;src:url(../fonts/fira-600.woff2) format('woff2')}
+@font-face{font-family:'Fira Sans Rep';font-weight:700;font-display:swap;src:url(../fonts/fira-700.woff2) format('woff2')}
 /* Karjat Energy Audit · design layer v3
    Control-room calm: solid surfaces over a quiet background, one accent per meaning,
    numbers in tabular mono, linear meters for signed quantities, phone-first navigation. */

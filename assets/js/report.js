@@ -139,6 +139,23 @@ function cfFill(sh, r, c, v) {
 const inRef = (ref, r, c) => ref.split(' ').some(p => { const [a, b = a] = p.split(':'); const x = a.match(/([A-Z]+)(\d+)/), y = b.match(/([A-Z]+)(\d+)/); return r >= +x[2] && r <= +y[2] && c >= colN(x[1]) && c <= colN(y[1]); });
 
 // ---------- on screen and print: the sheet as a table, same widths, borders, fills ----------
+// pages 1 and 2 use Segoe UI in Excel; on screen and in the PDF they use Fira Sans, served with the portal
+export const REPORT_FONT = `'Fira Sans Rep','Segoe UI',system-ui,sans-serif`;
+const bw = (st, color) => { const x = BW[st] || BW.thin; return color ? x.replace(/#[0-9a-f]+$/i, color) : x; };
+const FONT_FILES = [[400, 'fira-400'], [600, 'fira-600'], [700, 'fira-700']];
+let fontCSS = null;   // @font-face rules with the font files inlined: an SVG image cannot load fonts itself
+async function embeddedFonts() {
+  if (fontCSS != null) return fontCSS;
+  try {
+    const parts = await Promise.all(FONT_FILES.map(async ([w, f]) => {
+      const b = new Uint8Array(await (await fetch(new URL(`../fonts/${f}.woff2`, import.meta.url))).arrayBuffer());
+      let bin = ''; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
+      return `@font-face{font-family:'Fira Sans Rep';font-weight:${w};src:url(data:font/woff2;base64,${btoa(bin)}) format('woff2')}`;
+    }));
+    fontCSS = parts.join('');
+  } catch { fontCSS = ''; }
+  return fontCSS;
+}
 const BW = { thin: '1px solid #000', medium: '2px solid #000', thick: '3px solid #000', hair: '1px solid #888', dotted: '1px dotted #000', dashed: '1px dashed #000', double: '3px double #000' };
 export function sheetHTML(layout, name, vals) {
   const sh = layout.sheets.find(s => s.name === name), st = layout.styles;
@@ -163,11 +180,13 @@ export function sheetHTML(layout, name, vals) {
       const v = vals && src in vals ? vals[src] : cell[0];
       // a merged block takes its outer borders from its edge cells
       const edge = sp ? (rr, cc) => st[(sh.cells[L(rr, cc)] || [0, 0])[1]] || {} : null;
-      const bt = s.bt, bl = s.bl, bb = sp ? edge(sp[2], c).bb || s.bb : s.bb, br = sp ? edge(r, sp[3]).br || s.br : s.br;
+      const bt = s.bt, bl = s.bl, eb = sp ? edge(sp[2], c) : s, er = sp ? edge(r, sp[3]) : s;
+      const bb = eb.bb || s.bb, br = er.br || s.br, bbc = eb.bb ? eb.bbc : s.bbc, brc = er.br ? er.brc : s.brc;
       const bg = cfFill(sh, r, c, v) || s.bg;
-      const css = [`font:${s.i ? 'italic ' : ''}${s.b ? '700 ' : ''}${s.sz || 10}pt ${s.f || 'Arial'},Arial,sans-serif`,
+      const modern = s.f === 'Segoe UI', ind = s.in ? `padding-${s.h === 'right' ? 'right' : 'left'}:${3 + s.in * 9}px` : '';
+      const css = [modern ? `font:${s.i ? 'italic ' : ''}${s.b ? '600 ' : ''}${s.sz || 10}pt ${REPORT_FONT};font-variant-numeric:tabular-nums` : `font:${s.i ? 'italic ' : ''}${s.b ? '700 ' : ''}${s.sz || 10}pt ${s.f || 'Arial'},Arial,sans-serif`, ind,
         s.c && s.c !== '#000000' ? `color:${s.c}` : '', s.u ? 'text-decoration:underline' : '', bg && bg !== '#FFFFFF' ? `background:${bg}` : '',
-        bt ? `border-top:${BW[bt] || BW.thin}` : '', bb ? `border-bottom:${BW[bb] || BW.thin}` : '', bl ? `border-left:${BW[bl] || BW.thin}` : '', br ? `border-right:${BW[br] || BW.thin}` : '',
+        bt ? `border-top:${bw(bt, s.btc)}` : '', bb ? `border-bottom:${bw(bb, bbc)}` : '', bl ? `border-left:${bw(bl, s.blc)}` : '', br ? `border-right:${bw(br, brc)}` : '',
         `text-align:${s.h === 'centerContinuous' ? 'center' : s.h || (typeof v === 'number' ? 'right' : 'left')}`,
         `vertical-align:${s.v === 'top' ? 'top' : s.v === 'center' ? 'middle' : 'bottom'}`, s.w ? 'white-space:normal' : ''].filter(Boolean).join(';');
       const txt = fmtCell(v, s.nf || 'General');
@@ -244,7 +263,9 @@ export async function reportXLSX(rep, filled) {
 }
 
 // ---------- PDF: a separate clean document, one A4 landscape page per tab ----------
-export function printSheets(layout, names, vals, title) {
+export async function printSheets(layout, names, vals, title) {
+  const fonts = await embeddedFonts();
+  try { await Promise.all(FONT_FILES.map(([w]) => document.fonts.load(`${w} 10pt 'Fira Sans Rep'`))); } catch {}
   const PW = 1090, PH = 736;   // printable area of A4 landscape at 96 dpi, 8 mm margins
   const tcss = `table.xl{border-collapse:collapse;table-layout:fixed;color:#000;background:#fff;font-family:Arial,Helvetica,sans-serif}table.xl td{padding:0 3px;overflow:hidden;white-space:nowrap;line-height:1.12}*{box-sizing:border-box}`;
   // measure each sheet in a hidden host, then print it as one SVG image: an image is never split across pages
@@ -257,7 +278,7 @@ export function printSheets(layout, names, vals, title) {
     const box = document.createElement('div'); box.style.cssText = 'display:inline-block'; box.innerHTML = s.html; host.appendChild(box);
     const w = Math.ceil(box.offsetWidth) + 2, h = Math.ceil(box.offsetHeight) + 2;
     const x = new XMLSerializer().serializeToString(box);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><foreignObject x="0" y="0" width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml"><style>${tcss}</style>${x}</div></foreignObject></svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><foreignObject x="0" y="0" width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml"><style>${fonts}${tcss}</style>${x}</div></foreignObject></svg>`;
     const z = Math.min(1, PW / w, PH / h);
     return `<section class="pg"><img alt="${n}" width="${Math.floor(w * z)}" height="${Math.floor(h * z)}" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}"></section>`;
   }).join('');
