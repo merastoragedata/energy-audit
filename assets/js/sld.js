@@ -3,9 +3,10 @@
 import { S } from './state.js';
 import { fmtDate } from './engine.js';
 import { $, $$, esc, icon, reduced } from './ui.js';
-import { areaChart } from './viz.js';
+import { chart } from './chart.js';
 import { top } from './app.js';
 
+const CARD = { B4: 'b4', B2: 'b2', ICT1: 'ict1', ICT2: 'ict2', 404: '404', 407: '407', 410: '410', 413: '413', 205: '205', 206: '206', 209: '209', 210: '210', 211: '211', 212: '212' };
 const W = 1400, H = 860, Y4 = 270, Y2 = 590;
 const LINES = [['404', 'Girawali 1', 'Aurangabad side', 210], ['407', 'Girawali 2', 'Aurangabad side', 420], ['410', 'Lonikand 1', 'Pune side', 980], ['413', 'Lonikand 2', 'Pune side', 1190]];
 const ICTS = [[1, 560], [2, 840]];
@@ -93,8 +94,10 @@ export function sldPage(main, arg) {
     const nm = sel === 'B4' ? '400 kV bus' : sel === 'B2' ? '220 kV bus' : NAME[sel], pct = sel === 'B4' || sel === 'B2';
     sp.innerHTML = `<h3>${esc(nm)}<span class="sp"></span><button class="btn ghost sm" id="spx" aria-label="Close">${icon('x')}</button></h3><div class="small muted" style="margin:-6px 0 12px">${fmtDate(d)}</div>${rows}
       <div class="small muted" style="margin:16px 0 4px">${pct ? 'Loss %' : 'Average MW'}, last 30 days</div><div id="spc"></div>
-      <a class="btn sm" style="margin-top:12px" href="#/entry/${d}">${icon('edit')} Readings of ${fmtDate(d)}</a>`;
-    areaChart($('#spc'), { ...series(sel), h: 170, fmt: v => pct ? v.toFixed(2) + ' %' : v.toFixed(0) + ' MW' });
+      <div class="row" style="margin-top:12px"><a class="btn sm" href="#/entry/${d}">${icon('edit')} Readings of ${fmtDate(d)}</a>${CARD[sel] ? `<a class="btn sm" href="#/card/${CARD[sel]}/${d.slice(0, 7)}">${icon('cards')} Report card</a>` : ''}</div>`;
+    const sr = series(sel), fm = v => pct ? v.toFixed(2) + ' %' : v.toFixed(0) + ' MW';
+    chart($('#spc'), { labels: sr.labels, h: 190, unit: pct ? '%' : 'MW', fmt: v => pct ? v.toFixed(2) : v.toFixed(0), band: pct ? [0, 1] : null,
+      series: [{ name: pct ? 'Loss' : 'Average MW', values: sr.values, color: pct ? 'var(--a2)' : 'var(--a1)', type: 'area', fmt: fm }] });
     sp.classList.add('open'); $('#spx').onclick = () => { sel = null; paint(); };
   };
   const step = k => { const i = a.dates.indexOf(d), j = Math.max(0, Math.min(a.dates.length - 1, i + k)); d = a.dates[j]; paint(); };

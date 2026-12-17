@@ -2,12 +2,14 @@
 import { api, store } from './api.js';
 import { fmt, fmtDate, iso, addDays, parse } from './engine.js';
 import { CHANNELS, CH, AUDIT_BAYS, BAYS } from './channels.js';
-import { $, $$, esc, icon, toast, modal, countUp, typewrite, sparkline, gauge, animateGauges, reduced } from './ui.js';
-import { flowSVG, areaChart, ringSVG, animateRings } from './viz.js';
+import { $, $$, esc, icon, toast, modal, countUp, typewrite, sparkline, reduced } from './ui.js';
+import { flowSVG } from './viz.js';
+import { chart, lossMeter, balanceBars, spark } from './chart.js';
 import { S, load, isAdmin, isStaff } from './state.js';
 import { entryPage } from './entry.js';
 import { sldPage } from './sld.js';
 import { reviewPage, reportPage, intrPage, planPage, adminPage } from './pages.js';
+import { cardsPage, cardPage } from './card.js';
 
 const app = $('#app');
 const NAV = [
@@ -15,7 +17,8 @@ const NAV = [
   { id: 'home', label: 'Overview', ic: 'home' },
   { id: 'entry', label: 'Enter / edit readings', ic: 'edit' },
   { id: 'review', label: 'Review', ic: 'review', badge: () => S.flags.filter(f => f.Status === 'Open').length },
-  { id: 'report', label: 'Monthly report', ic: 'report' },
+  { id: 'cards', label: 'Report cards', ic: 'cards' },
+  { id: 'report', label: 'Monthly audit', ic: 'report' },
   { id: 'sld', label: 'Energy flow', ic: 'sld' },
   { sec: 'Operations' },
   { id: 'interruptions', label: 'Interruptions', ic: 'flash' },
@@ -23,7 +26,7 @@ const NAV = [
   { sec: 'System', admin: true },
   { id: 'admin', label: 'Admin', ic: 'cog', admin: true },
 ];
-const PAGES = { home: homePage, entry: entryPage, review: reviewPage, report: reportPage, sld: sldPage, interruptions: intrPage, planning: planPage, admin: adminPage };
+const PAGES = { home: homePage, entry: entryPage, review: reviewPage, report: reportPage, cards: cardsPage, card: cardPage, sld: sldPage, interruptions: intrPage, planning: planPage, admin: adminPage };
 
 // ---------- boot ----------
 async function boot() {
@@ -83,9 +86,20 @@ function shell() {
       <nav class="nav"><span class="ind" aria-hidden="true"></span>${NAV.filter(n => !n.admin || isAdmin()).map(n => n.sec ? `<div class="sec">${n.sec}</div>` : `<a href="#/${n.id}" data-id="${n.id}">${icon(n.ic)}<span>${n.label}</span>${n.badge ? `<span class="soon" data-badge="${n.id}"></span>` : ''}</a>`).join('')}</nav>
       <div class="me"><div class="avatar">${esc(u.name[0] || '?')}</div><div style="flex:1;min-width:0"><b style="display:block">${esc(u.name)}</b><span class="muted small">${esc(u.role)}</span></div><button class="btn ghost sm" id="logout" aria-label="Sign out" title="Sign out">${icon('out')}</button></div>
     </div></aside>
-    <main class="main" id="main" tabindex="-1"></main></div>`;
+    <main class="main" id="main" tabindex="-1"></main>
+    <nav class="tabbar" aria-label="Main">${TABS.map(t => `<a href="#/${t.id}" data-tab="${t.id}">${icon(t.ic)}<span>${t.label}</span>${t.id === 'more' ? '<span class="soon" data-badge="review"></span>' : ''}</a>`).join('')}</nav></div>`;
   $('#logout').onclick = () => { api.logout(); location.hash = ''; loginPage(); };
   badges();
+}
+const TABS = [{ id: 'home', label: 'Home', ic: 'home' }, { id: 'entry', label: 'Enter', ic: 'edit' }, { id: 'cards', label: 'Reports', ic: 'cards' }, { id: 'sld', label: 'Flow', ic: 'sld' }, { id: 'more', label: 'More', ic: 'menu' }];
+const TAB_OF = { home: 'home', entry: 'entry', cards: 'cards', card: 'cards', report: 'cards', sld: 'sld' };
+function moreSheet() {
+  const close = modal(`<div class="sheet"><div class="grab" aria-hidden="true"></div><h3>All pages</h3><div class="sheet-g">${NAV.filter(n => n.id && (!n.admin || isAdmin())).map(n => `<a href="#/${n.id}" data-close>${icon(n.ic)}<span>${n.label}</span>${n.badge && n.badge() ? `<b class="soon">${n.badge()}</b>` : ''}</a>`).join('')}</div>
+    <div class="sheet-me"><div class="avatar">${esc(S.user.name[0] || '?')}</div><div style="flex:1"><b>${esc(S.user.name)}</b><div class="muted small">${esc(S.user.role)}</div></div><button class="btn sm" id="sh-theme">${icon('moon')} Theme</button><button class="btn sm" id="sh-out">${icon('out')} Sign out</button></div></div>`, card => {
+    card.parentElement.classList.add('as-sheet');
+    $('#sh-theme', card).onclick = () => { const d = document.documentElement; d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('kea.theme', d.dataset.theme); };
+    $('#sh-out', card).onclick = () => { close(); api.logout(); location.hash = ''; loginPage(); };
+  });
 }
 export function badges() { $$('[data-badge]').forEach(b => { const n = NAV.find(x => x.id === b.dataset.badge).badge(); b.textContent = n || ''; b.style.display = n ? '' : 'none'; }); }
 
@@ -106,14 +120,18 @@ function wireTop() {
 }
 
 export function route() {
-  const [, page = 'home', arg] = location.hash.split('/');
+  const [, page0 = 'home', ...rest] = location.hash.split('/'), arg = rest.join('/') || undefined;
+  if (page0 === 'more' && $('#main')?.childElementCount) { history.replaceState(null, '', location.pathname + location.search + '#/' + (S.lastPage || 'home')); moreSheet(); return; }
+  const page = page0;
   const id = PAGES[page] && (page !== 'admin' || isAdmin()) ? page : 'home';
+  S.lastPage = [id, ...rest].join('/');
+  $$('.tabbar a').forEach(a => { const on = a.dataset.tab === (TAB_OF[id] || 'more'); a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   $$('.nav a').forEach(a => { const on = a.dataset.id === id; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   moveInd();
   $('#side')?.classList.remove('open');
   const main = $('#main');
-  const render = () => { main.className = 'main'; window.scrollTo(0, 0); main.scrollTop = 0; const r = PAGES[id](main, arg ? decodeURIComponent(arg) : undefined); main.classList.add('enter'); wireTop(); badges(); if (r && r.then) r.then(wireTop); };
-  if (document.startViewTransition && !reduced() && main.childElementCount) document.startViewTransition(render); else render();
+  const render = () => { main.className = 'main'; window.scrollTo(0, 0); main.scrollTop = 0; const r = PAGES[id](main, arg ? decodeURIComponent(arg) : undefined); document.body.dataset.page = id; main.classList.add('enter'); wireTop(); badges(); if (r && r.then) r.then(wireTop); };
+  if (document.startViewTransition && !reduced() && main.childElementCount) { const vt = document.startViewTransition(render); vt.ready.catch(() => {}); vt.finished.catch(() => {}); } else render();
 }
 function moveInd() {
   const ind = $('.nav .ind'), on = $('.nav a.on'); if (!ind) return;
@@ -124,7 +142,10 @@ window.addEventListener('resize', () => moveInd());
 export async function reload() { await load(); badges(); }
 
 // ---------- home ----------
-const lossCls = l => l == null ? 'bad' : Math.abs(l) < 1 ? 'good' : Math.abs(l) < 2 ? 'warn' : 'bad';
+const L4B = ['404', '407', '410', '413'], F2B = ['205', '206', '209', '210', '211', '212'];
+const sumI = (x, bs) => bs.reduce((a, b) => a + (x.inc[b + 'I'] || 0), 0) / 1000, sumE = (x, bs) => bs.reduce((a, b) => a + (x.inc[b + 'E'] || 0), 0) / 1000;
+const p1090 = v => { const s = v.filter(x => x != null && isFinite(x)).sort((a, b) => a - b); return s.length < 5 ? null : [s[Math.floor(s.length * .1)], s[Math.ceil(s.length * .9) - 1]]; };
+export const lossCls = l => l == null ? 'bad' : Math.abs(l) < 1 ? 'good' : Math.abs(l) < 2 ? 'warn' : 'bad';
 function homePage(main) {
   const a = S.audit;
   if (!a.dates.length) { main.innerHTML = top('Overview') + `<div class="card empty">No readings yet. <a href="#/entry">Enter the first day</a>.</div>`; return; }
@@ -160,16 +181,22 @@ function homePage(main) {
         <button class="btn ai sm" id="askh">${icon('spark')} Ask anything</button>
       </div>
     </section>
-    <section class="card ring" aria-label="Substation loss ${L == null ? 'unknown' : L.toFixed(2) + ' percent'}">
-      ${ringSVG(L, 'substation loss, %')}
-      <div class="stat3"><div><b>${x.bal.SS.lossMU.toFixed(3)}</b><span>MU lost</span></div><div><b>${nm.avgLoss.SS.toFixed(2)}</b><span>usual %</span></div><div><b>${x.loadMW.toFixed(0)}</b><span>MW average</span></div></div>
+    <section class="card losscard" aria-label="Substation loss">
+      <div class="lc-hd"><span class="lab">Substation loss · ${fmtDate(sel)}</span><a class="small" href="#/card/ss/${sel.slice(0, 7)}">Report card ›</a></div>
+      <div class="lc-v ${lossCls(L)}"><span data-count="${L ?? ''}" data-dp="2">–</span><small>%</small><span class="lc-mu num">${x.bal.SS.lossMU.toFixed(3)} MU</span></div>
+      ${lossMeter(L, { usual: nm.avgLoss.SS, range: p1090(recent.map(y => clean(y.bal.SS.loss))), label: 'Substation loss' })}
+      <div class="lc-legend small muted"><span><i class="k usual"></i>usual ${nm.avgLoss.SS.toFixed(2)} %</span><span><i class="k rng"></i>middle 80 % of 30 days</span></div>
+      ${balanceBars(
+        [{ name: '400 kV lines in', v: sumI(x, L4B), color: 'var(--a1)' }, { name: '220 kV feeders in', v: sumI(x, F2B), color: 'var(--amber)' }],
+        [{ name: '400 kV lines out', v: sumE(x, L4B), color: 'var(--a3)' }, { name: '220 kV feeders out', v: sumE(x, F2B), color: 'var(--a2)' }])}
     </section>
   </div>
-  <div class="grid g4 stagger" style="margin-bottom:18px">
-    ${kpi('Substation loss', L, `${x.bal.SS.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.SS.toFixed(2)} %`, sparkline(series(y => clean(y.bal.SS.loss))), lossCls(L), '%', 2, 'ss')}
-    ${kpi('400 kV bus loss', x.bal.B4.loss, `${x.bal.B4.I.toFixed(3)} MU in · ${x.bal.B4.E.toFixed(3)} MU out`, sparkline(series(y => clean(y.bal.B4.loss))), lossCls(x.bal.B4.loss), '%', 2, 'b4')}
-    ${kpi('220 kV bus loss', x.bal.B2.loss, `${x.bal.B2.I.toFixed(3)} MU in · ${x.bal.B2.E.toFixed(3)} MU out`, sparkline(series(y => clean(y.bal.B2.loss))), lossCls(x.bal.B2.loss), '%', 2, 'b2')}
-    ${kpi('Average loading', x.loadMW, ldCh == null ? 'Substation import ÷ 24 h' : `${ldCh >= 0 ? '▲' : '▼'} ${Math.abs(ldCh).toFixed(1)} % on 7-day average (${l7.loadMW.toFixed(0)} MW)`, sparkline(series(y => y.loadMW)), '', 'MW', 0, 'mw')}
+  <div class="grid g5 stagger kpis" style="margin-bottom:18px">
+    ${kpi('Substation loss', L, `${x.bal.SS.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.SS.toFixed(2)} %`, spark(series(y => clean(y.bal.SS.loss)), { band: [0, 1] }), lossCls(L), '%', 2, 'ss')}
+    ${kpi('400 kV bus loss', x.bal.B4.loss, `${x.bal.B4.I.toFixed(3)} in · ${x.bal.B4.E.toFixed(3)} out MU`, spark(series(y => clean(y.bal.B4.loss)), { color: 'var(--a2)', band: [0, 1] }), lossCls(x.bal.B4.loss), '%', 2, 'b4')}
+    ${kpi('220 kV bus loss', x.bal.B2.loss, `${x.bal.B2.I.toFixed(3)} in · ${x.bal.B2.E.toFixed(3)} out MU`, spark(series(y => clean(y.bal.B2.loss)), { color: 'var(--a3)', band: [0, 1] }), lossCls(x.bal.B2.loss), '%', 2, 'b2')}
+    ${kpi('ICT loss', x.ict.loss, `${x.ict.lossMU.toFixed(3)} MU · HV ${x.ict.E.toFixed(2)} → LV ${x.ict.I.toFixed(2)}`, spark(series(y => clean(y.ict.loss)), { color: 'var(--a4)', band: [0, 1] }), lossCls(x.ict.loss), '%', 2, 'ict')}
+    ${kpi('Average loading', x.loadMW, ldCh == null ? 'Substation import ÷ 24 h' : `${ldCh >= 0 ? '▲' : '▼'} ${Math.abs(ldCh).toFixed(1)} % on 7-day (${l7.loadMW.toFixed(0)} MW)`, spark(series(y => y.loadMW), { color: 'var(--amber)' }), '', 'MW', 0, 'mw')}
   </div>
   <section class="card flow" style="margin-bottom:18px" aria-label="Energy flow">
     <h3>${icon('bolt')} Energy flow · average MW on ${fmtDate(sel)}<span class="sp"></span>
@@ -179,7 +206,7 @@ function homePage(main) {
   </section>
   <div class="grid g21" style="margin-bottom:18px">
     <section class="card"><h3>${icon('report')} Last 30 days<span class="sp"></span>
-      <span class="seg" role="tablist" aria-label="Trend">${[['ss', 'Substation loss'], ['b4', '400 kV bus'], ['b2', '220 kV bus'], ['mw', 'Loading']].map(([k, t], i) => `<button role="tab" data-k="${k}" aria-selected="${i === 0}">${t}</button>`).join('')}</span></h3>
+      <span class="seg" role="tablist" aria-label="Trend">${[['ss', 'SS loss'], ['b4', '400 kV'], ['b2', '220 kV'], ['ict', 'ICT'], ['mw', 'Loading']].map(([k, t], i) => `<button role="tab" data-k="${k}" aria-selected="${i === 0}">${t}</button>`).join('')}</span></h3>
       <div id="trend"></div><div class="small muted" id="trendnote" style="margin-top:4px"></div></section>
     <section class="card"><h3>${icon('spark')} What I noticed<span class="sp"></span><span class="muted small">${fmtDate(sel)}</span></h3><ul class="insights" id="ins"></ul></section>
   </div>
@@ -190,7 +217,8 @@ function homePage(main) {
   </div>
   <div class="grid g12">
     <section class="card"><h3>${icon('bolt')} ICT loading <span class="sp"></span><span class="muted small">${fmtDate(sel)}</span></h3>
-      <div class="row" style="justify-content:space-around">${x.ictPct.map((p, i) => `<div style="text-align:center">${gauge(p, 'ICT-' + (i + 1))}<div class="small"><b>ICT-${i + 1}</b><br><span class="muted">${x.ictMW[i].toFixed(0)} MW avg · 501 MVA</span></div></div>`).join('')}</div>
+      <div class="ictl">${x.ictPct.map((p, i) => `<a class="ictl-r" href="#/card/ict${i + 1}/${sel.slice(0, 7)}"><div class="row" style="justify-content:space-between"><b>ICT-${i + 1}</b><span class="num">${x.ictMW[i].toFixed(0)} MW · <b>${p.toFixed(0)} %</b></span></div>
+        <div class="ld"><i style="width:${Math.max(0, Math.min(100, p))}%" class="${p > 90 ? 'bad' : p > 80 ? 'warn' : ''}"></i><span class="m80" title="80 % of rating"></span></div><div class="small muted">loading on 501 MVA · mark at 80 %</div></a>`).join('')}</div>
       <div class="small muted" style="margin-top:12px">ICT loss ${x.ict.loss == null ? '–' : x.ict.loss.toFixed(2) + ' %'} · ${x.ict.lossMU.toFixed(3)} MU</div>
       ${upcoming.length ? `<h3 style="margin-top:16px">${icon('cal')} Planned outages</h3>${upcoming.map(p => `<div class="small" style="padding:4px 0">${esc(BAYS.find(b => b.bay === p.Bay)?.name || p.Bay)} · ${esc(String(p.From).replace('T', ' '))} <span class="status ${p.Status === 'Approved' ? 'good' : 'info'}">${esc(p.Status)}</span></div>`).join('')}` : ''}
     </section>
@@ -198,7 +226,6 @@ function homePage(main) {
   </div>`;
   calendar(sel);
   main.querySelectorAll('[data-count]').forEach(el => countUp(el, el.dataset.count === '' ? null : +el.dataset.count, +el.dataset.dp, 1200));
-  animateGauges(main); animateRings(main);
   typewrite($('#say'), say, 10);
   $('#askh').onclick = palette;
   const tl = $('#tolast'); if (tl) tl.onclick = e => { e.preventDefault(); S.sel = null; homePage(main); wireTop(); };
@@ -206,12 +233,14 @@ function homePage(main) {
   // trend chart with tabs
   const labs = recent.map(y => fmtDate(y.date).replace(/-\d{4}$/, ''));
   const T = {
-    ss: { values: recent.map(y => clean(y.bal.SS.loss)), band: [-1, 1], unit: ' %', note: `Green band: ±1 %. Usual substation loss is about ${nm.avgLoss.SS.toFixed(2)} %.` },
-    b4: { values: recent.map(y => clean(y.bal.B4.loss)), band: [-1, 1], unit: ' %', color: 'var(--a2)', note: '400 kV bus: lines plus ICT HV.' },
-    b2: { values: recent.map(y => clean(y.bal.B2.loss)), band: [-1, 1], unit: ' %', color: 'var(--a3)', note: '220 kV bus: feeders plus ICT LV.' },
-    mw: { values: recent.map(y => y.loadMW), unit: ' MW', color: 'var(--a4)', fmt: v => v.toFixed(0), note: 'Substation import ÷ 24 h. Check loading before changing a reading.' },
+    ss: { label: 'Substation loss, %', series: [{ name: 'SS loss', values: recent.map(y => clean(y.bal.SS.loss)), color: 'var(--a1)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], ref: [{ v: nm.avgLoss.SS, label: 'usual ' + nm.avgLoss.SS.toFixed(2) + ' %' }], unit: '%', note: `Green band: 0 to 1 %. Usual substation loss is about ${nm.avgLoss.SS.toFixed(2)} %. Fit scales the axis to the days shown.` },
+    b4: { label: '400 kV bus loss, %', series: [{ name: '400 kV bus', values: recent.map(y => clean(y.bal.B4.loss)), color: 'var(--a2)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], unit: '%', note: '400 kV bus: lines plus ICT HV.' },
+    b2: { label: '220 kV bus loss, %', series: [{ name: '220 kV bus', values: recent.map(y => clean(y.bal.B2.loss)), color: 'var(--a3)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], unit: '%', note: '220 kV bus: feeders plus ICT LV.' },
+    ict: { label: 'ICT loss, %', series: [{ name: 'ICT loss', values: recent.map(y => clean(y.ict.loss)), color: 'var(--a4)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], unit: '%', note: 'Both ICTs together: HV energy in against LV energy out.' },
+    mw: { label: 'Average loading, MW', series: [{ name: 'Daily energy', values: recent.map(y => y.bal.SS.I), color: 'var(--a3)', type: 'bar', axis: 'r', fmt: v => v.toFixed(2) + ' MU' }, { name: 'Average MW', values: recent.map(y => y.loadMW), color: 'var(--amber)', type: 'line', fmt: v => v.toFixed(0) + ' MW' }],
+      fmt: v => v.toFixed(0), unit: 'MW', runit: 'MU', rfmt: v => v.toFixed(1), note: 'Substation import ÷ 24 h. Fit shows the daily swing; From 0 shows its size.' },
   };
-  const show = k => { const t = T[k]; areaChart($('#trend'), { labels: labs, h: 230, ...t }); $('#trendnote').textContent = t.note; $$('.seg button', main).forEach(b => b.setAttribute('aria-selected', b.dataset.k === k)); };
+  const show = k => { const t = T[k]; S.homeTrend = k; chart($('#trend'), { labels: labs, tipLabels: recent.map(y => fmtDate(y.date)), h: 260, sel: recent.findIndex(y => y.date === sel), pick: i => { S.sel = recent[i].date; homePage(main); wireTop(); }, fmt: v => +v.toFixed(2) + '', ...t }); $('#trendnote').textContent = t.note; $$('.seg button', main).forEach(b => b.setAttribute('aria-selected', b.dataset.k === k)); };
   $$('.seg button', main).forEach(b => b.onclick = () => show(b.dataset.k)); show(S.homeTrend || 'ss');
   $$('.kpi[data-k]', main).forEach(c => { const go = () => { S.homeTrend = c.dataset.k; show(c.dataset.k); $('#trend').closest('.card').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'center' }); }; c.onclick = go; c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }; });
   wireScrub(main, sel);
@@ -252,7 +281,7 @@ function bayTable(x, l7) {
     const ks = [b.bay + 'I', b.bay + 'E'], main = ks.sort((p, q) => (l7.mw[q] || 0) - (l7.mw[p] || 0))[0];
     const now = x.mw[main], avg = l7.mw[main], ch = avg > 1 && now != null ? 100 * (now - avg) / avg : null;
     const w = Math.min(100, Math.max(2, 100 * (now || 0) / Math.max(avg * 1.6 || 1, 1)));
-    return `<tr><td>${esc(b.name)}<div class="small muted">${CH[main].dir === 'I' ? 'import' : 'export'}</div></td><td class="r num">${fmt(now, 1)}</td><td class="r num muted">${fmt(avg, 1)}</td>
+    return `<tr><td>${['ictHV', 'ictLV'].includes(b.kind) ? esc(b.name) : `<a href="#/card/${b.bay}/${x.date.slice(0, 7)}">${esc(b.name)}</a>`}<div class="small muted">${CH[main].dir === 'I' ? 'import' : 'export'}</div></td><td class="r num">${fmt(now, 1)}</td><td class="r num muted">${fmt(avg, 1)}</td>
       <td class="r num ${ch == null ? '' : Math.abs(ch) > 25 ? 'down' : ''}">${ch == null ? '–' : (ch >= 0 ? '+' : '') + ch.toFixed(0) + ' %'}</td><td style="width:28%"><div class="bar"><i style="width:${w}%"></i></div></td></tr>`;
   }).join('');
   return `<table class="tbl"><thead><tr><th>Bay</th><th class="r">MW</th><th class="r">7-day</th><th class="r">Change</th><th>Loading</th></tr></thead><tbody>${rows}</tbody></table>`;

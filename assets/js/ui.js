@@ -35,6 +35,8 @@ const P = {
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
   save: '<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>',
+  cards: '<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><path d="M14 20l2.5-3 2 2 2.5-4"/>',
+  dots: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
   wand: '<path d="m15 4 5 5L9 20l-5-5z"/><path d="M12 7l5 5M19 2v2M21 4h-2M4 4v2M5 5H3"/>',
 };
 export const icon = (n, cls = 'icon') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[n] || ''}</svg>`;
@@ -81,12 +83,6 @@ export function sparkline(vals, w = 160, h = 36) {
   const d = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
   return `<svg class="spark" width="100%" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="sg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#14B8A6" stop-opacity=".35"/><stop offset="1" stop-color="#14B8A6" stop-opacity="0"/></linearGradient></defs><path class="area" d="${d} L ${pts.at(-1)[0]} ${h} L ${pts[0][0]} ${h} Z"/><path d="${d}"/></svg>`;
 }
-
-export function gauge(pct, label) {
-  const r = 34, c = 2 * Math.PI * r, p = Math.max(0, Math.min(100, pct || 0));
-  return `<svg class="gauge" width="88" height="88" viewBox="0 0 88 88" role="img" aria-label="${esc(label)} ${p.toFixed(0)} percent"><defs><linearGradient id="gg" x1="0" x2="1"><stop offset="0" stop-color="#14B8A6"/><stop offset="1" stop-color="${p > 80 ? '#F59E0B' : '#6366F1'}"/></linearGradient></defs><circle class="trk" cx="44" cy="44" r="${r}"/><circle class="val" cx="44" cy="44" r="${r}" transform="rotate(-90 44 44)" stroke-dasharray="${c}" stroke-dashoffset="${c}" data-to="${c * (1 - p / 100)}"/><text x="44" y="48" text-anchor="middle" font-family="Fira Code" font-size="15" font-weight="600" fill="currentColor">${p.toFixed(0)}%</text></svg>`;
-}
-export function animateGauges(root) { requestAnimationFrame(() => $$('.gauge .val', root).forEach(c => c.style.strokeDashoffset = c.dataset.to)); }
 
 export function download(name, content, type) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([content], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);

@@ -227,7 +227,7 @@ label.f{display:grid;gap:6px;font-size:14.5px;color:var(--ink-2);font-weight:500
 
 /* ---------- entry ---------- */
 .entry{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px;align-items:start}
-.impact{position:sticky;top:18px}
+.impact{position:sticky;top:70px}
 .group{margin-bottom:18px}
 .group>header{display:flex;align-items:center;gap:10px;font-weight:600;font-size:13.5px;color:var(--muted);margin:4px 4px 10px;text-transform:uppercase;letter-spacing:.1em}
 .group>header::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--line-2),transparent)}

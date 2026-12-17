@@ -16,6 +16,7 @@ const GROUPS = [
   ['Bus coupler and TBC', ['BC', 'TBC']],
   ['Spare bays', BAYS.filter(b => b.kind === 'spare').map(b => b.bay)],
 ];
+const SHORT = ['400 kV lines', 'ICT HV', 'ICT LV', '220 kV feeders', 'Coupler, TBC'];
 let E = null;                 // editor state
 const same = (a, b) => (a == null && b == null) || (a != null && b != null && Math.abs(a - b) < 1e-9);
 const reg = v => v == null ? '–' : String(Number.isInteger(v) ? v : +v.toFixed(2));
@@ -53,16 +54,20 @@ function render(main) {
   (readonly ? `<div class="alert">${icon('alert')}<div><b>Read only.</b> ${d > today() ? 'This date is in the future.' : 'Only Admin can change dates before last month. You can still view the checks and suggestions.'}</div></div>` : '') +
   (exists ? `<div class="banner">${icon('info')}<span><b>Readings for ${fmtDate(d)} are already saved</b> (${who}). The saved values are shown below; edit any of them, or use a suggestion. Revert puts the saved value back.${ent.all.length > 1 ? ` This date has ${ent.all.length} rows in the form; the first row is used.` : ''}</span></div>`
           : `<div class="banner">${icon('info')}<span>New date. Type the readings from the panel. Checks run as you go; suggestions appear only where a reading looks wrong.${isAdmin() ? ' As Admin you can enter any date.' : ''}</span></div>`) +
-  `<div class="toolbar" role="toolbar" aria-label="Editing tools">
-     <button class="btn sm" id="undo" title="Undo (Ctrl+Z)">${icon('undo')} Undo</button>
-     <button class="btn sm" id="redo" title="Redo (Ctrl+Y)">${icon('redo')} Redo</button>
-     <span class="muted small" style="margin:0 4px">|</span>
-     <button class="btn sm ai" id="applyAll" title="Use the best suggestion for every reading marked red">${icon('wand')} Use all suggestions</button>
-     <button class="btn sm" id="revertAll" title="Put every saved value back">${icon('revert')} Revert all</button>
-     <button class="btn sm" id="reapplyAll" title="Apply again what Revert all took back">${icon('redo')} Re-apply all</button>
-     <span class="sp" style="flex:1"></span><span class="small muted" id="chg"></span>
-     <label class="small row" style="gap:6px"><input type="checkbox" id="spare" style="min-height:auto"> Spare bays</label>
-     <button class="btn pri" id="save">${icon('save')} Save</button></div>
+  `<nav class="gnav" aria-label="Sections">${GROUPS.slice(0, 5).map(([g], gi) => `<button type="button" data-go="g-${gi}"><i class="gd" data-gd="${gi}"></i>${SHORT[gi]}</button>`).join('')}<button type="button" data-go="g-intr"><i class="gd"></i>Interruptions</button></nav>
+   <div class="actbar" id="actbar" role="toolbar" aria-label="Save and editing tools">
+     <div class="ab-st"><div class="ab-p"><span class="small"><b id="prog" class="num">–</b> entered</span><div class="bar"><i id="progb" style="width:0"></i></div></div>
+       <button type="button" class="ab-loss" id="abloss" title="Impact before you save">SS <b class="num">–</b></button></div>
+     <button class="btn ghost sm ic" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo">${icon('undo')}</button>
+     <button class="btn ghost sm ic" id="redo" title="Redo (Ctrl+Y)" aria-label="Redo">${icon('redo')}</button>
+     <div class="ab-tools" id="abtools">
+       <button class="btn sm ai" id="applyAll" title="Use the best suggestion for every reading marked red">${icon('wand')} Use all suggestions</button>
+       <button class="btn sm" id="revertAll" title="Put every saved value back">${icon('revert')} Revert all</button>
+       <button class="btn sm" id="reapplyAll" title="Apply again what Revert all took back">${icon('redo')} Re-apply all</button>
+       <label class="small row sw"><input type="checkbox" id="spare"> Spare bays</label></div>
+     <button class="btn ghost sm ic ab-more" id="abmore" aria-label="More tools" aria-expanded="false" aria-controls="abtools">${icon('dots')}</button>
+     <span class="sp"></span><span class="small muted ab-chg" id="chg"></span>
+     <button class="btn pri" id="save">${icon('save')}<span>Save</span></button></div>
    <div class="entry"><div id="fields"></div>
    <aside class="impact"><section class="card ai-card"><h3><span class="orb"></span>Impact before you save</h3><div id="impact"></div></section>
    <section class="card" style="margin-top:12px"><h3>${icon('info')} How suggestions are made</h3><ol class="small muted" style="margin:0;padding-left:18px;display:grid;gap:4px">
@@ -70,7 +75,7 @@ function render(main) {
      <li>Same-day bus balance at the average loss</li><li>Outage hours entered below</li><li>Neighbouring days, last</li></ol>
      <p class="small muted" style="margin:8px 0 0">If a suggestion matches a typing slip of the typed value (one digit, a digit missing or extra, two digits swapped, decimal point), the exact digits are offered first. A value that would make a register run backwards on either day is never offered.</p></section></aside></div>`;
   const f = $('#fields');
-  f.innerHTML = GROUPS.map(([g, bays], gi) => `<div class="group" data-g="${gi}" ${gi === 5 ? 'hidden' : ''}><header>${g}</header>${bays.flatMap(b => [b + 'I', b + 'E']).map(fieldHtml).join('')}</div>`).join('') + intrHtml() +
+  f.innerHTML = GROUPS.map(([g, bays], gi) => `<div class="group" id="g-${gi}" data-g="${gi}" ${gi === 5 ? 'hidden' : ''}><header>${g}</header>${bays.flatMap(b => [b + 'I', b + 'E']).map(fieldHtml).join('')}</div>`).join('') + intrHtml() +
     `<div class="card" style="margin-top:12px"><label class="f">Note for this save (optional)<input id="note" placeholder="e.g. corrected from log book"></label></div>`;
   wire(main); refresh();
 }
@@ -92,7 +97,7 @@ function intrRow(b) {
     : '<td colspan="3" class="muted small">in service all day</td>'}</tr>`;
 }
 function intrHtml() {
-  return `<div class="group"><header>${icon('flash')} Interruptions on this day <span class="muted small" style="font-weight:400">· default: no interruption. An outage tells the checks why a bay and its twin differ.</span></header>
+  return `<div class="group" id="g-intr"><header>${icon('flash')} Interruptions on this day <span class="muted small" style="font-weight:400">· default: no interruption. An outage tells the checks why a bay and its twin differ.</span></header>
   <div class="card" style="padding:6px 12px"><table class="tbl intr"><thead><tr><th>Bay</th><th>Interruption</th><th>From – to</th><th>Hours</th><th>Relay / reason</th></tr></thead><tbody>
   ${AUDIT_BAYS.map(intrRow).join('')}</tbody></table></div></div>`;
 }
@@ -110,8 +115,17 @@ function undo() { const h = E.hist.pop(); if (!h) return; h.changes.forEach(c =>
 function redo() { const h = E.fut.pop(); if (!h) return; h.changes.forEach(c => E.work[c.k] = c.to); E.hist.push(h); refresh(h.changes.map(c => c.k)); toast('Redone: ' + h.label); }
 
 function wire(main) {
+  main.append($('#actbar'));   // last in the page, so it rests at the bottom of the screen
   $('#dpick').onchange = e => { if (e.target.value) location.hash = '#/entry/' + e.target.value; };
   $('#undo').onclick = undo; $('#redo').onclick = redo;
+  $$('.gnav [data-go]').forEach(b => b.onclick = () => document.getElementById(b.dataset.go)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  const more = $('#abmore'), bar = $('#actbar');
+  more.onclick = () => { const o = bar.classList.toggle('open'); more.setAttribute('aria-expanded', o); };
+  $('#abtools').addEventListener('click', e => { if (e.target.closest('button')) { bar.classList.remove('open'); more.setAttribute('aria-expanded', false); } });
+  $('#abloss').onclick = () => {
+    if (matchMedia('(min-width: 1201px)').matches) { $('#impact')?.closest('.card').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    modal(`<h3 style="margin-top:0">Impact before you save</h3><div class="impact-m">${$('#impact').innerHTML}</div><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" data-close>Close</button></div>`);
+  };
   $('#spare').onchange = e => { $('[data-g="5"]').hidden = !e.target.checked; };
   $('#applyAll').onclick = applyAll;
   $('#revertAll').onclick = () => {
@@ -198,6 +212,15 @@ function refresh(touched = []) {
   $('#reapplyAll').disabled = !Object.keys(E.reapply).length; $('#revertAll').disabled = !E.exists || !n;
   $('#applyAll').disabled = E.readonly || !Object.entries(E.sugs).some(([k, s]) => s.length && E.checks[k].some(z => z.level === 'bad'));
   $('#save').disabled = E.readonly || (!n && JSON.stringify(E.intr) === E.intr0);
+  // action bar: progress, live substation loss, a dot per section
+  const need = CHANNELS.filter(c => c.kind !== 'spare' && c.kind !== 'coupler'), have = need.filter(c => E.work[c.key] != null).length;
+  $('#prog').textContent = `${have}/${need.length}`; $('#progb').style.width = (100 * have / need.length) + '%';
+  const L = x && have === need.length ? x.bal.SS.loss : null, lb = $('#abloss');
+  lb.className = 'ab-loss ' + (L == null ? '' : Math.abs(L) < 1 ? 'good' : Math.abs(L) < 2 ? 'warn' : 'bad');
+  lb.innerHTML = `SS loss <b class="num">${L == null ? '–' : L.toFixed(2) + ' %'}</b>`;
+  const sv = $('#save span'); if (sv) sv.textContent = n ? `Save ${n}` : 'Save';
+  GROUPS.slice(0, 5).forEach(([, bays], gi) => { const ks = bays.flatMap(b => [b + 'I', b + 'E']), dot = $(`[data-gd="${gi}"]`); if (!dot) return;
+    dot.className = 'gd ' + (ks.some(k => (E.checks[k] || []).some(z => z.level === 'bad')) ? 'bad' : ks.some(k => (E.checks[k] || []).some(z => z.level === 'warn')) ? 'warn' : ks.every(k => E.work[k] != null) ? 'good' : ''); });
 }
 const pct = v => v == null ? '–' : v.toFixed(2) + ' %';
 const arrow = (a, b, dp = 2, u = ' %') => `<span class="num">${a == null ? '–' : a.toFixed(dp) + u}</span><span class="arrow">→</span><b class="num">${b == null ? '–' : b.toFixed(dp) + u}</b>`;
@@ -269,12 +292,12 @@ async function save() {
     const values = {}, reasons = {};
     (E.exists ? changed : CHANNELS).forEach(c => { values[c.idx] = E.work[c.key]; if (E.reasons[c.key]) reasons[c.idx] = E.reasons[c.key]; });
     const flags = open.map(c => ({ ch: c.name, value: E.work[c.key], check: E.checks[c.key].filter(z => z.level === 'bad').map(z => z.text).join('; '), reason: flagReasons[c.key] || '' }));
-    const b = $('#save'); b.disabled = true; b.innerHTML = 'Saving…';
+    const b = $('#save'); b.disabled = true; b.innerHTML = '<span>Saving…</span>';
     try {
       if (changed.length || !E.exists) { const r = await api.run('save', { date: E.d, values, reasons, flags, note: $('#note').value }); toast(`Saved ${fmtDate(E.d)}: ${r.changes} value${r.changes === 1 ? '' : 's'} written.`, 'good'); }
       if (intrChanged) { await api.run('saveInterruptions', { date: E.d, items: Object.entries(E.intr).filter(([, x]) => x.type !== 'No interruption').map(([bay, x]) => ({ bay, ...x })) }); toast('Interruptions saved.', 'good'); }
       await reload(); route();
-    } catch (err) { toast(err.message, 'bad', 6000); b.disabled = false; b.innerHTML = icon('save') + ' Save'; }
+    } catch (err) { toast(err.message, 'bad', 6000); b.disabled = false; b.innerHTML = icon('save') + '<span>Save</span>'; }
   };
   if (!open.length) return go({});
   modal(`<h3>${icon('alert')} ${open.length} reading${open.length > 1 ? 's' : ''} still look${open.length > 1 ? '' : 's'} wrong</h3>
