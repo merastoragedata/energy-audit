@@ -5,7 +5,7 @@ import { CHANNELS, BAYS, AUDIT_BAYS, BALANCES, INTERRUPTION_TYPES } from './chan
 import { $, $$, esc, icon, toast, modal, download, sparkline } from './ui.js';
 import { S, isStaff, isAdmin, today } from './state.js';
 import { top, reload, route } from './app.js';
-import { loadReport, fillReport, sheetHTML, reportXLSX, TAB_ORDER, monthName } from './report.js';
+import { loadReport, fillReport, sheetHTML, reportXLSX, printSheets, TAB_ORDER, TAB_LABEL, monthName } from './report.js';
 
 const bayName = b => BAYS.find(x => x.bay === b)?.name || b;
 const status = s => `<span class="status ${s === 'Open' || s === 'Requested' ? 'warn' : s === 'Accepted' || s === 'Approved' || s === 'Completed' ? 'good' : s === 'Rejected' ? 'bad' : 'info'}">${esc(s)}</span>`;
@@ -41,19 +41,20 @@ export async function reportPage(main, ym, tab) {
   const [y, m] = ym.split('-').map(Number);
   main.innerHTML = top('Monthly energy audit', 'Loading the report…') + '<div class="card"><div class="skeleton" style="height:420px"></div></div>';
   let rep; try { rep = await loadReport(); } catch (e) { main.innerHTML = top('Monthly energy audit') + `<div class="card empty">${esc(e.message)}</div>`; return; }
-  const F = fillReport(rep.layout, a, y, m), r = F.r;
+  let meters = S.settings?.meters; try { if (typeof meters === 'string') meters = JSON.parse(meters); } catch { meters = null; }
+  const F = fillReport(rep.layout, a, y, m, { preparedBy: S.settings?.preparedBy || S.user?.name || '', meters: meters || {} }), r = F.r;
   const T = TAB_ORDER.includes(tab) ? tab : (TAB_ORDER.includes(localStorage.getItem('kea.reptab')) ? localStorage.getItem('kea.reptab') : TAB_ORDER[0]);
   const lossChip = (lab, v, band = 2) => `<span class="rchip ${v == null ? '' : Math.abs(v) <= band ? 'good' : 'bad'}"><small>${lab}</small><b class="num">${v == null ? '–' : v.toFixed(2) + ' %'}</b></span>`;
   main.innerHTML = top('Monthly energy audit', `${F.label} · readings of ${fmtDate(r.start)} and ${fmtDate(r.end)}`, `<select id="ym" aria-label="Month">${ok.map(x => `<option ${x === ym ? 'selected' : ''} value="${x}">${monthName(+x.slice(0, 4), +x.slice(5))}</option>`).join('')}</select>
     <button class="btn sm" id="xls">${icon('down')} Excel</button><button class="btn sm" id="pdf">${icon('print')} PDF, all tabs</button>`) +
   `<section class="card rep-head"><div class="rchips">${lossChip('Substation', r.bal.SS.loss)}${lossChip('400 kV bus', r.bal.B4.loss)}${lossChip('220 kV bus', r.bal.B2.loss)}${lossChip('ICT', r.ict.loss)}<span class="rchip"><small>Average loading</small><b class="num">${r.loadMW.toFixed(0)} MW</b></span></div>
     ${F.notes.length ? `<div class="small muted" style="margin-top:10px">${F.notes.map(esc).join('<br>')}</div>` : ''}</section>
-  <div class="rep-tabs" role="tablist">${TAB_ORDER.map(n => `<button role="tab" aria-selected="${n === T}" data-t="${esc(n)}">${esc(n)}</button>`).join('')}<span class="sp"></span>
+  <div class="rep-tabs" role="tablist">${TAB_ORDER.map(n => `<button role="tab" aria-selected="${n === T}" data-t="${esc(n)}">${esc(TAB_LABEL[n] || n)}</button>`).join('')}<span class="sp"></span>
     <div class="seg" aria-label="Zoom"><button data-z="fit" aria-selected="true">Fit</button><button data-z="1" aria-selected="false">100 %</button></div><button class="btn ghost sm" id="pone">${icon('print')} This tab</button></div>
   <section class="paper-wrap"><div class="paper" id="paper"></div></section>
-  <div id="print-all" aria-hidden="true"></div>`;
+  `;
   let zoom = 'fit', cur = T;
-  const fit = () => { const p = $('#paper'); if (!p) return; const w = +p.dataset.w, avail = p.parentElement.clientWidth - 32; p.style.zoom = zoom === 'fit' ? Math.min(1.6, avail / w) : 1; };
+  const fit = () => { const p = $('#paper'); if (!p) return; const w = +p.dataset.w, avail = p.parentElement.clientWidth - 32; p.style.zoom = zoom === 'fit' ? Math.min(1.6, avail / (w + 40)) : 1; };
   const show = n => {
     cur = n; localStorage.setItem('kea.reptab', n);
     $$('.rep-tabs [data-t]').forEach(b => b.setAttribute('aria-selected', b.dataset.t === n));
@@ -61,7 +62,7 @@ export async function reportPage(main, ym, tab) {
     p.innerHTML = s.html; p.dataset.w = s.width; p.classList.remove('in'); void p.offsetWidth; p.classList.add('in');
     fit();
   };
-  const printSet = names => { $('#print-all').innerHTML = names.map(n => { const s = sheetHTML(rep.layout, n, F.vals[n]); const z = Math.min(1, 1050 / s.width, 700 / s.height); return `<div class="psheet" style="zoom:${z.toFixed(3)}">${s.html}</div>`; }).join(''); document.body.classList.add('printing-rep'); addEventListener('afterprint', () => document.body.classList.remove('printing-rep'), { once: true }); };
+  const printSet = names => printSheets(rep.layout, names, F.vals, `Energy Audit ${F.label} - 400kV Karjat`);
   show(T);
   window.onresize = fit;
   main.onclick = e => {
@@ -69,8 +70,8 @@ export async function reportPage(main, ym, tab) {
     const z = e.target.closest('[data-z]'); if (z) { zoom = z.dataset.z; $$('[data-z]').forEach(b => b.setAttribute('aria-selected', b === z)); fit(); }
   };
   $('#ym').onchange = e => location.hash = '#/report/' + e.target.value;
-  $('#pdf').onclick = () => { printSet(TAB_ORDER); window.print(); };
-  $('#pone').onclick = () => { printSet([cur]); window.print(); };
+  $('#pdf').onclick = () => printSet(TAB_ORDER);
+  $('#pone').onclick = () => printSet([cur]);
   $('#xls').onclick = async () => {
     try {
       const blob = await reportXLSX(rep, F), u = URL.createObjectURL(blob), l = document.createElement('a');

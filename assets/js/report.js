@@ -21,23 +21,45 @@ const IN = {                                   // per tab: month cell, columns [
   'Energy Balance Lines': { month: [3, 17], link: { from: 'Energy audit Lines', map: [[7, 10, 8, 10], [8, 10, 9, 10], [9, 10, 10, 10], [10, 10, 11, 10], [7, 18, 8, 15], [8, 18, 9, 15], [9, 18, 10, 15], [10, 18, 11, 15]] } },
   'Energy Balance ICT': { month: [4, 17], link: { from: 'Energy audit-ICT', map: [[9, 10, 9, 10], [10, 10, 10, 10], [11, 10, 11, 10], [12, 10, 12, 10], [9, 18, 9, 15], [10, 18, 10, 15], [11, 18, 11, 15], [12, 18, 12, 15]] } }
 };
-export const TAB_ORDER = Object.keys(IN);
+export const MAIN = 'MONTHLY MWh Data';
+export const TAB_ORDER = [MAIN, 'Monthly Overview', ...Object.keys(IN)];
+export const TAB_LABEL = { [MAIN]: 'Monthly Energy Audit', 'Monthly Overview': 'Monthly Overview' };
+const serialD = iso => Math.round((Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) - Date.UTC(1899, 11, 30)) / 864e5);
 
 const serial = (y, m) => Math.round((Date.UTC(y, m - 1, 1) - Date.UTC(1899, 11, 30)) / 864e5);
 
 // readings of one month → the input cells of every tab, then every formula worked out
-export function fillReport(layout, a, y, m) {
+export function fillReport(layout, a, y, m, opt = {}) {
   const r = a.month(y, m); if (!r) return null;
   const by = Object.fromEntries(r.rows.map(x => [x.key, x]));
+  const curOf = x => x.mwh != null && Math.abs(x.start + x.mwh - x.end) > 1e-6 ? x.start + x.mwh : x.end;
+  const days = new Date(y, m, 0).getDate(), MU = k => (by[k]?.mwh || 0) / 1000;
+  const bayMU = b => /^H\d/.test(b) ? MU(b + 'E') : /^L\d/.test(b) ? MU(b + 'I') : Math.abs(MU(b + 'I') - MU(b + 'E'));
+  const slot = key => {
+    const [h, t] = key.split('.');
+    if (key === 'month') return serial(y, m);
+    if (key === 'monthEnd') return serialD(r.end);
+    if (key === 'prevEnd') return serialD(r.start);
+    if (key === 'preparedBy') return 'PREPARED BY : ' + (opt.preparedBy || '');
+    if (key === 'days') return days;
+    if (key === 'load') return r.loadMW;
+    if (h === 'meter') return (opt.meters || {})[t] || 'MAKE - ELITE 440 SECURE';
+    if (h === 'mu') return bayMU(t);
+    if (h === 'mw') return bayMU(t) * 1000 / (24 * days);
+    if (h === 'ict') return t === 'loss' ? (r.ict.loss ?? 0) / 100 : r.ict[t];
+    if (['ss', 'b4', 'b2'].includes(h)) { const b = r.bal[h.toUpperCase()]; return t === 'loss' ? (b.loss ?? 0) / 100 : b[t]; }
+    const x = by[h]; if (!x || x.start == null || x.end == null) return null;   // a reading: 404I.prev / 404I.cur
+    return t === 'prev' ? x.start : curOf(x);
+  };
   const out = {}, notes = [];
   for (const sh of layout.sheets) {
-    const spec = IN[sh.name], v = {};
+    const spec = IN[sh.name], v = {}; if (!spec) continue;
     v[L(...spec.month)] = serial(y, m);
     if (spec.rows) for (const [row, bay] of Object.entries(spec.rows)) {
       ['I', 'E'].forEach((d, j) => {
         const x = by[bay + d]; if (!x || x.start == null || x.end == null) return;
         // a meter rollover: show the closing reading as it counts on, so Current − Last gives the energy
-        const cur = x.mwh != null && Math.abs(x.start + x.mwh - x.end) > 1e-6 ? x.start + x.mwh : x.end;
+        const cur = curOf(x);
         if (cur !== x.end && sh.name === 'SS & BUS LOSS' && d === 'I') notes.push(`${x.name}: meter rolled over; closing reading shown as ${cur.toFixed(2)} (${x.end.toFixed(2)} + ${a.s.rollover}).`);
         v[L(+row, spec.cols[j * 2])] = cur; v[L(+row, spec.cols[j * 2 + 1])] = x.start;
       });
@@ -47,8 +69,9 @@ export function fillReport(layout, a, y, m) {
   const vals = {};
   const evalSheet = name => {
     if (vals[name]) return vals[name];
-    const sh = layout.sheets.find(s => s.name === name), v = { ...out[name] }, done = {};
-    const spec = IN[name];
+    const sh = layout.sheets.find(s => s.name === name), v = { ...(out[name] || {}) }, done = {};
+    const spec = IN[name] || {};
+    for (const [k, c] of Object.entries(sh.cells)) if (c[3]) v[k] = slot(c[3]);
     if (spec.link) { const src = evalSheet(spec.link.from); for (const [r1, c1, r2, c2] of spec.link.map) v[L(r1, c1)] = src[L(r2, c2)] ?? 0; }
     const get = k => {
       if (k in done) return done[k];
@@ -62,7 +85,7 @@ export function fillReport(layout, a, y, m) {
     return vals[name] = done;
   };
   for (const n of TAB_ORDER) evalSheet(n);
-  return { r, vals, notes, label: monthName(y, m) };
+  return { r, vals, notes, label: monthName(y, m), y, m };
 }
 export const monthName = (y, m) => new Date(y, m - 1, 1).toLocaleDateString('en-GB', { month: 'long' }) + ' - ' + y;
 
@@ -70,12 +93,15 @@ export const monthName = (y, m) => new Date(y, m - 1, 1).toLocaleDateString('en-
 const colN = s => [...s].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
 const colA = n => { let s = ''; while (n) { const q = (n - 1) % 26; s = String.fromCharCode(65 + q) + s; n = (n - 1 - q) / 26; } return s; };
 function calc(f, get) {
-  const t = f.match(/[A-Z]+\d+(?::[A-Z]+\d+)?|\d+(?:\.\d+)?|SUM|[-+*/(),]/g) || []; let i = 0;
+  const t = f.match(/"[^"]*"|[A-Z]+\d+(?::[A-Z]+\d+)?|\d+(?:\.\d+)?|SUM|IF|[-+*/(),]/g) || []; let i = 0;
   const ref = s => { const m = s.match(/([A-Z]+)(\d+)/); return [+m[2], colN(m[1])]; };
   const num = x => typeof x === 'number' && isFinite(x) ? x : 0;
+  const N = x => x == null ? 0 : x;
   const atom = () => {
     const k = t[i++];
     if (k === '(') { const x = expr(); i++; return x; }
+    if (k && k[0] === '"') return null;
+    if (k === 'IF') { i++; const c = expr(); i++; const a = expr(); let b = null; if (t[i] === ',') { i++; b = expr(); } i++; return c ? a : b; }
     if (k === '-') return -atom();
     if (k === '+') return atom();
     if (k === 'SUM') { i++; let s = 0; for (;;) { const a = t[i]; if (a === ')') { i++; break; } if (a === ',') { i++; continue; }
@@ -84,8 +110,8 @@ function calc(f, get) {
     if (/^[A-Z]+\d+$/.test(k)) return num(get(L(...ref(k))));
     return parseFloat(k) || 0;
   };
-  const term = () => { let x = atom(); while (t[i] === '*' || t[i] === '/') { const o = t[i++], y = atom(); x = o === '*' ? x * y : y ? x / y : NaN; } return x; };
-  const expr = () => { let x = term(); while (t[i] === '+' || t[i] === '-') { const o = t[i++], y = term(); x = o === '+' ? x + y : x - y; } return x; };
+  const term = () => { let x = atom(); while (t[i] === '*' || t[i] === '/') { const o = t[i++], y = atom(); x = o === '*' ? N(x) * N(y) : N(y) ? N(x) / N(y) : NaN; } return x; };
+  const expr = () => { let x = term(); while (t[i] === '+' || t[i] === '-') { const o = t[i++], y = term(); x = o === '+' ? N(x) + N(y) : N(x) - N(y); } return x; };
   return expr();
 }
 
@@ -94,6 +120,7 @@ export function fmtCell(v, nf) {
   if (v == null || v === '') return '';
   if (typeof v !== 'number') return String(v);
   if (!isFinite(v)) return '#DIV/0!';
+  if (/d.*mmm.*yyyy/.test(nf)) { const d = new Date(Date.UTC(1899, 11, 30) + v * 864e5); return `${d.getUTCDate()}-${d.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' })}-${d.getUTCFullYear()}`; }
   if (nf === 'mmmm - yyyy') { const d = new Date(Date.UTC(1899, 11, 30) + v * 864e5); return d.toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' }) + ' - ' + d.getUTCFullYear(); }
   const pct = nf.endsWith('%'), dec = (nf.match(/\.(0+)/) || [, ''])[1].length;
   if (/^0+(\.0+)?%?$/.test(nf)) { const s = (pct ? v * 100 : v).toFixed(dec); return (nf.startsWith('00') && !pct ? s.padStart(nf.length, '0') : s) + (pct ? '%' : ''); }
@@ -118,8 +145,11 @@ export function sheetHTML(layout, name, vals) {
   const cover = new Set(), span = {};
   for (const [r1, c1, r2, c2] of sh.merges) {
     let rs = 0, cs = 0; for (let r = r1; r <= r2; r++) if (vr.includes(r)) rs++; for (let c = c1; c <= c2; c++) if (vc.includes(c)) cs++;
-    span[L(r1, c1)] = [rs, cs, r2, c2];
-    for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) if (r !== r1 || c !== c1) cover.add(L(r, c));
+    // a merge that starts in a hidden row or column is drawn from its first visible cell, with the first cell's value and style
+    const ar = vr.find(r => r >= r1 && r <= r2), ac = vc.find(c => c >= c1 && c <= c2);
+    if (ar == null || ac == null) continue;
+    span[L(ar, ac)] = [rs, cs, r2, c2, L(r1, c1)];
+    for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) if (r !== ar || c !== ac) cover.add(L(r, c));
   }
   const width = vc.reduce((s, c) => s + sh.cols[c - 1].w, 0);
   let h = `<table class="xl" style="width:${width}px"><colgroup>${vc.map(c => `<col style="width:${sh.cols[c - 1].w}px">`).join('')}</colgroup><tbody>`;
@@ -127,8 +157,9 @@ export function sheetHTML(layout, name, vals) {
     h += `<tr style="height:${sh.rows[r - 1].h}px">`;
     for (const c of vc) {
       const k = L(r, c); if (cover.has(k)) continue;
-      const cell = sh.cells[k] || [null, 0], s = st[cell[1]] || {}, sp = span[k];
-      const v = vals && k in vals ? vals[k] : cell[0];
+      const sp = span[k], src = sp ? sp[4] : k;
+      const cell = sh.cells[src] || [null, 0], s = st[cell[1]] || {};
+      const v = vals && src in vals ? vals[src] : cell[0];
       // a merged block takes its outer borders from its edge cells
       const edge = sp ? (rr, cc) => st[(sh.cells[L(rr, cc)] || [0, 0])[1]] || {} : null;
       const bt = s.bt, bl = s.bl, bb = sp ? edge(sp[2], c).bb || s.bb : s.bb, br = sp ? edge(r, sp[3]).br || s.br : s.br;
@@ -139,7 +170,13 @@ export function sheetHTML(layout, name, vals) {
         `text-align:${s.h === 'centerContinuous' ? 'center' : s.h || (typeof v === 'number' ? 'right' : 'left')}`,
         `vertical-align:${s.v === 'top' ? 'top' : s.v === 'center' ? 'middle' : 'bottom'}`, s.w ? 'white-space:normal' : ''].filter(Boolean).join(';');
       const txt = fmtCell(v, s.nf || 'General');
-      h += `<td${sp ? `${sp[0] > 1 ? ` rowspan="${sp[0]}"` : ''}${sp[1] > 1 ? ` colspan="${sp[1]}"` : ''}` : ''} style="${css}">${txt.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/ {2,}/g, m => '&nbsp;'.repeat(m.length))}</td>`;
+      // nothing clips: numbers and the longest word of wrapped text shrink to fit their cell (Excel's "shrink to fit")
+      let fit = '';
+      if (txt) { let cw = 0; for (const cc of vc) if (cc >= c && cc <= (sp ? sp[3] : c)) cw += sh.cols[cc - 1].w;
+        const px = (s.sz || 10) * 4 / 3, need = (typeof v === 'number' || !s.w ? txt : txt.split(/\s+/).reduce((a, b) => b.length > a.length ? b : a, '')).length * px * (s.b ? 0.6 : 0.56) + 6;
+        if (typeof v !== 'number' && !s.w) { fit = ''; } else
+        if (need > cw) fit = `;font-size:${Math.max(6, (s.sz || 10) * cw / need).toFixed(1)}pt`; }
+      h += `<td${sp ? `${sp[0] > 1 ? ` rowspan="${sp[0]}"` : ''}${sp[1] > 1 ? ` colspan="${sp[1]}"` : ''}` : ''} style="${css}${fit}">${txt.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/ {2,}/g, m => '&nbsp;'.repeat(m.length))}</td>`;
     }
     h += '</tr>';
   }
@@ -187,7 +224,8 @@ export async function reportXLSX(rep, filled) {
     const vals = filled.vals[sh.name];
     for (const [k, v] of Object.entries(vals)) {
       const cell = sh.cells[k]; if (cell && cell[0] === v && !cell[2]) continue;   // unchanged text or constant
-      if (typeof v !== 'number' || !isFinite(v)) continue;
+      const str = typeof v === 'string';
+      if (!str && (typeof v !== 'number' || !isFinite(v))) continue;
       const [r, c] = k.split(',').map(Number), ref = colA(c) + r;
       let row = rows[r];
       if (!row) { row = doc.createElementNS(NS, 'row'); row.setAttribute('r', r); const after = [...data.children].find(x => +x.getAttribute('r') > r); data.insertBefore(row, after || null); rows[r] = row; }
@@ -196,9 +234,40 @@ export async function reportXLSX(rep, filled) {
       const fEl = el.getElementsByTagNameNS(NS, 'f')[0];
       [...el.childNodes].forEach(n => { if (n !== fEl) el.removeChild(n); });
       el.removeAttribute('t');
-      const vEl = doc.createElementNS(NS, 'v'); vEl.textContent = String(+v.toPrecision(15)); el.appendChild(vEl);
+      if (str) { el.setAttribute('t', 'inlineStr'); const is = doc.createElementNS(NS, 'is'), tt = doc.createElementNS(NS, 't'); tt.textContent = v; is.appendChild(tt); el.appendChild(is); }
+      else { const vEl = doc.createElementNS(NS, 'v'); vEl.textContent = String(+v.toPrecision(15)); el.appendChild(vEl); }
     }
     f.data = enc.encode(new XMLSerializer().serializeToString(doc));
   }
   return zip(files);
+}
+
+// ---------- PDF: a separate clean document, one A4 landscape page per tab ----------
+export function printSheets(layout, names, vals, title) {
+  const PW = 1090, PH = 736;   // printable area of A4 landscape at 96 dpi, 8 mm margins
+  const tcss = `table.xl{border-collapse:collapse;table-layout:fixed;color:#000;background:#fff;font-family:Arial,Helvetica,sans-serif}table.xl td{padding:0 3px;overflow:hidden;white-space:nowrap;line-height:1.12}*{box-sizing:border-box}`;
+  // measure each sheet in a hidden host, then print it as one SVG image: an image is never split across pages
+  const host = document.createElement('div');
+  host.style.cssText = 'position:absolute;left:-99999px;top:0;visibility:hidden';
+  host.innerHTML = `<style>${tcss}</style>`;
+  document.body.appendChild(host);
+  const pages = names.map(n => {
+    const s = sheetHTML(layout, n, vals[n]);
+    const box = document.createElement('div'); box.style.cssText = 'display:inline-block'; box.innerHTML = s.html; host.appendChild(box);
+    const w = Math.ceil(box.offsetWidth) + 2, h = Math.ceil(box.offsetHeight) + 2;
+    const x = new XMLSerializer().serializeToString(box);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><foreignObject x="0" y="0" width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml"><style>${tcss}</style>${x}</div></foreignObject></svg>`;
+    const z = Math.min(1, PW / w, PH / h);
+    return `<section class="pg"><img alt="${n}" width="${Math.floor(w * z)}" height="${Math.floor(h * z)}" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}"></section>`;
+  }).join('');
+  host.remove();
+  const css = `@page{size:A4 landscape;margin:8mm}html,body{margin:0;background:#fff}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .pg{width:${PW}px;height:${PH}px;text-align:center;break-after:page;page-break-after:always;overflow:hidden}.pg:last-child{break-after:auto;page-break-after:auto}.pg img{display:inline-block}`;
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title><style>${css}</style></head><body>${pages}</body></html>`;
+  const f = document.createElement('iframe');
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  document.body.appendChild(f);
+  const d = f.contentDocument; d.open(); d.write(html); d.close();
+  const go = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch { const w = window.open('', '_blank'); if (w) { w.document.write(html); w.document.close(); setTimeout(() => w.print(), 500); } } setTimeout(() => f.remove(), 60000); };
+  Promise.all([...d.images].map(i => i.decode ? i.decode().catch(() => {}) : null)).then(() => setTimeout(go, 150));
 }
