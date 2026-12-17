@@ -16,7 +16,7 @@ const NAV = [
   { id: 'entry', label: 'Enter / edit readings', ic: 'edit' },
   { id: 'review', label: 'Review', ic: 'review', badge: () => S.flags.filter(f => f.Status === 'Open').length },
   { id: 'report', label: 'Monthly report', ic: 'report' },
-  { id: 'sld', label: 'Single line diagram', ic: 'sld' },
+  { id: 'sld', label: 'Energy flow', ic: 'sld' },
   { sec: 'Operations' },
   { id: 'interruptions', label: 'Interruptions', ic: 'flash' },
   { id: 'planning', label: 'Outage planning', ic: 'cal' },
@@ -95,11 +95,13 @@ export function top(title, sub, extra = '') {
     <div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="sp"></div>${extra}
     <span class="pill" title="Data source"><span class="dot"></span>${store.demo ? 'Demo data' : esc(S.target || 'Live')}</span>
     <button class="btn sm" id="ask" title="Ask or jump (Ctrl+K)">${icon('search')}<span>Ask</span><span class="kbd">Ctrl K</span></button>
+    <button class="btn ghost sm" id="motion" aria-label="Animations on or off" title="Animations ${document.documentElement.dataset.motion === 'off' ? 'off' : 'on'}" aria-pressed="${document.documentElement.dataset.motion !== 'off'}">${icon('spark')}</button>
     <button class="btn ghost sm" id="theme" aria-label="Switch theme">${icon(dark ? 'sun' : 'moon')}</button></header>`;
 }
 function wireTop() {
   const t = $('#theme'); if (t) t.onclick = () => { const d = document.documentElement; d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('kea.theme', d.dataset.theme); t.innerHTML = icon(d.dataset.theme === 'dark' ? 'sun' : 'moon'); };
   const a = $('#ask'); if (a) a.onclick = palette;
+  const mo = $('#motion'); if (mo) mo.onclick = () => { const d = document.documentElement, on = d.dataset.motion === 'off'; d.dataset.motion = on ? 'on' : 'off'; localStorage.setItem('kea.motion', d.dataset.motion); mo.setAttribute('aria-pressed', on); mo.title = 'Animations ' + (on ? 'on' : 'off'); toast(on ? 'Animations on.' : 'Animations off.', 'info'); };
   const m = $('#menu'); if (m) m.onclick = () => $('#side').classList.toggle('open');
 }
 
@@ -110,7 +112,7 @@ export function route() {
   moveInd();
   $('#side')?.classList.remove('open');
   const main = $('#main');
-  const render = () => { main.className = 'main'; window.scrollTo(0, 0); main.scrollTop = 0; PAGES[id](main, arg ? decodeURIComponent(arg) : undefined); main.classList.add('enter'); wireTop(); badges(); };
+  const render = () => { main.className = 'main'; window.scrollTo(0, 0); main.scrollTop = 0; const r = PAGES[id](main, arg ? decodeURIComponent(arg) : undefined); main.classList.add('enter'); wireTop(); badges(); if (r && r.then) r.then(wireTop); };
   if (document.startViewTransition && !reduced() && main.childElementCount) document.startViewTransition(render); else render();
 }
 function moveInd() {
@@ -140,11 +142,12 @@ function homePage(main) {
     : ok ? `The substation is <em>balanced</em> at ${L.toFixed(2)} %` : `Substation loss of ${L.toFixed(2)} % <em>needs a look</em>`;
   const say = `${greet}, ${S.user.name}. On ${fmtDate(sel)} the substation carried ${x.loadMW.toFixed(0)} MW on average${ldCh == null ? '' : `, ${Math.abs(ldCh).toFixed(1)} % ${ldCh >= 0 ? 'above' : 'below'} its 7-day average`}. ${issues ? `I found ${issues} point${issues > 1 ? 's' : ''} worth checking.` : 'Every reading sits within its usual range.'}${miss.length ? ` ${miss.length} date${miss.length > 1 ? 's are' : ' is'} still not entered.` : ''}`;
   const clean = y => y != null && Math.abs(y) < 5 ? y : null;
-  const kpi = (lab, v, foot, spark, cls, unit = '%', dp = 2) => `<div class="card kpi ${cls}"><div class="lab">${lab}</div><div class="val"><span data-count="${v ?? ''}" data-dp="${dp}">–</span><small> ${unit}</small></div><div class="foot">${foot}</div>${spark}</div>`;
+  const kpi = (lab, v, foot, spark, cls, unit = '%', dp = 2, k = '') => `<div class="card kpi ${cls}" ${k ? `data-k="${k}" role="button" tabindex="0" title="Show the 30-day trend"` : ''}><div class="lab">${lab}</div><div class="val"><span data-count="${v ?? ''}" data-dp="${dp}">–</span><small> ${unit}</small></div><div class="foot">${foot}</div>${spark}</div>`;
   main.innerHTML = top('Overview', `Latest readings: <b>${fmtDate(last)}</b>${sel !== last ? ` · viewing ${fmtDate(sel)} <a href="#/home" id="tolast">back to latest</a>` : ''}`) +
   (miss.length ? `<div class="alert" role="alert">${icon('alert')}<div><b>${miss.length} date${miss.length > 1 ? 's are' : ' is'} not entered.</b> The audit for these days and the day after each cannot be finished until they are entered.
      <div class="chips">${miss.map(d => `<a class="chip" href="#/entry/${d}">${fmtDate(d)}</a>`).join('')}</div></div></div>` : '') +
   (dups.length ? `<div class="banner">${icon('info')}<span>${dups.length} recent date${dups.length > 1 ? 's have' : ' has'} more than one row in the form. The first row is used; correct a reading in the first row. ${dups.slice(-4).map(fmtDate).join(', ')}</span></div>` : '') +
+  scrubber(sel) +
   `<div class="hero stagger">
     <section class="card lead ai-card" aria-label="Audit assistant">
       <div class="eyebrow"><span class="orb lg" aria-hidden="true"></span>Audit assistant · ${fmtDate(sel)}</div>
@@ -163,10 +166,10 @@ function homePage(main) {
     </section>
   </div>
   <div class="grid g4 stagger" style="margin-bottom:18px">
-    ${kpi('Substation loss', L, `${x.bal.SS.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.SS.toFixed(2)} %`, sparkline(series(y => clean(y.bal.SS.loss))), lossCls(L))}
-    ${kpi('400 kV bus loss', x.bal.B4.loss, `${x.bal.B4.I.toFixed(3)} MU in · ${x.bal.B4.E.toFixed(3)} MU out`, sparkline(series(y => clean(y.bal.B4.loss))), lossCls(x.bal.B4.loss))}
-    ${kpi('220 kV bus loss', x.bal.B2.loss, `${x.bal.B2.I.toFixed(3)} MU in · ${x.bal.B2.E.toFixed(3)} MU out`, sparkline(series(y => clean(y.bal.B2.loss))), lossCls(x.bal.B2.loss))}
-    ${kpi('Average loading', x.loadMW, ldCh == null ? 'Substation import ÷ 24 h' : `${ldCh >= 0 ? '▲' : '▼'} ${Math.abs(ldCh).toFixed(1)} % on 7-day average (${l7.loadMW.toFixed(0)} MW)`, sparkline(series(y => y.loadMW)), '', 'MW', 0)}
+    ${kpi('Substation loss', L, `${x.bal.SS.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.SS.toFixed(2)} %`, sparkline(series(y => clean(y.bal.SS.loss))), lossCls(L), '%', 2, 'ss')}
+    ${kpi('400 kV bus loss', x.bal.B4.loss, `${x.bal.B4.I.toFixed(3)} MU in · ${x.bal.B4.E.toFixed(3)} MU out`, sparkline(series(y => clean(y.bal.B4.loss))), lossCls(x.bal.B4.loss), '%', 2, 'b4')}
+    ${kpi('220 kV bus loss', x.bal.B2.loss, `${x.bal.B2.I.toFixed(3)} MU in · ${x.bal.B2.E.toFixed(3)} MU out`, sparkline(series(y => clean(y.bal.B2.loss))), lossCls(x.bal.B2.loss), '%', 2, 'b2')}
+    ${kpi('Average loading', x.loadMW, ldCh == null ? 'Substation import ÷ 24 h' : `${ldCh >= 0 ? '▲' : '▼'} ${Math.abs(ldCh).toFixed(1)} % on 7-day average (${l7.loadMW.toFixed(0)} MW)`, sparkline(series(y => y.loadMW)), '', 'MW', 0, 'mw')}
   </div>
   <section class="card flow" style="margin-bottom:18px" aria-label="Energy flow">
     <h3>${icon('bolt')} Energy flow · average MW on ${fmtDate(sel)}<span class="sp"></span>
@@ -209,7 +212,40 @@ function homePage(main) {
     mw: { values: recent.map(y => y.loadMW), unit: ' MW', color: 'var(--a4)', fmt: v => v.toFixed(0), note: 'Substation import ÷ 24 h. Check loading before changing a reading.' },
   };
   const show = k => { const t = T[k]; areaChart($('#trend'), { labels: labs, h: 230, ...t }); $('#trendnote').textContent = t.note; $$('.seg button', main).forEach(b => b.setAttribute('aria-selected', b.dataset.k === k)); };
-  $$('.seg button', main).forEach(b => b.onclick = () => show(b.dataset.k)); show('ss');
+  $$('.seg button', main).forEach(b => b.onclick = () => show(b.dataset.k)); show(S.homeTrend || 'ss');
+  $$('.kpi[data-k]', main).forEach(c => { const go = () => { S.homeTrend = c.dataset.k; show(c.dataset.k); $('#trend').closest('.card').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'center' }); }; c.onclick = go; c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }; });
+  wireScrub(main, sel);
+}
+// 30-day strip: bar height = average loading, colour = substation loss; click, drag or use the arrow keys
+function scrubber(sel) {
+  const a = S.audit, last = a.dates.at(-1), days = [];
+  for (let d = addDays(last, -29); d <= last; d = addDays(d, 1)) days.push(d);
+  const ys = days.map(d => a.has(d) ? a.day(d) : null), mx = Math.max(1, ...ys.map(y => y ? y.loadMW : 0));
+  return `<section class="card scrub" aria-label="Pick a day"><div class="hd">${icon('cal')}<span class="muted small">Day</span>
+    <button class="btn ghost sm" id="sp1" aria-label="Previous day">‹</button><b id="sdl">${fmtDate(sel)}</b><button class="btn ghost sm" id="sn1" aria-label="Next day">›</button>
+    <button class="btn sm" id="splay">${icon('play')}<span>Play</span></button><span class="sp"></span><span class="small muted">bar height: average loading · colour: substation loss</span></div>
+    <div class="days" id="days" role="listbox" aria-label="Last 30 days" tabindex="0">${days.map((d, i) => { const y = ys[i], l = y?.bal.SS.loss;
+      const c = !a.has(d) ? 'miss' : l == null || Math.abs(l) >= 2 ? 'bad' : Math.abs(l) >= 1 ? 'warn' : '';
+      return `<button class="sd ${c} ${d === sel ? 'on' : ''}" role="option" aria-selected="${d === sel}" data-d="${d}" title="${fmtDate(d)}${y ? ` · ${y.loadMW.toFixed(0)} MW · loss ${l == null ? '–' : l.toFixed(2) + ' %'}` : ' · not entered'}" tabindex="-1"><i style="height:${y ? Math.max(12, 100 * y.loadMW / mx) : 30}%;animation-delay:${i * 18}ms"></i>${i % 5 === 4 || i === 29 ? `<span>${fmtDate(d).replace(/-\d{4}$/, '')}</span>` : ''}</button>`; }).join('')}</div><div class="axis"></div></section>`;
+}
+let playT = null;
+function wireScrub(main, sel) {
+  const a = S.audit, go = d => { if (!d) return; if (!a.has(d)) { location.hash = '#/entry/' + d; return; } S.sel = d; homePage(main); wireTop(); $('#days')?.focus({ preventScroll: true }); };
+  const box = $('#days'); if (!box) return;
+  box.onclick = e => { const b = e.target.closest('.sd'); if (b) { stopPlay(); go(b.dataset.d); } };
+  let drag = false;
+  box.onpointerdown = () => { drag = true; }; addEventListener('pointerup', () => { drag = false; }, { once: true });
+  box.onpointermove = e => { if (!drag) return; const b = document.elementFromPoint(e.clientX, e.clientY)?.closest('.sd'); if (b && b.dataset.d !== S.sel && a.has(b.dataset.d)) go(b.dataset.d); };
+  box.onkeydown = e => { if (e.key === 'ArrowLeft') { e.preventDefault(); go(a.prevDate(sel)); } if (e.key === 'ArrowRight') { e.preventDefault(); go(a.nextDate(sel)); } };
+  $('#sp1').onclick = () => go(a.prevDate(sel)); $('#sn1').onclick = () => go(a.nextDate(sel));
+  const stopPlay = () => { clearInterval(playT); playT = null; };
+  $('#splay span').textContent = playT ? 'Stop' : 'Play';
+  $('#splay').onclick = () => {
+    if (playT) { stopPlay(); $('#splay span').textContent = 'Play'; return; }
+    const ds = a.dates.slice(-30); let i = 0;
+    playT = setInterval(() => { if (!$('#days') || i >= ds.length) { stopPlay(); const b = $('#splay span'); if (b) b.textContent = 'Play'; return; } S.sel = ds[i++]; homePage(main); wireTop(); }, 900);
+    $('#splay span').textContent = 'Stop';
+  };
 }
 function bayTable(x, l7) {
   const rows = AUDIT_BAYS.filter(b => b.kind !== 'coupler').map(b => {

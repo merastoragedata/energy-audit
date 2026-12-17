@@ -81,7 +81,9 @@ export class Audit {
     }
     const good = days.filter(x => x.bal.SS.loss != null && Math.abs(x.bal.SS.loss) < 1);
     const avgLoss = { SS: this.s.ssAvgLoss, B4: median(good.map(x => x.bal.B4.loss)) ?? this.s.b4AvgLoss, B2: median(good.map(x => x.bal.B2.loss)) ?? this.s.b2AvgLoss };
-    return (this._norms = { typ, ratio, avgLoss, n: days.length });
+    const sh = (a, b) => median(good.map(x => (x.inc[a] > 500 && x.inc[b] > 500) ? x.inc[a] / (x.inc[a] + x.inc[b]) : null).filter(v => v && v > 0.3 && v < 0.7)) ?? 0.5;
+    const share = { H1E: sh('H1E', 'H2E'), L1I: sh('L1I', 'L2I') }; share.H2E = 1 - share.H1E; share.L2I = 1 - share.L1I;
+    return (this._norms = { typ, ratio, avgLoss, share, n: days.length });
   }
   loading7(d) {
     const out = [];
@@ -138,6 +140,28 @@ export class Audit {
     if (ictP && n.ratio[k + '/' + ictP]) {
       const pi = this.diff(this.val(p, ictP, ov), this.val(d, ictP, ov));
       if (pi != null && pi > 0.3 * n.typ[ictP] * gap) out.push({ v: pv + pi * n.ratio[k + '/' + ictP], how: `Same day, same ICT: ${CH[ictP].name} × normal ratio ${n.ratio[k + '/' + ictP].toFixed(4)}`, rank: 2 });
+    }
+    const ictBus = { H1E: ['B4', 'H2E', 1], H2E: ['B4', 'H1E', 2], L1I: ['B2', 'L2I', 1], L2I: ['B2', 'L1I', 2] }[k];
+    if (ictBus) {
+      const dd = this.day(d, ov);
+      if (dd) {
+        const [b, other, no] = ictBus, def = BALANCES[b], a = n.avgLoss[b] / 100, inc = x => Math.max(0, dd.inc[x] || 0);
+        const ictKeys = b === 'B4' ? ['H1E', 'H2E'] : ['L1I', 'L2I'];
+        // 400 kV: ICT HV export = (1 − loss) × all import − line export.  220 kV: ICT LV import = all export ÷ (1 − loss) − feeder import.
+        const restI = def.imp.filter(x => !ictKeys.includes(x)).reduce((t, x) => t + inc(x), 0), restE = def.exp.filter(x => !ictKeys.includes(x)).reduce((t, x) => t + inc(x), 0);
+        const total = b === 'B4' ? (1 - a) * restI - restE : restE / (1 - a) - restI;
+        const oOut = this.intrOf(d, CH[other].bay), sOut = this.intrOf(d, c.bay);
+        const sh = sOut && !oOut ? 0 : oOut && !sOut ? 1 : n.share[k];
+        if (total > 0) out.push({ v: pv + total * sh, how: `${b === 'B4' ? '400 kV lines' : '220 kV feeders'} leave ${(total / 1000).toFixed(3)} MU for the ICTs (bus loss ${n.avgLoss[b].toFixed(2)} %); ICT-${no} share ${(100 * sh).toFixed(1)} %${sh === n.share[k] ? ' by normal duty' : ', other ICT out'}`, rank: 2.5 });
+        // the same ICT seen from the other bus, through the ICT's own normal loss
+        const pair = SAME_ICT[k], r = n.ratio[k + '/' + pair];
+        if (pair && r) {
+          const ob = b === 'B4' ? 'B2' : 'B4', od = BALANCES[ob], oa = n.avgLoss[ob] / 100, oKeys = ob === 'B4' ? ['H1E', 'H2E'] : ['L1I', 'L2I'];
+          const oI = od.imp.filter(x => !oKeys.includes(x)).reduce((t, x) => t + inc(x), 0), oE = od.exp.filter(x => !oKeys.includes(x)).reduce((t, x) => t + inc(x), 0);
+          const oTot = ob === 'B4' ? (1 - oa) * oI - oE : oE / (1 - oa) - oI, osh = sOut && !oOut ? 0 : oOut && !sOut ? 1 : n.share[pair];
+          if (oTot > 0) out.push({ v: pv + oTot * osh * r, how: `Seen from the ${ob === 'B4' ? '400 kV' : '220 kV'} bus: ICT-${no} ${pair.startsWith('H') ? 'HV' : 'LV'} ${(oTot * osh / 1000).toFixed(3)} MU × normal ICT ratio ${r.toFixed(4)}`, rank: 2.7 });
+        }
+      }
     }
     if (c.twin && n.ratio[k + '/' + c.twin]) {
       const twinOut = this.intrOf(d, CH[c.twin].bay);
@@ -236,6 +260,30 @@ export class Audit {
     if (miss.length) out.push({ level: 'bad', text: `${miss.length} date${miss.length > 1 ? 's' : ''} not entered: ${miss.slice(-5).map(fmtDate).join(', ')}.` });
     return out.slice(0, 9);
   }
+  changeSet(d, changes, ov = {}) {
+    const after = { ...ov, [d]: { ...(ov[d] || {}) } };
+    for (const c of changes) after[d][c.k] = c.v;
+    const nx = this.nextDate(d), out = { readings: changes.map(c => ({ ...c, name: CH[c.k].name, from: this.val(d, c.k, ov) })), days: [] };
+    for (const day of [d, nx].filter(Boolean)) {
+      const a = this.day(day, ov), b = this.day(day, after); if (!a && !b) continue;
+      const rows = [];
+      for (const c of changes) {
+        rows.push({ lab: `${CH[c.k].name}`, u: 'MU', dp: 3, a: a && a.inc[c.k] / 1000, b: b && b.inc[c.k] / 1000 });
+        rows.push({ lab: `${CH[c.k].bayName} average`, u: 'MW', dp: 0, a: a && a.mw[c.k], b: b && b.mw[c.k], ref: this.loading7(day).mw[c.k] });
+      }
+      for (const [k, lab] of [['SS', 'Substation'], ['B4', '400 kV bus'], ['B2', '220 kV bus']]) {
+        rows.push({ lab: `${lab} loss`, u: '%', dp: 2, a: a?.bal[k].loss, b: b?.bal[k].loss, loss: true });
+        rows.push({ lab: `${lab} loss`, u: 'MU', dp: 3, a: a?.bal[k].lossMU, b: b?.bal[k].lossMU });
+      }
+      rows.push({ lab: 'ICT loss', u: '%', dp: 2, a: a?.ict.loss, b: b?.ict.loss, loss: true });
+      rows.push({ lab: 'Average loading', u: 'MW', dp: 0, a: a?.loadMW, b: b?.loadMW });
+      [0, 1].forEach(i => rows.push({ lab: `ICT-${i + 1} loading`, u: 'MW', dp: 0, a: a?.ictMW[i], b: b?.ictMW[i] }));
+      rows.forEach(r => { r.moved = r.a == null || r.b == null ? r.a !== r.b : Math.abs(r.b - r.a) >= (r.u === 'MW' ? 0.5 : r.u === '%' ? 0.005 : 0.0005); });
+      out.days.push({ date: day, next: day !== d, rows });
+    }
+    return out;
+  }
+
   explain(d) {
     const x = this.day(d), y = this.day(this.nextDate(d) || '');
     if (x && y && Math.abs(x.bal.B4.loss ?? 0) < 1 && Math.abs(x.bal.B2.loss ?? 0) >= 1) {

@@ -5,6 +5,7 @@ import { CHANNELS, BAYS, AUDIT_BAYS, BALANCES, INTERRUPTION_TYPES } from './chan
 import { $, $$, esc, icon, toast, modal, download, sparkline } from './ui.js';
 import { S, isStaff, isAdmin, today } from './state.js';
 import { top, reload, route } from './app.js';
+import { loadReport, fillReport, sheetHTML, reportXLSX, TAB_ORDER, monthName } from './report.js';
 
 const bayName = b => BAYS.find(x => x.bay === b)?.name || b;
 const status = s => `<span class="status ${s === 'Open' || s === 'Requested' ? 'warn' : s === 'Accepted' || s === 'Approved' || s === 'Completed' ? 'good' : s === 'Rejected' ? 'bad' : 'info'}">${esc(s)}</span>`;
@@ -30,37 +31,53 @@ export function reviewPage(main) {
   };
 }
 
-// ---------- monthly report ----------
-export function reportPage(main, ym) {
+// ---------- monthly report: the workbook's five report tabs ----------
+export async function reportPage(main, ym, tab) {
   const a = S.audit, months = [];
   for (const d of a.dates) { const m = d.slice(0, 7); if (!months.includes(m)) months.push(m); }
   const ok = months.filter(m => { const [y, mo] = m.split('-').map(Number); return a.month(y, mo); }).reverse();
   ym = ym && ok.includes(ym) ? ym : ok[0];
-  if (!ym) { main.innerHTML = top('Monthly report') + '<div class="card empty">A month needs readings on its last day and on the last day of the month before.</div>'; return; }
-  const [y, m] = ym.split('-').map(Number), r = a.month(y, m), label = new Date(y, m - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-  const days = []; for (let d = addDays(r.start, 1); d <= r.end; d = addDays(d, 1)) { const x = a.has(d) ? a.day(d) : null; days.push({ d, x }); }
-  const bal = (k, lab) => { const b = k === 'ICT' ? r.ict : r.bal[k]; return `<tr><td>${lab}</td><td class="r num">${(k === 'ICT' ? b.E : b.I).toFixed(3)}</td><td class="r num">${(k === 'ICT' ? b.I : b.E).toFixed(3)}</td><td class="r num">${b.lossMU.toFixed(3)}</td><td class="r num"><b>${b.loss == null ? '–' : b.loss.toFixed(2) + ' %'}</b></td></tr>`; };
-  main.innerHTML = top('Monthly report', `SS &amp; BUS LOSS · ${label}`, `<select id="ym" aria-label="Month">${ok.map(x => `<option ${x === ym ? 'selected' : ''} value="${x}">${new Date(+x.slice(0, 4), +x.slice(5) - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</option>`).join('')}</select>
-    <button class="btn sm" id="xls">${icon('down')} Excel</button><button class="btn sm" id="csv">${icon('down')} CSV</button><button class="btn sm" id="pdf">${icon('print')} PDF</button>`) +
-  `<div id="rep"><section class="card" style="margin-bottom:16px"><h3>400 kV R.S. Karjat · energy audit · ${label}<span class="sp"></span><span class="small muted">${fmtDate(r.start)} to ${fmtDate(r.end)} readings · average loading ${r.loadMW.toFixed(0)} MW</span></h3>
-   <table class="tbl"><thead><tr><th>Balance</th><th class="r">Import MU</th><th class="r">Export MU</th><th class="r">Loss MU</th><th class="r">Loss</th></tr></thead><tbody>${bal('B4', '400 kV bus')}${bal('B2', '220 kV bus')}${bal('SS', 'Substation')}${bal('ICT', 'ICT (HV in, LV out)')}</tbody></table></section>
-   <div class="grid g2"><section class="card"><h3>Energy by bay</h3><div class="scroll"><table class="tbl"><thead><tr><th>Bay</th><th class="r">Opening</th><th class="r">Closing</th><th class="r">MWh</th><th class="r">Avg MW</th></tr></thead><tbody>
-   ${r.rows.filter(x => x.mwh).map(x => `<tr><td>${esc(x.name)}</td><td class="r num">${fmt(x.start, 2)}</td><td class="r num">${fmt(x.end, 2)}</td><td class="r num">${fmt(x.mwh, 2)}</td><td class="r num">${fmt(x.mwh / 24 / new Date(y, m, 0).getDate(), 1)}</td></tr>`).join('')}</tbody></table></div></section>
-   <section class="card"><h3>Daily losses and loading</h3><div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th class="r">Substation</th><th class="r">400 kV</th><th class="r">220 kV</th><th class="r">MW</th></tr></thead><tbody>
-   ${days.map(({ d, x }) => x ? `<tr><td><a href="#/entry/${d}">${fmtDate(d)}</a></td><td class="r num">${x.bal.SS.loss?.toFixed(2) ?? '–'}</td><td class="r num">${x.bal.B4.loss?.toFixed(2) ?? '–'}</td><td class="r num">${x.bal.B2.loss?.toFixed(2) ?? '–'}</td><td class="r num">${x.loadMW.toFixed(0)}</td></tr>` : `<tr><td><a href="#/entry/${d}">${fmtDate(d)}</a></td><td colspan="4"><span class="status bad">not entered</span></td></tr>`).join('')}</tbody></table></div></section></div></div>`;
-  $('#ym').onchange = e => location.hash = '#/report/' + e.target.value;
-  const sheet = () => {
-    const t = [['400 kV R.S. Karjat – SS & BUS LOSS – ' + label], [], ['Balance', 'Import MU', 'Export MU', 'Loss MU', 'Loss %']];
-    for (const [k, lab] of [['B4', '400 kV bus'], ['B2', '220 kV bus'], ['SS', 'Substation']]) { const b = r.bal[k]; t.push([lab, b.I.toFixed(3), b.E.toFixed(3), b.lossMU.toFixed(3), b.loss?.toFixed(2)]); }
-    t.push(['ICT', r.ict.E.toFixed(3), r.ict.I.toFixed(3), r.ict.lossMU.toFixed(3), r.ict.loss?.toFixed(2)], [], ['Bay', 'Opening', 'Closing', 'MWh']);
-    r.rows.forEach(x => t.push([x.name, x.start, x.end, x.mwh?.toFixed(2)]));
-    t.push([], ['Date', 'Substation %', '400 kV %', '220 kV %', 'Average MW']);
-    days.forEach(({ d, x }) => t.push(x ? [fmtDate(d), x.bal.SS.loss?.toFixed(2), x.bal.B4.loss?.toFixed(2), x.bal.B2.loss?.toFixed(2), x.loadMW.toFixed(0)] : [fmtDate(d), 'not entered']));
-    return t;
+  if (!ym) { main.innerHTML = top('Monthly energy audit') + '<div class="card empty">A month needs readings on its last day and on the last day of the month before.</div>'; return; }
+  const [y, m] = ym.split('-').map(Number);
+  main.innerHTML = top('Monthly energy audit', 'Loading the report…') + '<div class="card"><div class="skeleton" style="height:420px"></div></div>';
+  let rep; try { rep = await loadReport(); } catch (e) { main.innerHTML = top('Monthly energy audit') + `<div class="card empty">${esc(e.message)}</div>`; return; }
+  const F = fillReport(rep.layout, a, y, m), r = F.r;
+  const T = TAB_ORDER.includes(tab) ? tab : (TAB_ORDER.includes(localStorage.getItem('kea.reptab')) ? localStorage.getItem('kea.reptab') : TAB_ORDER[0]);
+  const lossChip = (lab, v, band = 2) => `<span class="rchip ${v == null ? '' : Math.abs(v) <= band ? 'good' : 'bad'}"><small>${lab}</small><b class="num">${v == null ? '–' : v.toFixed(2) + ' %'}</b></span>`;
+  main.innerHTML = top('Monthly energy audit', `${F.label} · readings of ${fmtDate(r.start)} and ${fmtDate(r.end)}`, `<select id="ym" aria-label="Month">${ok.map(x => `<option ${x === ym ? 'selected' : ''} value="${x}">${monthName(+x.slice(0, 4), +x.slice(5))}</option>`).join('')}</select>
+    <button class="btn sm" id="xls">${icon('down')} Excel</button><button class="btn sm" id="pdf">${icon('print')} PDF, all tabs</button>`) +
+  `<section class="card rep-head"><div class="rchips">${lossChip('Substation', r.bal.SS.loss)}${lossChip('400 kV bus', r.bal.B4.loss)}${lossChip('220 kV bus', r.bal.B2.loss)}${lossChip('ICT', r.ict.loss)}<span class="rchip"><small>Average loading</small><b class="num">${r.loadMW.toFixed(0)} MW</b></span></div>
+    ${F.notes.length ? `<div class="small muted" style="margin-top:10px">${F.notes.map(esc).join('<br>')}</div>` : ''}</section>
+  <div class="rep-tabs" role="tablist">${TAB_ORDER.map(n => `<button role="tab" aria-selected="${n === T}" data-t="${esc(n)}">${esc(n)}</button>`).join('')}<span class="sp"></span>
+    <div class="seg" aria-label="Zoom"><button data-z="fit" aria-selected="true">Fit</button><button data-z="1" aria-selected="false">100 %</button></div><button class="btn ghost sm" id="pone">${icon('print')} This tab</button></div>
+  <section class="paper-wrap"><div class="paper" id="paper"></div></section>
+  <div id="print-all" aria-hidden="true"></div>`;
+  let zoom = 'fit', cur = T;
+  const fit = () => { const p = $('#paper'); if (!p) return; const w = +p.dataset.w, avail = p.parentElement.clientWidth - 32; p.style.zoom = zoom === 'fit' ? Math.min(1.6, avail / w) : 1; };
+  const show = n => {
+    cur = n; localStorage.setItem('kea.reptab', n);
+    $$('.rep-tabs [data-t]').forEach(b => b.setAttribute('aria-selected', b.dataset.t === n));
+    const s = sheetHTML(rep.layout, n, F.vals[n]), p = $('#paper');
+    p.innerHTML = s.html; p.dataset.w = s.width; p.classList.remove('in'); void p.offsetWidth; p.classList.add('in');
+    fit();
   };
-  $('#csv').onclick = () => download(`Karjat-energy-audit-${ym}.csv`, sheet().map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv');
-  $('#xls').onclick = () => download(`Karjat-energy-audit-${ym}.xls`, `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><table border="1">${sheet().map(r => `<tr>${r.map(c => `<td>${esc(c ?? '')}</td>`).join('')}</tr>`).join('')}</table></body></html>`, 'application/vnd.ms-excel');
-  $('#pdf').onclick = () => window.print();
+  const printSet = names => { $('#print-all').innerHTML = names.map(n => { const s = sheetHTML(rep.layout, n, F.vals[n]); const z = Math.min(1, 1050 / s.width, 700 / s.height); return `<div class="psheet" style="zoom:${z.toFixed(3)}">${s.html}</div>`; }).join(''); document.body.classList.add('printing-rep'); addEventListener('afterprint', () => document.body.classList.remove('printing-rep'), { once: true }); };
+  show(T);
+  window.onresize = fit;
+  main.onclick = e => {
+    const t = e.target.closest('[data-t]'); if (t) return show(t.dataset.t);
+    const z = e.target.closest('[data-z]'); if (z) { zoom = z.dataset.z; $$('[data-z]').forEach(b => b.setAttribute('aria-selected', b === z)); fit(); }
+  };
+  $('#ym').onchange = e => location.hash = '#/report/' + e.target.value;
+  $('#pdf').onclick = () => { printSet(TAB_ORDER); window.print(); };
+  $('#pone').onclick = () => { printSet([cur]); window.print(); };
+  $('#xls').onclick = async () => {
+    try {
+      const blob = await reportXLSX(rep, F), u = URL.createObjectURL(blob), l = document.createElement('a');
+      l.href = u; l.download = `Energy Audit ${monthName(y, m)} - 400kV Karjat.xlsx`; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
+      toast('Excel ready: the five report tabs, laid out as your workbook, with formulas.', 'good');
+    } catch (err) { toast('Could not make the Excel file: ' + err.message, 'bad'); }
+  };
 }
 
 // ---------- interruptions ----------

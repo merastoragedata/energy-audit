@@ -144,6 +144,9 @@ function wire(main) {
     if (b.dataset.act === 'revert') { E.reapply[k] = { v: E.work[k], reason: E.reasons[k] }; set(k, E.base[k], `${CH[k].name}: revert`); }
     if (b.dataset.act === 'reapply') { const r = E.reapply[k]; set(k, r.v, `${CH[k].name}: re-apply`, r.reason); }
   });
+  const hov = e => { const b = e.target.closest('.sug[data-act=use]'); if (b) { const s = E.sugs[b.dataset.k]?.[+b.dataset.i]; if (s) preview(b.dataset.k, s); } };
+  const unhov = e => { if (e.target.closest('.sug[data-act=use]') && E._imp) impact(...E._imp); };
+  f.addEventListener('mouseover', hov); f.addEventListener('focusin', hov); f.addEventListener('mouseout', unhov); f.addEventListener('focusout', unhov);
   f.addEventListener('input', e => { const r = e.target.closest('[data-reason]'); if (r) E.reasons[r.dataset.reason] = r.value; });
   f.addEventListener('change', e => {
     const tr = e.target.closest('tr[data-bay]'); if (!tr) return;
@@ -208,7 +211,18 @@ function sugChip(k, s, i) {
   return `<button class="sug" data-act="use" data-k="${k}" data-i="${i}" title="${esc(s.how)}">${s.exact ? icon('check') : icon('spark')}<b>${reg(s.v)}</b>
     <span class="eff">${balLab(k)} ${pct(e.d0?.[balKey(k)])}→${pct(e.d?.[balKey(k)])} · load ${loadTxt}${ok(ld) && ok(ln) ? '' : ' <span style="color:var(--warn)">(7-day ' + ref.toFixed(0) + ')</span>'}</span></button>`;
 }
+export function changeSetHTML(cs) {
+  const v = (x, dp, u) => x == null || !isFinite(x) ? '–' : x.toFixed(dp) + (u === '%' ? ' %' : ' ' + u);
+  return `<div class="cset"><div class="small muted">Readings that change</div>${cs.readings.map(r => `<div class="row cs-r"><span>${esc(r.name)}</span><span><span class="num">${reg(r.from)}</span><span class="arrow">→</span><b class="num">${reg(r.v)}</b></span></div>`).join('')}
+    ${cs.days.map(dd => `<div class="small muted" style="margin-top:10px">${fmtDate(dd.date)}${dd.next ? ' · next day, closed by the same reading' : ''}</div>
+    ${dd.rows.filter(r => r.moved).map(r => `<div class="row cs-r ${r.loss ? (Math.abs(r.b ?? 99) < 1 ? 'good' : Math.abs(r.b ?? 99) < 2 ? 'warn' : 'bad') : ''}"><span>${esc(r.lab)}${r.ref != null ? ` <small class="muted">(7-day ${r.ref.toFixed(0)})</small>` : ''}</span><span><span class="num">${v(r.a, r.dp, r.u)}</span><span class="arrow">→</span><b class="num">${v(r.b, r.dp, r.u)}</b></span></div>`).join('') || '<div class="small muted">Nothing else moves.</div>'}`).join('')}</div>`;
+}
+function preview(k, s) {
+  const el = $('#impact'); if (!el) return;
+  el.innerHTML = `<div class="small" style="margin-bottom:6px"><b>If you use ${reg(s.v)}</b> <span class="muted">· ${esc(s.how)}</span></div>` + changeSetHTML(E.ea.changeSet(E.d, [{ k, v: s.v }], ov()));
+}
 function impact(x, l7) {
+  E._imp = [x, l7];
   const a = E.ea, d0 = E.exists ? a.day(E.d) : null, nx = a.nextDate(E.d);
   const n0 = nx ? a.day(nx) : null, n1 = nx ? a.day(nx, ov()) : null;
   const el = $('#impact');
@@ -232,8 +246,12 @@ function applyAll() {
     if (better && gain(e.d0?.[bk], e.d?.[bk]) && (!e.n || gain(e.n0?.[bk], e.n?.[bk]) || Math.abs(e.n[bk]) < 1)) ch.push({ k, from: E.work[k], to: s.v, reason: s.how });
   }
   if (!ch.length) return toast('No suggestion improves the balance on its own. Choose one by hand, or save with a reason.');
-  apply(ch, `use ${ch.length} suggestion${ch.length > 1 ? 's' : ''}`);
-  toast(`Used ${ch.length} suggestion${ch.length > 1 ? 's' : ''}. Revert all or Undo takes them back.`, 'good');
+  const cs = E.ea.changeSet(E.d, ch.map(c => ({ k: c.k, v: c.to })), ov());
+  modal(`<h3>${icon('wand')} Full set of changes</h3><p class="small muted" style="margin-top:-6px">Nothing is changed until you choose Use these. Every figure that moves is listed, for ${fmtDate(E.d)} and the day after.</p>
+    <div style="max-height:56vh;overflow:auto">${changeSetHTML(cs)}${ch.map(c => `<div class="small muted" style="margin-top:6px">${esc(CH[c.k].name)}: ${esc(c.reason)}</div>`).join('')}</div>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" data-close>Cancel</button><button class="btn pri" id="csok">${icon('check')} Use these ${ch.length}</button></div>`, (box, close) => {
+    box.querySelector('#csok').onclick = () => { close(); apply(ch, `use ${ch.length} suggestion${ch.length > 1 ? 's' : ''}`); toast(`Used ${ch.length} suggestion${ch.length > 1 ? 's' : ''}. Revert all or Undo takes them back.`, 'good'); };
+  });
 }
 
 // ---------- save ----------

@@ -5,3 +5,6 @@ ENERGY-AUDIT-HANDOFF.md
 .env
 .clasprc.json
 *.pdf
+
+# report template: layout only, no readings
+!assets/report/template.xlsx
