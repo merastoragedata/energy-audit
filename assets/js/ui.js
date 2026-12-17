@@ -89,3 +89,11 @@ export function animateGauges(root) { requestAnimationFrame(() => $$('.gauge .va
 export function download(name, content, type) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([content], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
+
+// Soft cursor spotlight on cards and buttons (sets --mx / --my; CSS paints it).
+if (!reduced() && matchMedia('(hover:hover)').matches) {
+  let raf = 0, ev = null;
+  document.addEventListener('pointermove', e => { ev = e; if (raf) return; raf = requestAnimationFrame(() => { raf = 0;
+    const t = ev.target.closest && ev.target.closest('.card,.btn'); if (!t) return;
+    const r = t.getBoundingClientRect(); t.style.setProperty('--mx', (ev.clientX - r.left) + 'px'); t.style.setProperty('--my', (ev.clientY - r.top) + 'px'); }); }, { passive: true });
+}
