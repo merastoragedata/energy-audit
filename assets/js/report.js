@@ -42,6 +42,11 @@ export function fillReport(layout, a, y, m, opt = {}) {
     if (key === 'prevEnd') return serialD(r.start);
     if (key === 'preparedBy') return 'PREPARED BY : ' + (opt.preparedBy || '');
     if (key === 'days') return days;
+    if (h === 'day') {   // one day of the month: day number, average load (MW), substation loss (fraction)
+      const [, n, f] = key.split('.'); if (+n > days) return null;
+      const x = a.day(`${y}-${String(m).padStart(2, '0')}-${String(n).padStart(2, '0')}`); if (!x) return null;
+      return f === 'd' ? +n : f === 'load' ? x.loadMW : x.bal.SS.loss == null ? null : x.bal.SS.loss / 100;
+    }
     if (key === 'load') return r.loadMW;
     if (h === 'meter') return (opt.meters || {})[t] || 'MAKE - ELITE 440 SECURE';
     if (h === 'mu') return bayMU(t);
@@ -128,9 +133,83 @@ export function fmtCell(v, nf) {
   if (Number.isInteger(v)) return String(v);
   return String(+v.toPrecision(Math.abs(v) >= 1 ? 11 : 9));
 }
+function barFill(sh, r, c, v, vals) {
+  for (const rule of sh.cf) {
+    if (!rule.bar || !inRef(rule.ref, r, c) || typeof v !== 'number' || !isFinite(v)) continue;
+    if (!rule._max || rule._vals !== vals) {   // the longest bar is the largest value in the rule's cells
+      let mx = 0; for (const k of Object.keys(sh.cells)) { const [rr, cc] = k.split(',').map(Number); if (inRef(rule.ref, rr, cc)) { const x = vals ? vals[k] : null; if (typeof x === 'number' && isFinite(x)) mx = Math.max(mx, Math.abs(x)); } }
+      rule._max = mx || 1; rule._vals = vals;
+    }
+    const pc = Math.max(0, Math.min(100, 100 * Math.abs(v) / rule._max)).toFixed(1); if (+pc < 0.5) return null;
+    return `linear-gradient(90deg,${rule.bar} 0,${rule.bar} ${pc}%,transparent ${pc}%) no-repeat`;
+  }
+  return null;
+}
+
+// ---------- charts in a sheet: drawn as SVG from the sheet's cells (the Excel file has the same charts) ----------
+const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+function nice(lo, hi, n = 4) {
+  if (!(hi > lo)) hi = lo + 1;
+  const raw = (hi - lo) / n, p = 10 ** Math.floor(Math.log10(raw)), st = [1, 2, 2.5, 5, 10].map(x => x * p).find(x => x >= raw) || raw;
+  const a = Math.floor(lo / st) * st, b = Math.ceil(hi / st) * st, t = []; for (let x = a; x <= b + st / 2; x += st) t.push(+x.toFixed(10));
+  return { a, b, t };
+}
+export function chartSVG(ch, get, W, H) {
+  const F = `font-family:${REPORT_FONT.replace(/"/g, "'")}`, ink = '#0F172A', sub = '#334155', grid = '#CBD5E1';
+  const num = k => { const v = get(k); return typeof v === 'number' && isFinite(v) ? v : null; };
+  const lab = c => typeof c === 'string' && /^\d+,\d+$/.test(c) ? (get(c) ?? '') : c;
+  let g = '';
+  const text = (x, y, t, o = {}) => `<text x="${x}" y="${y}" font-size="${o.sz || 11}" fill="${o.c || sub}" text-anchor="${o.a || 'start'}"${o.b ? ' font-weight="600"' : ''}>${esc(t)}</text>`;
+  const legend = (items, x, y) => { let s = ''; for (const [t, c, line] of items) { s += line ? `<line x1="${x}" y1="${y - 4}" x2="${x + 14}" y2="${y - 4}" stroke="${c}" stroke-width="2.5"/><circle cx="${x + 7}" cy="${y - 4}" r="3" fill="#fff" stroke="${c}" stroke-width="2"/>` : `<rect x="${x}" y="${y - 10}" width="12" height="12" rx="2" fill="${c}"/>`; s += text(x + 18, y, t, { sz: 11, c: ink }); x += 26 + t.length * 6.2; } return s; };
+  if (ch.type === 'combo') {
+    const cats = ch.cats.map(lab), bars = ch.series.find(x => x.kind === 'bar'), line = ch.series.find(x => x.kind === 'line');
+    const bv = bars.keys.map(num), lv = line.keys.map(num), idx = cats.map((c, i) => i).filter(i => cats[i] !== '' && cats[i] != null);
+    const pl = 48, pr = 52, pt = 30, pb = 26, w = W - pl - pr, hh = H - pt - pb;
+    const bvals = idx.map(i => bv[i]).filter(x => x != null), lvals = idx.map(i => lv[i]).filter(x => x != null);
+    const ya = nice(0, Math.max(1, ...bvals) * 1.08), lp = lvals.map(x => x * 100).sort((p, q) => p - q), q = f => lp.length ? lp[Math.min(lp.length - 1, Math.floor(f * lp.length))] : 0;
+    // a stray day (a reading error) should not flatten the month: the axis follows the bulk of the days, outliers sit on the edge as triangles
+    const lo = Math.min(0, q(0.1) - 0.5), hi = Math.max(1, q(0.9) + 0.5), yb = nice(lo, hi);
+    const Y = v => pt + hh - (v - ya.a) / (ya.b - ya.a) * hh, Y2 = v => pt + hh - (v - yb.a) / (yb.b - yb.a) * hh;
+    const n = Math.max(idx.length, 1), bw = w / n;
+    for (const t of ya.t) g += `<line x1="${pl}" x2="${pl + w}" y1="${Y(t)}" y2="${Y(t)}" stroke="${grid}" stroke-dasharray="2 3"/>` + text(pl - 6, Y(t) + 4, t.toLocaleString('en-US'), { a: 'end', sz: 10 });
+    for (const t of yb.t) g += text(pl + w + 6, Y2(t) + 4, t + '%', { sz: 10 });
+    idx.forEach((i, j) => { const x = pl + j * bw; if (bv[i] != null) g += `<rect x="${(x + bw * 0.18).toFixed(1)}" y="${Y(bv[i]).toFixed(1)}" width="${(bw * 0.64).toFixed(1)}" height="${(Y(ya.a) - Y(bv[i])).toFixed(1)}" rx="1.5" fill="${bars.color}"/>`;
+      if (n <= 16 || j % 2 === 0) g += text(x + bw / 2, pt + hh + 16, cats[i], { a: 'middle', sz: 10 }); });
+    if (yb.a < 0) g += `<line x1="${pl}" x2="${pl + w}" y1="${Y2(0)}" y2="${Y2(0)}" stroke="${sub}" stroke-width="0.8"/>`;
+    const pts = idx.map((i, j) => lv[i] == null ? null : [pl + j * bw + bw / 2, Y2(Math.max(yb.a, Math.min(yb.b, lv[i] * 100))), lv[i] * 100 > yb.b ? 1 : lv[i] * 100 < yb.a ? -1 : 0]).filter(Boolean);
+    g += `<polyline fill="none" stroke="${line.color}" stroke-width="2" stroke-linejoin="round" points="${pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')}"/>`;
+    for (const [x, y, o] of pts) g += o ? `<path d="M${x - 4},${y + (o > 0 ? 6 : -6)}L${x + 4},${y + (o > 0 ? 6 : -6)}L${x},${y}Z" fill="${line.color}"/>` : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.6" fill="#fff" stroke="${line.color}" stroke-width="1.6"/>`;
+    g += legend([[bars.name, bars.color], [line.name, line.color, 1]], pl, 18);
+  } else if (ch.type === 'cbar') {
+    const cats = ch.cats.map(lab), S = ch.series.map(x => ({ ...x, v: x.keys.map(num) }));
+    const pl = 48, pr = 12, pt = 34, pb = 28, w = W - pl - pr, hh = H - pt - pb;
+    const ya = nice(0, Math.max(1, ...S.flatMap(x => x.v.filter(v => v != null))) * 1.12);
+    const Y = v => pt + hh - (v - ya.a) / (ya.b - ya.a) * hh, gw = w / cats.length, bw = gw * 0.7 / S.length;
+    for (const t of ya.t) g += `<line x1="${pl}" x2="${pl + w}" y1="${Y(t)}" y2="${Y(t)}" stroke="${grid}" stroke-dasharray="2 3"/>` + text(pl - 6, Y(t) + 4, t.toLocaleString('en-US'), { a: 'end', sz: 10 });
+    cats.forEach((c, i) => {
+      S.forEach((se, j) => { const v = se.v[i]; if (v == null) return; const x = pl + i * gw + gw * 0.15 + j * bw;
+        g += `<rect x="${x.toFixed(1)}" y="${Y(v).toFixed(1)}" width="${(bw - 3).toFixed(1)}" height="${(Y(0) - Y(v)).toFixed(1)}" rx="2" fill="${se.color}"/>` + text(x + (bw - 3) / 2, Y(v) - 4, v.toFixed(1), { a: 'middle', sz: 9.5, c: ink, b: 1 }); });
+      g += text(pl + i * gw + gw / 2, pt + hh + 17, c, { a: 'middle', sz: 10.5, c: ink });
+    });
+    g += legend(S.map(x => [x.name, x.color]), pl, 18);
+  } else if (ch.type === 'donut') {
+    const cats = ch.cats.map(lab), se = ch.series[0], v = se.keys.map(num).map(x => Math.max(0, x || 0)), tot = v.reduce((a, b) => a + b, 0) || 1;
+    const R = Math.min(H * 0.38, W * 0.2), cx = R + 18, cy = H / 2 + 4, r0 = R * 0.58;
+    let a = -Math.PI / 2;
+    v.forEach((x, i) => { const b = a + 2 * Math.PI * x / tot, big = b - a > Math.PI ? 1 : 0, P = (rr, t) => `${(cx + rr * Math.cos(t)).toFixed(2)},${(cy + rr * Math.sin(t)).toFixed(2)}`;
+      if (x > 0) g += `<path d="M${P(R, a)}A${R},${R} 0 ${big} 1 ${P(R, b - 1e-4)}L${P(r0, b - 1e-4)}A${r0},${r0} 0 ${big} 0 ${P(r0, a)}Z" fill="${se.colors[i]}" stroke="#fff" stroke-width="1.5"/>`; a = b; });
+    g += text(cx, cy - 2, tot.toFixed(1), { a: 'middle', sz: 15, c: ink, b: 1 }) + text(cx, cy + 14, 'MU', { a: 'middle', sz: 10 });
+    const lx = cx + R + 22, step = Math.min(22, (H - 20) / cats.length);
+    cats.forEach((c, i) => { const y = H / 2 - (cats.length - 1) * step / 2 + i * step + 4;
+      g += `<rect x="${lx}" y="${y - 9}" width="10" height="10" rx="2" fill="${se.colors[i]}"/>` + text(lx + 16, y, String(c).replace(/^220 KV KARJAT – /, ''), { sz: 10.5, c: ink })
+        + text(W - 10, y, `${(100 * v[i] / tot).toFixed(1)}%`, { a: 'end', sz: 10.5, c: ink, b: 1 }); });
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="display:block;${F}">${g}</svg>`;
+}
+
 function cfFill(sh, r, c, v) {
   for (const rule of sh.cf) {
-    if (!inRef(rule.ref, r, c) || typeof v !== 'number' || !isFinite(v)) continue;
+    if (rule.bar || !inRef(rule.ref, r, c) || typeof v !== 'number' || !isFinite(v)) continue;
     const [lo, hi] = rule.f, inside = v >= lo && v <= hi;
     if ((rule.op === 'between' && inside) || (rule.op === 'notBetween' && !inside)) return rule.bg;
   }
@@ -172,7 +251,9 @@ export function sheetHTML(layout, name, vals) {
   const width = vc.reduce((s, c) => s + sh.cols[c - 1].w, 0);
   let h = `<table class="xl" style="width:${width}px"><colgroup>${vc.map(c => `<col style="width:${sh.cols[c - 1].w}px">`).join('')}</colgroup><tbody>`;
   for (const r of vr) {
-    h += `<tr style="height:${sh.rows[r - 1].h}px">`;
+    // a row of one fill (a title band) is painted on the row too, so no hairline shows between its cells when scaled
+    const rb = [...new Set(vc.filter(c => !cover.has(L(r, c))).map(c => (st[(sh.cells[L(r, c)] || [0, 0])[1]] || {}).bg || ''))];
+    h += `<tr style="height:${sh.rows[r - 1].h}px${rb.length === 1 && rb[0] ? `;background:${rb[0]}` : ''}">`;
     for (const c of vc) {
       const k = L(r, c); if (cover.has(k)) continue;
       const sp = span[k], src = sp ? sp[4] : k;
@@ -182,13 +263,19 @@ export function sheetHTML(layout, name, vals) {
       const edge = sp ? (rr, cc) => st[(sh.cells[L(rr, cc)] || [0, 0])[1]] || {} : null;
       const bt = s.bt, bl = s.bl, eb = sp ? edge(sp[2], c) : s, er = sp ? edge(r, sp[3]) : s;
       const bb = eb.bb || s.bb, br = er.br || s.br, bbc = eb.bb ? eb.bbc : s.bbc, brc = er.br ? er.brc : s.brc;
-      const bg = cfFill(sh, r, c, v) || s.bg;
+      const bg = cfFill(sh, r, c, v) || s.bg, bar = barFill(sh, r, c, v, vals);
       const modern = s.f === 'Segoe UI', ind = s.in ? `padding-${s.h === 'right' ? 'right' : 'left'}:${3 + s.in * 9}px` : '';
       const css = [modern ? `font:${s.i ? 'italic ' : ''}${s.b ? '600 ' : ''}${s.sz || 10}pt ${REPORT_FONT};font-variant-numeric:tabular-nums` : `font:${s.i ? 'italic ' : ''}${s.b ? '700 ' : ''}${s.sz || 10}pt ${s.f || 'Arial'},Arial,sans-serif`, ind,
-        s.c && s.c !== '#000000' ? `color:${s.c}` : '', s.u ? 'text-decoration:underline' : '', bg && bg !== '#FFFFFF' ? `background:${bg}` : '',
+        s.c && s.c !== '#000000' ? `color:${s.c}` : '', s.u ? 'text-decoration:underline' : '', bar ? `background:${bar}${bg ? ` ${bg}` : ''}` : bg && bg !== '#FFFFFF' ? `background:${bg}` : '',
         bt ? `border-top:${bw(bt, s.btc)}` : '', bb ? `border-bottom:${bw(bb, bbc)}` : '', bl ? `border-left:${bw(bl, s.blc)}` : '', br ? `border-right:${bw(br, brc)}` : '',
         `text-align:${s.h === 'centerContinuous' ? 'center' : s.h || (typeof v === 'number' ? 'right' : 'left')}`,
         `vertical-align:${s.v === 'top' ? 'top' : s.v === 'center' ? 'middle' : 'bottom'}`, s.w ? 'white-space:normal' : ''].filter(Boolean).join(';');
+      const ch = (sh.charts || []).find(x => x.at[0] === r && x.at[1] === c);
+      if (ch) {
+        let cw = 0, chh = 0; for (const cc of vc) if (cc >= ch.at[1] && cc <= ch.at[3]) cw += sh.cols[cc - 1].w; for (const rr of vr) if (rr >= ch.at[0] && rr <= ch.at[2]) chh += sh.rows[rr - 1].h;
+        h += `<td${sp ? `${sp[0] > 1 ? ` rowspan="${sp[0]}"` : ''}${sp[1] > 1 ? ` colspan="${sp[1]}"` : ''}` : ''} style="${css};padding:0">${chartSVG(ch, k => vals && k in vals ? vals[k] : (sh.cells[k] || [])[0], cw, chh)}</td>`;
+        continue;
+      }
       const txt = fmtCell(v, s.nf || 'General');
       // nothing clips: numbers and the longest word of wrapped text shrink to fit their cell (Excel's "shrink to fit")
       let fit = '';

@@ -54,7 +54,10 @@ export async function reportPage(main, ym, tab) {
   <section class="paper-wrap"><div class="paper" id="paper"></div></section>
   `;
   let zoom = 'fit', cur = T;
-  const fit = () => { const p = $('#paper'); if (!p) return; const w = +p.dataset.w, avail = p.parentElement.clientWidth - 32; p.style.zoom = zoom === 'fit' ? Math.min(1.6, avail / (w + 40)) : 1; };
+  // the sheet is scaled with a transform (not CSS zoom), so thin and dotted lines stay as fine as in the PDF
+  const fit = () => { const p = $('#paper'), t = p && p.firstElementChild; if (!t) return;
+    const w = t.offsetWidth, h = t.offsetHeight, avail = p.parentElement.clientWidth - 32, z = zoom === 'fit' ? Math.min(1.6, avail / (w + 40)) : 1;
+    t.style.transformOrigin = '0 0'; t.style.transform = `scale(${z})`; p.style.width = `${Math.ceil(w * z) + 40}px`; p.style.height = `${Math.ceil(h * z) + 36}px`; };
   const show = n => {
     cur = n; localStorage.setItem('kea.reptab', n);
     $$('.rep-tabs [data-t]').forEach(b => b.setAttribute('aria-selected', b.dataset.t === n));
