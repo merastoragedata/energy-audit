@@ -21,6 +21,8 @@ Draft 1, 17-Dec-2026. No code is written until this is approved.
 - **Back end:** one Google Apps Script web app bound to the "Online MWh Data" sheet, which also reads "Energy Audit". It is the only route to the data.
 - **Session:** after PIN login, Apps Script issues a short-lived token (12 h). Every request carries it. The server repeats every check.
 - **Writes:** go to `Form Responses 2`. If the date already has a row, the server **updates the first row for that date** and never appends a duplicate. `LockService` is held while saving. New tabs: `Portal_Log` (old value, new value, user, time, reason), `Portal_Users` (hidden), `Portal_Flags` (unverified values), `Portal_Settings`.
+- **Modules (built so more can be added without rework):** the portal is one shell (login, menu, roles, audit log) with separate modules. Phase 1: **Energy Audit**. Planned next: **Interruptions register**, **Outage report**, **Outage planning**. Each module has its own tab(s) in the sheet and its own Apps Script file, and all share one bay master (`Portal_Bays`: bay code, name, voltage, twin bay, meter channels, normal ratio to the twin). A bay added once appears in every module.
+- **One interruption record, used everywhere:** an outage or tripping is entered once (bay, type, from, to, relay/reason, permit/PTW no., remarks) in `Portal_Interruptions`. The energy audit reads it for that day's checks, the outage report lists it, and outage planning compares planned against actual. Planned outages created in outage planning appear in the daily entry already filled in, for the operator to confirm or change.
 - **Trial:** writes go first to a **copy** of the sheet. Switch to the live sheet only after your approval. The Google Form stays available as a standby.
 
 ## Pages
@@ -36,7 +38,9 @@ Draft 1, 17-Dec-2026. No code is written until this is approved.
 - Feeder table: daily MWh and average MW for each bay, against the 7-day average, with a % change column.
 - Twin-circuit comparison: Girawali 1-2, Lonikand 1-2, Jeur 1-2, ICT 1-2.
 - **Loss calendar** for the month: each day coloured by substation loss; click a day to open it.
-- Banners: entry missing, unverified values pending, a rollover expected soon.
+- **Missing-date alert (top of the home page, red, cannot be hidden):** every date with no entry is listed with a remark, for example "12-Aug-2026 – not entered. Loss of this day is merged into 13-Aug-2026. Enter from the log book." It stays until the date is entered or the Admin records it as "no reading available" with a reason. Dates missing today: 12-Aug-2026, 14-Aug-2026, 13-Sep-2026, 25-Sep-2026, 21-Nov-2026.
+- Other banners: unverified values pending, a rollover expected soon, a day whose loss is 1 % or more without a reason recorded.
+- Space reserved on the home page for the coming modules: today's interruptions, outages planned for the next 7 days.
 
 ### 3. Reading entry
 - Date (default yesterday). Warns if the date is already entered (then opens it in correction mode), is in the future, or is missing.
@@ -53,6 +57,14 @@ Draft 1, 17-Dec-2026. No code is written until this is approved.
   8. wrong date (readings fit another date better)
   9. import/export interchanged, or the value belongs to another bay
 - For each flagged value, a panel lists **all candidate options**, each with the resulting daily MWh and loss: decimal missed or shifted, two digits interchanged, one digit wrong, one digit missing or extra, another bay's reading, import/export interchanged, rollover, meter replaced or reset, wrong date, *reading is correct (reason required)*, **re-read the meter** (always shown).
+- **Order of evidence for an estimate (shown in this order in the panel):**
+  1. Same day, same ICT: HV export against LV import at the ICT's normal ratio.
+  2. Same day, twin circuit at its normal ratio (Girawali 1-2, Lonikand 1-2, Jeur 1-2, ICT-1/2), only when the interruption entry says both circuits were in service. If the twin was out, this step is skipped and the twin's outage is shown.
+  3. Same day energy balance (substation, 400 kV bus, 220 kV bus) at the average loss (substation about 0.31 %).
+  4. Neighbouring days only as a last resort, marked "estimate".
+  If an estimate matches a typing pattern of the typed value, that pattern is shown first, with the exact digits.
+- **Days with loss under 1 % are not flagged for correction.** They are only shown on the dashboard.
+- If the 400 kV side balances but the 220 kV side does not and the two-day total is normal, the portal says "reading-time difference between panels" and suggests no change.
 - Nothing is changed automatically. The operator taps an option, which fills the field, or keeps the value with a reason.
 - Comparison is always against the last **good** reading.
 
@@ -126,6 +138,12 @@ How the checks use it:
 | Every reading in handoff section 8 | Flagged at entry, with the expected correction among the options |
 | Backtest from 01-Sep-2025 | At least 81 % caught, at most 33 false alarms in 14,248 (the rules 1–2 baseline), improved by rule 3 |
 | Second save for the same date | Updates the first row, no new row, logged |
+
+## Later modules (planned, not in phase 1)
+
+- **Interruptions register:** all outages and trippings by bay and date, with duration, relay, reason, and restoration. Monthly availability % per bay. Feeds the energy audit checks.
+- **Outage report:** daily and monthly outage reports in the formats in use, with PDF and Excel download.
+- **Outage planning:** request, approve and schedule planned shutdowns. Approved outages appear in the daily entry, and planned against actual is reported.
 
 ## Build order
 
