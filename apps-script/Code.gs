@@ -81,6 +81,8 @@ function tab_(key) {
   if (!sh) { sh = ss_().insertSheet(def[0]); sh.appendRow(def[1]); sh.setFrozenRows(1); sh.hideSheet(); }
   return sh;
 }
+// reads never create a tab: a missing tab reads as empty, so opening the portal writes nothing to the sheet
+function peek_(key) { return ss_().getSheetByName(TABS[key][0]); }
 function target_() { return ss_().getSheetByName(prop_('TARGET_SHEET') || FORM_TAB); }
 function hash_(s) {
   return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
@@ -203,7 +205,8 @@ function formInfo_(sh) {
   } catch (err) { return { error: String(err && err.message || err) }; }
 }
 function readTab_(key, limit) {
-  var sh = tab_(key), v = sh.getDataRange().getValues(), h = v[0], out = [];
+  var sh = peek_(key); if (!sh) return { ok: true, rows: [] };
+  var v = sh.getDataRange().getValues(), h = v[0], out = [];
   var start = limit ? Math.max(1, v.length - limit) : 1;
   for (var i = start; i < v.length; i++) {
     var o = { _row: i + 1 };
@@ -287,7 +290,8 @@ function saveSettings_(user, s) {
 /* ---------- maximum loading: one row per element and month ---------- */
 // Month, Date and Time are kept as text (yyyy-MM, yyyy-MM-dd, HH:mm) so the sheet never turns them into other dates.
 function readMaxLoad_() {
-  var sh = tab_('maxload'), v = sh.getDataRange().getValues(), out = [];
+  var sh = peek_('maxload'), out = []; if (!sh) return out;
+  var v = sh.getDataRange().getValues();
   for (var i = 1; i < v.length; i++) {
     if (!v[i][0]) continue;
     var tz = ss_().getSpreadsheetTimeZone(), t = function (x, f) { return x instanceof Date ? Utilities.formatDate(x, tz, f) : String(x); };

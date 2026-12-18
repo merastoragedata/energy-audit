@@ -43,7 +43,7 @@ const demo = {
     const db = ext || this.db, u = user || store.user || { name: 'Admin', role: 'Admin' };
     const stamp = () => new Date().toISOString();
     switch (action) {
-      case 'data': if (!db.maxload) { db.maxload = demoMax(db.rows); this.persist(); } return { ok: true, user: u, maxload: db.maxload, rows: db.rows, settings: { rows: db.settings }, interruptions: { rows: db.intr }, flags: { rows: db.flags }, plan: { rows: db.plan }, target: 'Demo data (this browser only)' };
+      case 'data': if (!db.maxload) { const own = !ext && localStorage.getItem('kea.demoMax'); db.maxload = own ? JSON.parse(own) : demoMax(db.rows); db.maxSrc = own ? 'imported' : 'demo'; this.persist(); } return { ok: true, user: u, maxload: db.maxload, maxSrc: db.maxSrc || 'demo', rows: db.rows, settings: { rows: db.settings }, interruptions: { rows: db.intr }, flags: { rows: db.flags }, plan: { rows: db.plan }, target: 'Demo data (this browser only)' };
       case 'save': {
         let r = db.rows.find(x => x.date === b.date), changes = 0;
         if (!r) { r = { row: db.rows.length + 2, ts: stamp(), by: u.name, date: b.date, vals: Array(N_VALS).fill(null) }; db.rows.push(r); db.rows.sort((a, z) => a.date.localeCompare(z.date)); }
@@ -58,6 +58,7 @@ const demo = {
       case 'saveSettings': for (const [k, v] of Object.entries(b.settings)) { const x = db.settings.find(z => z.Key === k); x ? (x.Value = v) : db.settings.push({ Key: k, Value: v }); } this.persist(); return { ok: true };
       case 'saveMaxLoad': if (b.replace) { if (u.role !== 'Admin') return { ok: false, error: 'Only the admin can import the whole register.' }; db.maxload = []; }
         for (const it of b.items) { const i = db.maxload.findIndex(z => z.el === it.el && z.ym === it.ym); const row = { ...it, by: u.name }; i >= 0 ? (db.maxload[i] = row) : db.maxload.push(row); }
+        if (!ext) { db.maxSrc = 'imported'; try { localStorage.setItem('kea.demoMax', JSON.stringify(db.maxload)); } catch {} }
         this.persist(); return { ok: true, n: b.items.length };
       case 'savePlan': { const it = b.item; if (!it.Id) { it.Id = Math.random().toString(36).slice(2, 8); it.Status = 'Requested'; it['Requested by'] = u.name; db.plan.push(it); } else Object.assign(db.plan.find(z => z.Id === it.Id) || {}, it); this.persist(); return { ok: true, id: it.Id }; }
     }

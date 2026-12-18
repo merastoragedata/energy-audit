@@ -222,3 +222,13 @@ Finds the smallest set of changes that settles all losses, considering every fac
 
 - The usual loss of the substation, each bus and the ICTs is the **all-time average**, energy-weighted: all loss MU ÷ all energy in, over every entered day whose balance is believable (loss under 5 % either way). ICT: HV energy in against LV energy out. It is worked out again whenever readings change, and is used wherever "usual" appears (loss meter, KPI tiles, trend reference lines, checks, suggested corrections, report tables).
 - The Admin settings for average loss are used only before there are any readings.
+
+## 22. Maximum loading checks
+
+- Loading is written as **Amp / MW / % of rating** (e.g. `611A / 393 MW / 81%`). ICTs: % on MVA (from MW and MVAr) against 501 MVA; 400 kV lines on amps against 1600 A; 220 kV lines against 737 A.
+- Voltage outside 340–450 kV (400 kV) or 180–250 kV (220 kV) is a typing error; the likely value is suggested (e.g. 994 → 394).
+- Amp is checked against MW, MVAr and kV: expected A = √(MW² + MVAr²) × 1000 ÷ (√3 × kV). Over 10 % apart: look at it; over 25 %: correct it.
+- Parallel twins (ICT-1/ICT-2, Girawali, Lonikand, Jeur) share load almost equally; ICTs more than 5 % apart, lines more than 15 %, are flagged. On the register the ICTs stay within about 2 %.
+- N-1: the sum of a pair's maxima on one element's rating. It is an upper bound unless both maxima are at the same date and hour.
+- Nothing is changed automatically; checks only point.
+- The Demo's register is synthetic. An imported workbook in the Demo stays in that browser only (localStorage).

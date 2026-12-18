@@ -24,7 +24,7 @@ export async function load() {
   S.settings = {};
   for (const r of rowsOf(j.settings)) if (r.Key in DEFAULTS && r.Value !== '' && Number.isFinite(+r.Value)) S.settings[r.Key] = +r.Value;
   S.intrRows = rowsOf(j.interruptions); S.intr = intrMap(S.intrRows);
-  S.flags = rowsOf(j.flags); S.plan = rowsOf(j.plan); S.maxload = (j.maxload || []).map(r => ({ ...r, A: num(r.A), MW: num(r.MW), MVAr: num(r.MVAr), kV: num(r.kV), avg: num(r.avg) }));
+  S.flags = rowsOf(j.flags); S.plan = rowsOf(j.plan); S.maxload = (j.maxload || []).map(r => ({ ...r, A: num(r.A), MW: num(r.MW), MVAr: num(r.MVAr), kV: num(r.kV), avg: num(r.avg) })); S.maxSrc = j.maxSrc || (store.demo ? 'demo' : 'live');
   S.audit = new Audit(S.rows, { settings: S.settings, interruptions: S.intr });
   return S;
 }

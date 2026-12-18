@@ -26,6 +26,8 @@ export const fyOf = ym => { const y = +ym.slice(0, 4), m = +ym.slice(5); return 
 // ---------- the numbers ----------
 const set = () => ({ ict: S.audit?.s.ictRatingMVA || 501, a400: S.audit?.s.ratingA400 || 1600, a220: S.audit?.s.ratingA220 || 737, pf: S.audit?.s.pf || 0.98 });
 export function rating(e) { const s = set(); return e.kind === 'ict' ? { v: s.ict, u: 'MVA' } : { v: e.kind === 'l400' ? s.a400 : s.a220, u: 'A' }; }
+// the loading written the MSETCL way: 611A / 393 MW / 81%
+export const trio = (e, r) => r && ok(r.A ?? r.MW) ? `${f(r.A)}A / ${f(r.MW)} MW / ${f(loadPct(e, r))}%` : '–';
 export const mvaOf = r => ok(r?.MW) ? Math.hypot(r.MW, r.MVAr || 0) : null;
 // % loading as the MSETCL format: ICT on MVA against 501 MVA, a line on amps against its rating
 export const loadPct = (e, r) => { const R = rating(e); const v = R.u === 'MVA' ? mvaOf(r) : r?.A; return ok(v) ? 100 * v / R.v : null; };
@@ -44,15 +46,18 @@ const peak = rows => rows.reduce((b, r) => !b || (r.A ?? -1) > (b.A ?? -1) ? r :
 export { peak, sev };
 export const months = () => [...new Set(S.maxload.map(r => r.ym))].sort().reverse();
 
-/** Checks for one element in one month. Each: { lv: bad | warn | info, t } */
+/** Checks for one element in one month. Each: { lv: bad | warn | info, t }. A check only points; it never changes a value. */
+export const kvOk = (e, kV) => e.kv === 400 ? kV >= 340 && kV <= 450 : kV >= 180 && kV <= 250;
 export function checks(e, r, ym) {
   const out = [], au = auditAvg(e, ym), S_ = mvaOf(r);
   if (!r || !ok(r.MW ?? r.A)) { if (au && au.days > 20) out.push({ lv: 'warn', t: 'Not entered, though the energy audit has this month' }); return out; }
-  if (ok(r.A) && ok(r.kV) && ok(S_) && S_ > 5) {
-    const calc = SQ3 * r.kV * r.A / 1000, d = (calc - S_) / S_;
-    if (Math.abs(d) > 0.08) out.push({ lv: 'warn', t: `Amp, kV and MW disagree: 1.732 × ${f(r.kV)} kV × ${f(r.A)} A = ${f(calc, 1)} MVA, but MW and MVAr give ${f(S_, 1)} MVA. A typing error?` });
+  if (ok(r.kV) && !kvOk(e, r.kV)) { const g = [r.kV - 600, r.kV / 10, r.kV - 100].find(x => kvOk(e, x)); out.push({ lv: 'bad', t: `Voltage ${f(r.kV)} kV is not possible on a ${e.kv} kV ${e.kind === 'ict' ? 'ICT (HV side)' : 'line'}${g ? `; ${f(g)} kV is likely meant` : ''}` }); }
+  else if (ok(r.A) && ok(r.kV) && ok(S_) && S_ > 5) {
+    const calc = SQ3 * r.kV * r.A / 1000, d = (calc - S_) / S_, Aexp = S_ * 1000 / (SQ3 * r.kV);
+    if (Math.abs(d) > 0.1) out.push({ lv: Math.abs(d) > 0.25 ? 'bad' : 'warn', t: `Amp does not agree with MW, MVAr and kV: ${f(r.MW)} MW and ${f(r.MVAr, 1)} MVAr at ${f(r.kV)} kV give about ${f(Aexp)} A, the register has ${f(r.A)} A (${d > 0 ? '+' : ''}${f(100 * d)} %)` });
   }
-  if (r.date && !String(r.date).startsWith(ym)) out.push({ lv: 'warn', t: `Date ${r.date} is not in ${ymLong(ym)}` });
+  if (r.date && !String(r.date).startsWith(ym)) out.push({ lv: 'warn', t: `Date ${fmtDate(r.date)} is not in ${ymLong(ym)}` });
+  if (!r.date) out.push({ lv: 'info', t: 'Date of the maximum not entered' });
   const p = loadPct(e, r);
   if (ok(p) && p > 100) out.push({ lv: 'bad', t: `Loaded to ${f(p)} % of its rating (${rating(e).v} ${rating(e).u})` });
   else if (ok(p) && p > 80) out.push({ lv: 'warn', t: `Above 80 % of its rating: ${f(p)} %` });
@@ -61,7 +66,12 @@ export function checks(e, r, ym) {
     else { const lf = au.mw / r.MW; if (lf < 0.25 && au.days > 20) out.push({ lv: 'warn', t: `Load factor ${f(100 * lf)} % is very low: the maximum may be a short spike or a typing error` }); }
   }
   if (au && ok(r.avg) && r.avg > 0) { const d = r.avg - au.mw; if (Math.abs(d) > Math.max(5, 0.05 * au.mw)) out.push({ lv: 'warn', t: `Average in the register, ${f(r.avg, 1)} MW, differs from the energy audit's ${f(au.mw, 1)} MW by ${f(Math.abs(d), 1)} MW` }); }
-  if (e.twin) { const t = rowAt(e.twin, ym); if (t && ok(t.MW) && ok(r.MW) && Math.abs(r.MW - t.MW) > 0.2 * Math.max(r.MW, t.MW)) out.push({ lv: 'info', t: `Twin ${EL[e.twin].name} peaked at ${f(t.MW)} MW; the pair usually shares load equally` }); }
+  if (e.twin) { const t = rowAt(e.twin, ym), T = EL[e.twin];
+    if (t && ok(t.MW) && ok(r.MW) && Math.max(r.MW, t.MW) > 20) {
+      const d = Math.abs(r.MW - t.MW) / Math.max(r.MW, t.MW), same = r.date && r.date === t.date && r.time === t.time, lim = e.kind === 'ict' ? 0.05 : 0.15;
+      if (d > lim) out.push({ lv: e.kind === 'ict' ? 'warn' : 'info', t: `${T.name} peaked at ${f(t.MW)} MW against ${f(r.MW)} MW here (${f(100 * d)} % apart). The pair runs in parallel and shares load ${e.kind === 'ict' ? 'almost equally (within about 2 % on this register)' : 'nearly equally'}${same ? '' : '; the two maxima are at different times, which explains part of it'}` });
+      else if (e.kind === 'ict' && ok(r.A) && ok(t.A) && same && Math.abs(r.A - t.A) / Math.max(r.A, t.A) > 0.06) out.push({ lv: 'warn', t: `Same moment as ${T.name}, nearly the same MW, but ${f(r.A)} A against ${f(t.A)} A: one of the Amp values may be mistyped` });
+    } }
   return out;
 }
 const sev = cs => cs.some(c => c.lv === 'bad') ? 'bad' : cs.some(c => c.lv === 'warn') ? 'warn' : cs.length ? 'info' : 'good';
@@ -132,32 +142,74 @@ export function maxloadPage(main, arg) {
   wire(main);
 }
 
+// parallel pairs: if one trips at the peak, the other carries both (N-1). The two maxima may be at different
+// times, so the sum of maxima is an upper bound unless both are at the same date and hour.
+export const PAIRS = [['ict1', 'ict2', 'ICT-1 + ICT-2'], ['404', '407', 'Girawali Ckt-1 + Ckt-2'], ['410', '413', 'Lonikand Ckt-1 + Ckt-2'], ['211', '212', 'Jeur Ckt-1 + Ckt-2']];
+export function n1(pr, ym) {
+  const [a, b] = pr.map(id => rowAt(id, ym)), e = EL[pr[0]], R = rating(e);
+  if (!a || !b) return null;
+  const v = R.u === 'MVA' ? [mvaOf(a), mvaOf(b)] : [a.A, b.A]; if (!v.every(ok)) return null;
+  return { e, a, b, sum: v[0] + v[1], p: 100 * (v[0] + v[1]) / R.v, R, same: !!a.date && a.date === b.date && a.time === b.time, bal: 100 * Math.abs(v[0] - v[1]) / Math.max(v[0], v[1]) };
+}
+const ymAdd = (ym, k) => { const d = new Date(+ym.slice(0, 4), +ym.slice(5) - 1 + k, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
+const heat = p => !ok(p) ? 'mx-h0' : p > 100 ? 'mx-hb' : p > 80 ? 'mx-hw' : p > 60 ? 'mx-h4' : p > 40 ? 'mx-h3' : p > 20 ? 'mx-h2' : 'mx-h1';
+const delta = (now, then, u = '') => ok(now) && ok(then) && then ? `<span class="mx-d ${now > then ? 'up' : now < then ? 'dn' : ''}">${now > then ? '▲' : now < then ? '▼' : '='} ${f(Math.abs(now - then))}${u}</span>` : '<span class="mx-d">–</span>';
+export function srcNote() {
+  const n = S.maxload.length;
+  if (S.maxSrc === 'demo') return `<div class="mx-src warn">${icon('info')}<span><b>Made-up register.</b> The Demo invents maximum loading around its synthetic readings, so the values are not your substation's. ${isAdmin() ? 'Use <b>Import workbook</b> with the MSETCL file: it is kept in this browser only and replaces the made-up register here.' : ''}</span></div>`;
+  if (S.maxSrc === 'imported') return `<div class="mx-src">${icon('check')}<span><b>Your imported register</b> · ${n} monthly rows, kept in this browser only. The meter readings beside it are still the Demo's, so checks against the energy audit average are not meaningful here.</span><button class="btn ghost sm" id="mxForget">Remove it from this browser</button></div>`;
+  return '';
+}
 function monthView(main, ym, ms, head, actions, tabs) {
-  const rows = MAXEL.map(e => { const r = rowAt(e.id, ym), cs = checks(e, r, ym), au = auditAvg(e, ym); return { e, r, cs, au, p: loadPct(e, r), lf: au && ok(r?.MW) && r.MW > 0 ? 100 * au.mw / r.MW : null }; });
+  const rows = MAXEL.map(e => { const r = rowAt(e.id, ym), cs = checks(e, r, ym), au = auditAvg(e, ym); return { e, r, cs, au, p: loadPct(e, r), pPrev: loadPct(e, rowAt(e.id, ymAdd(ym, -1))), pYr: loadPct(e, rowAt(e.id, ymAdd(ym, -12))), pk: peak(rowsOf(e.id)), lf: au && ok(r?.MW) && r.MW > 0 ? 100 * au.mw / r.MW : null }; });
   const ent = rows.filter(x => x.r && ok(x.r.MW ?? x.r.A)).length, nBad = rows.filter(x => sev(x.cs) === 'bad').length, nWarn = rows.filter(x => sev(x.cs) === 'warn').length;
-  const icts = rows.filter(x => x.e.kind === 'ict' && ok(x.p)), lines = rows.filter(x => x.e.kind !== 'ict' && ok(x.p));
-  const topI = icts.sort((p, q) => q.p - p.p)[0], topL = lines.sort((p, q) => q.p - p.p)[0];
+  const ic = rows.filter(x => x.e.kind === 'ict'), pi = n1(PAIRS[0], ym);
+  const lines = rows.filter(x => x.e.kind !== 'ict' && ok(x.p)).sort((p, q) => q.p - p.p), topL = lines[0];
+  const pairs = PAIRS.map(pr => n1(pr, ym)).filter(Boolean), worstN1 = [...pairs].sort((p, q) => q.p - p.p)[0];
+  const hm = ms.filter(m => m <= ym).slice(0, 12).reverse();
+  const gauge = x => { const p = x.p, S_ = mvaOf(x.r), dash = 2 * Math.PI * 52, fr = ok(p) ? Math.min(1, p / 100) : 0;
+    return `<a class="mx-g" href="#/maxload/el/${x.e.id}"><svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="52" class="tr"/><circle cx="64" cy="64" r="52" class="fg ${p > 100 ? 'bad' : p > 80 ? 'warn' : ''}" stroke-dasharray="${dash * fr} ${dash}" transform="rotate(-90 64 64)"/><line x1="64" y1="6" x2="64" y2="18" class="m80" transform="rotate(288 64 64)"/></svg>
+      <div class="gv"><b>${f(p)}<small>%</small></b><span>${f(S_, 1)} MVA</span></div><div class="gl"><b>${esc(x.e.short)}</b><span class="tri">${trio(x.e, x.r)}</span><span>${f(x.r?.kV)} kV · ${f(x.r?.MVAr, 1)} MVAr</span><span>${x.r?.date ? fmtDate(x.r.date) : '–'} ${esc(x.r?.time || '')}</span></div></a>`; };
   let grp = '';
-  main.innerHTML = head(`${ymLong(ym)} · highest loading of each ICT and line, checked against the energy audit`, `<select id="mlym" aria-label="Month">${ms.map(m => `<option value="${m}" ${m === ym ? 'selected' : ''}>${ymLong(m)}</option>`).join('')}</select>${actions}`) + tabs +
-  `<div class="grid g4 ml-k">
-    <div class="card kpi"><div class="lab">ICT peak</div><div class="val">${topI ? f(topI.p) : '–'}<small> %</small></div><div class="foot">${topI ? `${esc(topI.e.name)} · ${f(mvaOf(topI.r), 1)} MVA of ${rating(topI.e).v}` : 'not entered'}</div></div>
-    <div class="card kpi"><div class="lab">Most loaded line</div><div class="val">${topL ? f(topL.p) : '–'}<small> %</small></div><div class="foot">${topL ? `${esc(topL.e.name)} · ${f(topL.r.A)} A of ${rating(topL.e).v} A` : 'not entered'}</div></div>
-    <div class="card kpi"><div class="lab">Entered</div><div class="val">${ent}<small> of ${MAXEL.length}</small></div><div class="foot">${ent < MAXEL.length ? `${MAXEL.length - ent} still to enter` : 'all elements'}</div></div>
-    <div class="card kpi ${nBad ? 'bad' : nWarn ? 'warn' : 'good'}"><div class="lab">Checks</div><div class="val">${nBad + nWarn}</div><div class="foot">${nBad ? `${nBad} need correcting · ` : ''}${nWarn} to look at</div></div>
+  main.innerHTML = head(`${ymLong(ym)} · highest loading of each ICT and line`, `<div class="mx-nav"><a class="btn ghost sm" ${ms.includes(ymAdd(ym, -1)) ? `href="#/maxload/${ymAdd(ym, -1)}"` : 'aria-disabled="true"'} aria-label="Previous month">‹</a><select id="mlym" aria-label="Month">${ms.map(m => `<option value="${m}" ${m === ym ? 'selected' : ''}>${ymLong(m)}</option>`).join('')}</select><a class="btn ghost sm" ${ms.includes(ymAdd(ym, 1)) ? `href="#/maxload/${ymAdd(ym, 1)}"` : 'aria-disabled="true"'} aria-label="Next month">›</a></div>${actions}`) + tabs + srcNote() +
+  `<div class="mx-hero">
+    <section class="card mx-ict"><h3>${icon('gauge')} ICTs at their maximum <span class="sp"></span><span class="small muted">MVA on ${set().ict} MVA · mark at 80 %</span></h3>
+      <div class="mx-gs">${ic.map(gauge).join('')}</div>
+      ${pi ? `<div class="mx-pair"><div><span class="lab">Share between the two</span><b class="${pi.bal > 5 ? 'warn-t' : ''}">${f(pi.bal, 1)} % apart</b><small>${pi.same ? 'both at the same hour' : 'maxima at different times'}</small></div>
+        <div><span class="lab">If one ICT trips (N-1)</span><b class="${pi.p > 80 ? 'warn-t' : ''}">${f(pi.p)} %</b><small>${f(pi.sum, 0)} MVA on one ${set().ict} MVA ICT${pi.same ? '' : ' · upper bound'}${pi.p > 100 ? ' · relies on load shedding or the ICT\'s short-time overload' : ''}</small></div></div>` : ''}
+      <div class="mx-tr"><div class="lab">ICT maximum MVA · last ${Math.min(12, hm.length)} months</div><div id="mxIct"></div></div>
+    </section>
+    <div class="mx-side">
+      <div class="card kpi"><div class="lab">Most loaded line</div><div class="val">${topL ? f(topL.p) : '–'}<small> %</small></div><div class="foot">${topL ? `${esc(topL.e.name)}<br><b class="tri">${trio(topL.e, topL.r)}</b>` : 'not entered'}</div></div>
+      <div class="card kpi"><div class="lab">Tightest N-1 pair</div><div class="val ${worstN1?.p > 80 ? 'warn-t' : ''}">${worstN1 ? f(worstN1.p) : '–'}<small> %</small></div><div class="foot">${worstN1 ? `${esc(PAIRS.find(x => x[0] === worstN1.e.id)[2])} on one ${worstN1.e.kind === 'ict' ? 'ICT' : 'circuit'}` : '–'}</div></div>
+      <div class="card kpi ${nBad ? 'bad' : nWarn ? 'warn' : 'good'}"><div class="lab">Checks · ${ent} of ${MAXEL.length} entered</div><div class="val">${nBad + nWarn}</div><div class="foot">${nBad ? `${nBad} to correct · ` : ''}${nWarn} to look at</div></div>
+    </div>
   </div>
-  <section class="card"><div class="scroll"><table class="tbl mlt"><thead><tr><th class="l">Element</th><th>Max MW</th><th>MVA</th><th>Amp</th><th>kV</th><th>When</th><th class="l" style="min-width:150px">Loading on rating</th><th class="c-avg">Average MW<small>energy audit</small></th><th>Load factor</th><th class="l">Checks</th></tr></thead><tbody>
-  ${rows.map(({ e, r, cs, au, p, lf }) => { const g = grp !== e.grp ? `<tr class="grp"><td colspan="10">${esc(e.grp)}</td></tr>` : ''; grp = e.grp; const s = sev(cs);
-    return g + `<tr class="go" data-el="${e.id}" tabindex="0"><td class="l"><a href="#/maxload/el/${e.id}"><b>${esc(e.name)}</b></a><small>${esc(e.name)}</small></td>
+  <section class="card"><h3>${icon('bolt')} Lines against their rating <span class="sp"></span><span class="small muted">amps on ${set().a400} A (400 kV) and ${set().a220} A (220 kV) · mark at 80 %</span></h3>
+    <div class="mx-lines">${rows.filter(x => x.e.kind !== 'ict').map(x => `<a class="mx-l" href="#/maxload/el/${x.e.id}"><span class="n">${esc(x.e.name)}</span><span class="mlbar ${x.p > 100 ? 'bad' : x.p > 80 ? 'warn' : ''}"><i style="width:${ok(x.p) ? Math.min(100, x.p) : 0}%"></i><span class="m80"></span></span><span class="v"><b>${f(x.p)} %</b><small>${trio(x.e, x.r)}</small></span></a>`).join('')}</div>
+    ${pairs.length > 1 ? `<div class="mx-n1">${pairs.filter(x => x.e.kind !== 'ict').map(x => `<span class="mx-chip ${x.p > 80 ? 'warn' : ''}" title="Sum of the two maxima on one circuit's rating${x.same ? '' : '; the maxima are at different times, so this is an upper bound'}">N-1 ${esc(PAIRS.find(q => q[0] === x.e.id)[2])}: <b>${f(x.p)} %</b></span>`).join('')}</div>` : ''}
+  </section>
+  ${hm.length > 1 ? `<section class="card"><h3>${icon('cal')} Loading over the last ${hm.length} months <span class="sp"></span><span class="small muted">% of rating · tap a cell</span></h3><div class="scroll"><table class="mx-hm"><thead><tr><th class="l"></th>${hm.map(m => `<th class="${m === ym ? 'cur' : ''}">${MON[+m.slice(5) - 1]}<small>${m.slice(2, 4)}</small></th>`).join('')}</tr></thead><tbody>
+    ${MAXEL.map(e => `<tr><td class="l">${esc(e.name)}</td>${hm.map(m => { const p = loadPct(e, rowAt(e.id, m)), c = sev(checks(e, rowAt(e.id, m), m)); return `<td class="${heat(p)}${m === ym ? ' cur' : ''}"><a href="#/maxload/${m}" title="${esc(e.name)} · ${ymLong(m)}">${f(p)}${c === 'bad' ? '<span class="mx-ck"></span>' : ''}</a></td>`; }).join('')}</tr>`).join('')}
+  </tbody></table></div><div class="mx-key"><span class="mx-h1"></span>under 20<span class="mx-h2"></span>20–40<span class="mx-h3"></span>40–60<span class="mx-h4"></span>60–80<span class="mx-hw"></span>80–100<span class="mx-hb"></span>over 100 %<span class="ckk"><span class="mx-ck"></span>a check to correct</span></div></section>` : ''}
+  <section class="card"><h3>${icon('report')} Details · ${ymLong(ym)}</h3><div class="scroll"><table class="tbl mlt"><thead><tr><th class="l" style="min-width:210px">Element</th><th>Max MW</th><th>MVA</th><th>Amp</th><th>kV</th><th>When</th><th class="l" style="min-width:150px">Loading on rating</th><th>vs last month<small>% points</small></th><th>vs a year ago<small>% points</small></th><th>All-time max<small>% · month</small></th><th class="c-avg">Average MW<small>energy audit</small></th><th>Load factor</th><th class="l">Checks</th></tr></thead><tbody>
+  ${rows.map(({ e, r, cs, au, p, pPrev, pYr, pk, lf }) => { const g = grp !== e.grp ? `<tr class="grp"><td colspan="13">${esc(e.grp)}</td></tr>` : ''; grp = e.grp; const s = sev(cs), pp = loadPct(e, pk);
+    return g + `<tr class="go${pk && r === pk ? ' pk' : ''}" data-el="${e.id}" tabindex="0"><td class="l"><a href="#/maxload/el/${e.id}"><b>${esc(e.name)}</b></a></td>
       <td class="num"><b>${f(r?.MW)}</b></td><td class="num">${f(mvaOf(r), 1)}</td><td class="num">${f(r?.A)}</td><td class="num">${f(r?.kV)}</td>
       <td class="num small">${r?.date ? fmtDate(r.date).replace(/-\d{4}$/, '') : '–'}${r?.time ? `<small>${esc(r.time)}</small>` : ''}</td>
-      <td class="l">${ok(p) ? `<div class="mlbar ${p > 100 ? 'bad' : p > 80 ? 'warn' : ''}"><i style="width:${Math.min(100, p)}%"></i><span class="m80"></span></div><small>${f(p)} % of ${rating(e).v} ${rating(e).u}</small>` : '–'}</td>
+      <td class="l">${ok(p) ? `<div class="mlbar ${p > 100 ? 'bad' : p > 80 ? 'warn' : ''}"><i style="width:${Math.min(100, p)}%"></i><span class="m80"></span></div><small class="tri">${trio(e, r)}</small>` : '–'}</td>
+      <td class="num">${delta(p, pPrev)}</td><td class="num">${delta(p, pYr)}</td>
+      <td class="num">${ok(pp) ? `${f(pp)} %<small>${r === pk ? 'this month' : ymL(pk.ym)}</small>` : '–'}</td>
       <td class="num c-avg">${au ? f(au.mw, 1) : '–'}${au ? `<small>${au.days} days</small>` : ''}</td><td class="num">${ok(lf) ? f(lf) + ' %' : '–'}</td>
       <td class="l">${cs.length ? `<span class="status ${s === 'info' ? 'info' : s}">${cs.length} ${s === 'bad' ? 'to correct' : s === 'warn' ? 'to look at' : 'note'}</span>` : r ? '<span class="status good">in order</span>' : '<span class="status">not entered</span>'}</td></tr>`; }).join('')}
   </tbody></table></div>
-  <p class="small muted" style="margin-top:10px">Loading: ICTs on MVA against ${set().ict} MVA; 400 kV lines on amps against ${set().a400} A; 220 kV lines against ${set().a220} A (Admin → Settings). The average is the element's energy in both directions from the energy audit ÷ hours. Load factor = average ÷ maximum.</p></section>
-  ${rows.some(x => x.cs.length) ? `<section class="card"><h3>${icon('spark')} What the checks found · ${ymLong(ym)}</h3><ul class="insights">${rows.filter(x => x.cs.length).flatMap(x => x.cs.map(c => `<li><span class="k ${c.lv === 'info' ? 'info' : c.lv}"></span><span><b>${esc(x.e.name)}:</b> ${esc(c.t)}</span></li>`)).join('')}</ul></section>` : ''}`;
+  <p class="small muted" style="margin-top:10px">Loading: ICTs on MVA (from MW and MVAr) against ${set().ict} MVA; 400 kV lines on amps against ${set().a400} A; 220 kV lines against ${set().a220} A (Admin → Settings). N-1: the sum of the pair's maxima on one element's rating. Average: the element's energy both ways from the energy audit ÷ hours. Load factor = average ÷ maximum.</p></section>
+  ${rows.some(x => x.cs.length) ? `<section class="card"><h3>${icon('spark')} What the checks found · ${ymLong(ym)}</h3><ul class="insights">${rows.filter(x => x.cs.length).flatMap(x => x.cs.map(c => `<li><span class="k ${c.lv === 'info' ? 'info' : c.lv}"></span><span><b>${esc(x.e.name)}:</b> ${esc(c.t)}</span></li>`)).join('')}</ul><p class="small muted">Nothing is changed automatically. Correct a value with <b>Enter a month</b>.</p></section>` : ''}`;
   $('#mlym').onchange = ev => location.hash = '#/maxload/' + ev.target.value;
   $$('tr.go', main).forEach(tr => { const go = () => location.hash = '#/maxload/el/' + tr.dataset.el; tr.onclick = ev => { if (!ev.target.closest('a')) go(); }; tr.onkeydown = ev => { if (ev.key === 'Enter') go(); }; });
+  const tm = hm.length ? hm : [ym];
+  if ($('#mxIct')) chart($('#mxIct'), { labels: tm.map(m => `${MON[+m.slice(5) - 1]} ${m.slice(2, 4)}`), h: 170, unit: 'MVA', fmt: v => v.toFixed(0), ref: [{ v: set().ict * 0.8, label: '80 %' }],
+    series: [{ name: 'ICT-1', values: tm.map(m => mvaOf(rowAt('ict1', m))), color: 'var(--a2)', type: 'line', fmt: v => v.toFixed(1) + ' MVA' }, { name: 'ICT-2', values: tm.map(m => mvaOf(rowAt('ict2', m))), color: 'var(--a4)', type: 'line', labels: false, fmt: v => v.toFixed(1) + ' MVA' }] });
 }
 
 function fyTable() {
@@ -167,18 +219,18 @@ function fyTable() {
 function allView(main, head, actions, tabs) {
   const { fys, rows: fr } = fyTable();
   let grp = '';
-  main.innerHTML = head('The highest loading ever recorded, and the highest in each financial year (April to March)', actions) + tabs +
+  main.innerHTML = head('The highest loading ever recorded, and the highest in each financial year (April to March)', actions) + tabs + srcNote() +
   `<section class="card"><h3>${icon('report')} All-time maximum loading</h3><div class="scroll"><table class="tbl mlt"><thead><tr><th class="l">Element</th><th>Amp</th><th>MW</th><th>MVA</th><th>MVAr</th><th>kV</th><th>Date and time</th><th class="l" style="min-width:150px">Loading on rating</th><th>Average MW<small>that month</small></th><th>Load factor</th></tr></thead><tbody>
   ${MAXEL.map(e => { const r = peak(rowsOf(e.id)), p = loadPct(e, r), au = r && auditAvg(e, r.ym), av = au ? au.mw : ok(r?.avg) && r.avg > 0 ? r.avg : null;
     const g = grp !== e.grp ? `<tr class="grp"><td colspan="10">${esc(e.grp)}</td></tr>` : ''; grp = e.grp;
-    return g + `<tr class="go" data-el="${e.id}" tabindex="0"><td class="l"><a href="#/maxload/el/${e.id}"><b>${esc(e.name)}</b></a><small>${esc(e.name)}</small></td><td class="num"><b>${f(r?.A)}</b></td><td class="num">${f(r?.MW)}</td><td class="num">${f(mvaOf(r), 1)}</td><td class="num">${f(r?.MVAr, 1)}</td><td class="num">${f(r?.kV)}</td>
+    return g + `<tr class="go" data-el="${e.id}" tabindex="0"><td class="l"><a href="#/maxload/el/${e.id}"><b>${esc(e.name)}</b></a></td><td class="num"><b>${f(r?.A)}</b></td><td class="num">${f(r?.MW)}</td><td class="num">${f(mvaOf(r), 1)}</td><td class="num">${f(r?.MVAr, 1)}</td><td class="num">${f(r?.kV)}</td>
       <td class="num small">${r?.date ? fmtDate(r.date) : '–'}<small>${esc(r?.time || '')}</small></td>
-      <td class="l">${ok(p) ? `<div class="mlbar ${p > 100 ? 'bad' : p > 80 ? 'warn' : ''}"><i style="width:${Math.min(100, p)}%"></i><span class="m80"></span></div><small>${f(p)} %</small>` : '–'}</td>
+      <td class="l">${ok(p) ? `<div class="mlbar ${p > 100 ? 'bad' : p > 80 ? 'warn' : ''}"><i style="width:${Math.min(100, p)}%"></i><span class="m80"></span></div><small class="tri">${trio(e, r)}</small>` : '–'}</td>
       <td class="num">${f(av, 1)}${au ? '<small>energy audit</small>' : av ? '<small>register</small>' : ''}</td><td class="num">${av && r?.MW ? f(100 * av / r.MW) + ' %' : '–'}</td></tr>`; }).join('')}
   </tbody></table></div></section>
-  <section class="card"><h3>${icon('cal')} Financial-year maximum · MW <span class="sp"></span><span class="small muted">the month of the highest amps in each year</span></h3><div class="scroll"><table class="tbl mlt fy"><thead><tr><th class="l">Element</th>${fys.map(x => `<th>${x.replace('FY ', '')}</th>`).join('')}</tr></thead><tbody>
+  <section class="card"><h3>${icon('cal')} Financial-year maximum · Amp / MW / % loading <span class="sp"></span><span class="small muted">the month of the highest amps in each year</span></h3><div class="scroll"><table class="tbl mlt fy"><thead><tr><th class="l">Element</th>${fys.map(x => `<th>${x.replace('FY ', '')}</th>`).join('')}</tr></thead><tbody>
   ${fr.map(({ e, cells }) => `<tr class="go" data-el="${e.id}" tabindex="0"><td class="l"><b>${esc(e.name)}</b></td>${cells.map((r, i) => { const prev = cells[i - 1]; const up = r && prev && ok(r.MW) && ok(prev.MW) ? r.MW - prev.MW : null;
-      return `<td class="num">${r ? `<b>${f(r.MW)}</b><small>${f(r.A)} A · ${MON[+r.ym.slice(5) - 1]}${ok(up) ? ` · <span class="${up > 0 ? 'up' : 'dn'}">${up > 0 ? '▲' : '▼'}${f(Math.abs(up))}</span>` : ''}</small>` : '–'}</td>`; }).join('')}</tr>`).join('')}
+      return `<td class="num">${r ? `<b class="tri">${trio(e, r)}</b><small>${MON[+r.ym.slice(5) - 1]} ${r.ym.slice(0, 4)}${ok(up) ? ` · <span class="${up > 0 ? 'up' : 'dn'}">${up > 0 ? '▲' : '▼'}${f(Math.abs(up))}</span>` : ''}</small>` : '–'}</td>`; }).join('')}</tr>`).join('')}
   </tbody></table></div><p class="small muted" style="margin-top:8px">▲ ▼ change in MW from the year before.</p></section>`;
   $$('tr.go', main).forEach(tr => { const go = () => location.hash = '#/maxload/el/' + tr.dataset.el; tr.onclick = ev => { if (!ev.target.closest('a')) go(); }; tr.onkeydown = ev => { if (ev.key === 'Enter') go(); }; });
 }
@@ -187,12 +239,12 @@ function elView(main, e, head, actions, tabs) {
   const rows = rowsOf(e.id), R = rating(e), all = peak(rows), last = rows.at(-1);
   const fys = [...new Set(rows.map(r => fyOf(r.ym)))].sort(), fyNow = fys.at(-1), fyPk = peak(rows.filter(r => fyOf(r.ym) === fyNow));
   const labels = rows.map(r => ymL(r.ym)), au = rows.map(r => auditAvg(e, r.ym)?.mw ?? (ok(r.avg) && r.avg > 0 ? r.avg : null));
-  main.innerHTML = head(`${esc(e.name)} · rising trend of loading`, `<select id="mlel" aria-label="Element">${[...new Set(MAXEL.map(x => x.grp))].map(g => `<optgroup label="${esc(g)}">${MAXEL.filter(x => x.grp === g).map(x => `<option value="${x.id}" ${x.id === e.id ? 'selected' : ''}>${esc(x.short)}</option>`).join('')}</optgroup>`).join('')}</select>${actions}`) + tabs +
+  main.innerHTML = head(`${esc(e.name)} · rising trend of loading`, `<select id="mlel" aria-label="Element">${[...new Set(MAXEL.map(x => x.grp))].map(g => `<optgroup label="${esc(g)}">${MAXEL.filter(x => x.grp === g).map(x => `<option value="${x.id}" ${x.id === e.id ? 'selected' : ''}>${esc(x.short)}</option>`).join('')}</optgroup>`).join('')}</select>${actions}`) + tabs + srcNote() +
   (!rows.length ? '<section class="card empty">Nothing recorded for this element yet.</section>' :
   `<div class="grid g4 ml-k">
-    <div class="card kpi"><div class="lab">All-time maximum</div><div class="val">${f(all?.MW)}<small> MW</small></div><div class="foot">${f(all?.A)} A · ${all?.date ? fmtDate(all.date) : ymL(all.ym)} · ${f(loadPct(e, all))} % of rating</div></div>
-    <div class="card kpi"><div class="lab">${esc(fyNow)} maximum</div><div class="val">${f(fyPk?.MW)}<small> MW</small></div><div class="foot">${f(fyPk?.A)} A · ${fyPk ? ymL(fyPk.ym) : ''}</div></div>
-    <div class="card kpi"><div class="lab">Latest · ${ymL(last.ym)}</div><div class="val">${f(last.MW)}<small> MW</small></div><div class="foot">${f(last.A)} A · ${f(loadPct(e, last))} % of ${R.v} ${R.u}</div></div>
+    <div class="card kpi"><div class="lab">All-time maximum</div><div class="val tri-v">${trio(e, all)}</div><div class="foot">${all?.date ? fmtDate(all.date) : ymL(all.ym)} ${esc(all?.time || '')}</div></div>
+    <div class="card kpi"><div class="lab">${esc(fyNow)} maximum</div><div class="val tri-v">${trio(e, fyPk)}</div><div class="foot">${fyPk?.date ? fmtDate(fyPk.date) : fyPk ? ymL(fyPk.ym) : ''}</div></div>
+    <div class="card kpi"><div class="lab">Latest · ${ymL(last.ym)}</div><div class="val tri-v">${trio(e, last)}</div><div class="foot">on ${R.v} ${R.u}${last.date ? ' · ' + fmtDate(last.date) : ''}</div></div>
     <div class="card kpi"><div class="lab">Load factor · ${ymL(last.ym)}</div><div class="val">${au.at(-1) && last.MW ? f(100 * au.at(-1) / last.MW) : '–'}<small> %</small></div><div class="foot">average ${f(au.at(-1), 1)} MW from the energy audit</div></div>
   </div>
   <section class="card"><h3>${icon('report')} Maximum ${e.kind === 'ict' ? 'MVA' : 'MW'} and the average load, month by month</h3><div id="mlc1"></div><p class="small muted">The gap between the lines is the headroom the element needs for its peak. Average from the energy audit where the month has readings, otherwise from the register.</p></section>
@@ -246,6 +298,7 @@ function entryModal(ym0) {
   });
 }
 function wire(main) {
+  const fg = $('#mxForget', main); if (fg) fg.onclick = async () => { if (!confirm('Remove the imported register from this browser? The Demo goes back to its made-up register.')) return; localStorage.removeItem('kea.demoMax'); sessionStorage.removeItem('kea.demoDb'); location.reload(); };
   const en = $('#mlEnter', main); if (en) en.onclick = () => entryModal(location.hash.match(/maxload\/(\d{4}-\d{2})/)?.[1]);
   const im = $('#mlImp', main), fi = $('#mlFile', main);
   if (im) { im.onclick = () => fi.click(); fi.onchange = async () => {
@@ -301,9 +354,9 @@ function reportPages(ym) {
     ${MAXEL.map(e => { const r = peak(rowsOf(e.id)), au = r && auditAvg(e, r.ym), av = au ? au.mw : ok(r?.avg) && r.avg > 0 ? r.avg : null; const g = grp !== e.grp ? `<tr class="grp"><td colspan="11">${esc(e.grp)}</td></tr>` : ''; grp = e.grp;
       return g + `<tr><td class="l"><b>${esc(e.name)}</b></td><td><b>${f(r?.A)}</b></td><td>${f(r?.MW)}</td><td>${f(r?.MVAr, 1)}</td><td>${f(r?.kV)}</td><td>${f(mvaOf(r), 1)}</td><td>${r?.date ? sd(r.date) : '–'}</td><td>${esc(r?.time || '–')}</td><td>${bar(loadPct(e, r))}</td><td>${f(av, 1)}</td><td>${av && r?.MW ? f(100 * av / r.MW) + '%' : '–'}</td></tr>`; }).join('')}
     </tbody></table>
-    <h2>Financial-year maximum (April to March) · MW, with amps</h2>
+    <h2>Financial-year maximum (April to March) · Amp / MW / % loading</h2>
     <table class="mlp"><thead><tr><th class="l">Element</th>${fyShow.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>
-    ${fr.map(({ e, cells }) => { const c = cells.slice(-fyShow.length); return `<tr><td class="l"><b>${esc(e.name)}</b></td>${c.map((r, i) => { const pv = c[i - 1], up = r && pv && ok(r.MW) && ok(pv.MW) ? r.MW - pv.MW : null; return `<td>${r ? `<b>${f(r.MW)}</b> <small>${f(r.A)} A · ${MON[+r.ym.slice(5) - 1]}${ok(up) ? ` · <span class="${up > 0 ? 'up' : 'dn'}">${up > 0 ? '▲' : '▼'}${f(Math.abs(up))}</span>` : ''}</small>` : '–'}</td>`; }).join('')}</tr>`; }).join('')}
+    ${fr.map(({ e, cells }) => { const c = cells.slice(-fyShow.length); return `<tr><td class="l"><b>${esc(e.name)}</b></td>${c.map((r, i) => { const pv = c[i - 1], up = r && pv && ok(r.MW) && ok(pv.MW) ? r.MW - pv.MW : null; return `<td>${r ? `<b>${trio(e, r)}</b> <small>${MON[+r.ym.slice(5) - 1]}${ok(up) ? ` · <span class="${up > 0 ? 'up' : 'dn'}">${up > 0 ? '▲' : '▼'}${f(Math.abs(up))}</span>` : ''}</small>` : '–'}</td>`; }).join('')}</tr>`; }).join('')}
     </tbody></table>
     <p class="cap" style="margin-top:8px">% loading: ICTs on MVA against ${s0.ict} MVA; 400 kV lines on amps against ${s0.a400} A; 220 kV lines against ${s0.a220} A. The bar's tick marks 80 %. Average MW is that month's energy-audit average (both directions ÷ hours). Load factor = average ÷ maximum. ▲ ▼ change from the year before.</p>`);
   // page 2: the month, with the checks
@@ -321,7 +374,7 @@ function reportPages(ym) {
     const rows = rowsOf(e.id); if (!rows.length) continue;
     const R = rating(e), capMW = e.kind === 'ict' ? R.v : SQ3 * e.kv * R.v / 1000 * s0.pf, labels = rows.map(r => ymL(r.ym).replace(/ 20(\d\d)$/, " '$1")), all = peak(rows);
     const avg = rows.map(r => auditAvg(e, r.ym)?.mw ?? (ok(r.avg) && r.avg > 0 ? r.avg : null)), recent = [...rows].reverse().slice(0, 14);
-    pages.push(`${header('Annexure B · rising trend of loading', e.name, `${f(all.MW)} MW`, `all-time max · ${f(all.A)} A · ${all.date ? fmtDate(all.date) : ymL(all.ym)}`)}
+    pages.push(`${header('Annexure B · rising trend of loading', e.name, trio(e, all), `all-time max · ${all.date ? fmtDate(all.date) : ymL(all.ym)}`)}
       <h2>Maximum ${e.kind === 'ict' ? 'MVA' : 'MW'} and average load</h2><div class="box">${lineChart({ labels, series: [{ name: e.kind === 'ict' ? 'Maximum MVA' : 'Maximum MW', v: rows.map(r => e.kind === 'ict' ? mvaOf(r) : r.MW), c: C.blue, fill: true, role: 'max' }, { name: 'Average MW (energy audit)', v: avg, c: C.amb, role: 'avg' }], unit: e.kind === 'ict' ? 'MVA' : 'MW', refs: [{ v: capMW * 0.8, label: `80 % of rating`, c: C.amb }], h: 210 })}</div>
       <h2>Amp, MW and MVAr at the maximum</h2><div class="box">${lineChart({ labels, series: [{ name: 'Amp', v: rows.map(r => r.A), c: C.vio }, { name: 'MW', v: rows.map(r => r.MW), c: C.teal }, { name: 'MVAr', v: rows.map(r => r.MVAr), c: C.amb, dash: true }], unit: 'A · MW', refs: e.kind === 'ict' ? [] : [{ v: R.v * 0.8, label: `80 % of ${R.v} A`, c: C.amb }], h: 190 })}</div>
       <h2>Last ${recent.length} months</h2>

@@ -54,6 +54,11 @@ export function demoMax(rows) {
       out.push({ el: e.id, ym, A, MW, date: `${ym}-${String(day).padStart(2, '0')}`, time: `${String(hh).padStart(2, '0')}:00`, MVAr, kV, avg: au != null ? +(au * (0.99 + 0.02 * rnd())).toFixed(1) : '', by: 'demo' });
     });
   }
+  // parallel twins peak together and share load almost equally, as on the real register
+  for (const [x, y, sp] of [['ict1', 'ict2', 0.015], ['404', '407', 0.03], ['410', '413', 0.04], ['211', '212', 0.04]]) for (const ym of months) {
+    const a = out.find(r => r.el === x && r.ym === ym), b = out.find(r => r.el === y && r.ym === ym); if (!a || !b) continue;
+    const k = 1 - sp * rnd(); Object.assign(b, { MW: Math.round(a.MW * k), MVAr: +(a.MVAr * k).toFixed(2), A: Math.round(a.A * k), kV: a.kV, date: a.date, time: a.time });
+  }
   const m1 = months.at(-2), m2 = months.at(-3);
   const f1 = out.find(r => r.el === '209' && r.ym === m1); if (f1) f1.A = +String(f1.A).split('').reverse().join('') || f1.A;        // amps typed back to front
   const f2 = out.find(r => r.el === '410' && r.ym === m2); if (f2 && f2.avg) f2.avg = +(f2.avg * 1.14).toFixed(1);                      // sheet average not matching the audit
