@@ -64,13 +64,14 @@ function cellOf(text, s) {
   return { v: text, s };
 }
 
-async function picture(el) {
+async function picture(el, screen) {
   const { snapPNG } = await import('./pdf.js');
-  return snapPNG(el, 2);
+  return snapPNG(el, 2, screen);
 }
 
 /** pages: the .pg elements of the paper. Returns a Blob. */
-export async function pagesXLSX(pages, names) {
+export async function pagesXLSX(pages, names, opt = {}) {
+  const scr = !!opt.screen;
   const sheets = [];
   for (const [pi, pg] of pages.entries()) {
     const rows = [], merges = [], images = [], heights = {};
@@ -84,7 +85,14 @@ export async function pagesXLSX(pages, names) {
     const span = (r, c0 = 0, c1 = ncol - 1) => { if (c1 > c0) merges.push(`${colA(c0)}${r + 1}:${colA(c1)}${r + 1}`); };
     const line = (cells, h) => { rows.push(cells); if (h) heights[rows.length] = h; return rows.length - 1; };
     // header
-    const hd = pg.querySelector('.hd');
+    const hd = scr ? null : pg.querySelector('.hd');
+    if (scr) {
+      const tp = document.querySelector('main .top, .top');
+      line([{ v: 'MSETCL · 400 kV R.S. Karjat · energy audit portal', s: 2 }]);
+      const r1 = line([{ v: T(tp?.querySelector('h1')) || opt.title || '', s: 1 }], 28); span(r1);
+      const sb = T(tp?.querySelector('.sub')); if (sb) { const r2 = line(Array.from({ length: ncol }, (_, i) => ({ v: i ? '' : sb, s: 3 }))); span(r2); }
+      line([]);
+    }
     if (hd) {
       line([{ v: T(hd.querySelector('.ey')), s: 2 }]);
       const r1 = line([{ v: T(hd.querySelector('h1')), s: 1 }], 28); span(r1, 0, Math.max(0, ncol - 4));
@@ -96,6 +104,20 @@ export async function pagesXLSX(pages, names) {
     const walk = async node => {
       for (const el of node.children) {
         if (el.matches('.hd,.ft,style,script')) continue;
+        if (scr) {
+          if (el.matches('.top,button,nav,select,input,.repseg,.noexp,.pexp,dialog') || !el.getBoundingClientRect().height || getComputedStyle(el).display === 'none') continue;
+          if (!el.matches('table') && !el.querySelector('table')) {
+            if (el.matches('h1,h2,h3,h4,.hub-h,.rc-mh')) { line([{ v: T(el), s: 4 }], 20); continue; }
+            if (!el.children.length || el.matches('p')) { const t = T(el); if (t) { const r = line([{ v: t, s: 5 }]); span(r); heights[r + 1] = Math.max(16, Math.ceil(t.length * 6.2 / 718 * 1.05) * 13 + 6); } continue; }
+            const r = el.getBoundingClientRect(), png = await picture(el, true);
+            const colPx = widths.reduce((p, w) => p + Math.round(w * 7 + 5), 0), wpx = Math.min(colPx, r.width), hpx = wpx * r.height / r.width;
+            const nrows = Math.max(1, Math.ceil(hpx * 0.75 / 15)), per = hpx * 0.75 / nrows;
+            images.push({ row: rows.length, col: 0, png, wpx, hpx });
+            for (let i = 0; i < nrows; i++) line([], per);
+            line([]); continue;
+          }
+          if (!el.matches('table')) { await walk(el); continue; }
+        }
         if (el.matches('h2,h3')) { line([{ v: T(el), s: 4 }], 20); continue; }
         if (el.matches('.kp')) {
           const ks = [...el.children], per = Math.max(1, Math.floor(ncol / ks.length));
@@ -144,10 +166,16 @@ export async function pagesXLSX(pages, names) {
       }
     };
     await walk(pg);
-    const ft = pg.querySelector('.ft'); if (ft) { line([]); line([{ v: T(ft), s: 18 }]); }
+    const ft = scr ? null : pg.querySelector('.ft'); if (ft) { line([]); line([{ v: T(ft), s: 18 }]); }
+    if (scr && opt.footer) { line([]); line([{ v: `${opt.footer} · exported ${new Date().toLocaleString('en-IN')}`, s: 18 }]); }
     sheets.push({ name: names?.[pi] || (() => { const h1 = T(pg.querySelector('h1')), same = pages.filter(x => T(x.querySelector('h1')) === h1).length > 1; return `${pi + 1} ${same ? T(pg.querySelector('h2')) || h1 : h1}`.slice(0, 31); })(), widths, rows, merges, images, heights, pxPerChar });
   }
   return book(sheets);
+}
+
+/** One report page on screen → one sheet, in the page's order. */
+export async function screenXLSX(el, title, footer) {
+  return pagesXLSX([el], [String(title || 'Report').slice(0, 31)], { screen: true, title, footer });
 }
 
 function book(sheets) {

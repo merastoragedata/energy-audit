@@ -240,3 +240,10 @@ Finds the smallest set of changes that settles all losses, considering every fac
 - A maximum is written Amp / MW / % loading.
 - Downloads: Daily, element monthly, energy flow, and Maximum loading. The PDF is a picture of each preview page at A4, so it matches the screen exactly. The Excel file is built from the same pages: one sheet per page, same headings, figures, tables, fills and merged headers, and each graph placed as the same picture.
 - Print (report card): the page as shown, including opened elements, as an A4 portrait PDF, cut between blocks, never through a card or a row. It opens in a new tab to print, or is saved when the browser blocks the tab.
+
+## 24. Page exports and the main sheet
+
+- Every report page (report cards, one card, maximum loading month / all-time / one element) has **PDF** and **Excel** buttons next to the month picker. The PDF is the page drawn as shown, A4 portrait, cut between blocks. The Excel file is one sheet: the page title, its tables as real cells (numbers stay numbers) and its cards and graphs as pictures, in the page's order. Buttons, tabs and month pickers are left out of both.
+- The monthly audit keeps its own buttons: Excel (the workbook with live formulas), PDF of all tabs, and PDF of this tab. Downloads keep PDF and Excel for each report.
+- Spare bays and the meter-info column are hidden by default in the monthly audit, on screen and in its exports; the toggles bring them back.
+- Main sheet: a dark outer frame, ruled section bands (400 kV bays, ICT HV side, 220 kV bays) and soft alternate shading of bay rows; import and export regions keep their outlines, and the other inner lines stay dotted.

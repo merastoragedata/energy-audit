@@ -13,6 +13,7 @@ import { unzip } from './report.js';
 import { saveFile } from './pdf.js';
 import { C, nice, pct, tx, header, foot, xlsx, fitPaper, pdfOf, xlOf, docStyle, curveSeries, pointLabels } from './download.js';
 import { pairBars } from './flowdoc.js';
+import { addExport } from './pageexport.js';
 import { lv, lvToggle, bindLv } from './lv.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -140,6 +141,7 @@ export function maxloadPage(main, arg) {
   else if (view === 'el') elView(main, e, head, actions, tabs);
   else reportView(main, ym, ms, head, actions, tabs);
   wire(main);
+  if (view !== 'report') addExport(main, { name: view === 'month' ? `Maximum-loading-${ym}` : view === 'el' ? `Maximum-loading-${e.name}` : 'Maximum-loading-all-time', footer: `Maximum loading · ${view === 'month' ? ymLong(ym) : view === 'el' ? e.name : 'all-time and yearly'} · 400 kV Karjat` });
 }
 
 // parallel pairs: if one trips at the peak, the other carries both (N-1). The two maxima may be at different

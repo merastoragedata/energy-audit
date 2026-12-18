@@ -179,7 +179,7 @@ async function snap(el, scale, opts = {}) {
   try { await document.fonts.ready; } catch { }
   const user = opts.onclone;
   // the copy is laid out afresh: no entrance animations or transitions, so nothing is caught half-faded
-  const onclone = (doc, c) => { const st = doc.createElement('style'); st.textContent = '*,*::before,*::after{animation:none!important;transition:none!important}.reveal,.enter,[data-reveal]{opacity:1!important;transform:none!important}'; doc.head.append(st); user?.(doc, c); };
+  const onclone = (doc, c) => { const st = doc.createElement('style'); st.textContent = '*,*::before,*::after{animation:none!important;transition:none!important}.reveal,.enter,.enter>*,[data-reveal]{opacity:1!important;transform:none!important;filter:none!important}'; doc.head.append(st); user?.(doc, c); };
   return h(el, { scale, backgroundColor: '#ffffff', useCORS: true, logging: false, ...opts, onclone });
 }
 const jpeg = cv => new Promise(r => cv.toBlob(b => b.arrayBuffer().then(r), 'image/jpeg', 0.88));
@@ -244,11 +244,11 @@ export async function pagePDF(el, { title = 'Report', margin = 22, footer = '', 
   }
   return new Blob([await doc.save()], { type: 'application/pdf' });
 }
-export async function snapPNG(el, scale = 2) { const cv = await snap(el, scale); return new Uint8Array(await new Promise(r => cv.toBlob(b => b.arrayBuffer().then(r), 'image/png'))); }
+export async function snapPNG(el, scale = 2, screen = false) { const bg = getComputedStyle(document.body).backgroundColor; const cv = await snap(el, scale, screen ? { windowWidth: document.documentElement.clientWidth, backgroundColor: bg && !/rgba\(0, 0, 0, 0\)|transparent/.test(bg) ? bg : '#ffffff', onclone: (d, c) => inlineSvg(el, c) } : {}); return new Uint8Array(await new Promise(r => cv.toBlob(b => b.arrayBuffer().then(r), 'image/png'))); }
 
 // A screen page uses the theme's colours (CSS variables) inside its SVG graphs. A picture of an SVG is drawn
 // on its own, where those variables mean nothing, so every SVG part gets its computed colours written in.
-function inlineSvg(src, dst) {
+export function inlineSvg(src, dst) {
   const a = [...src.querySelectorAll('svg, svg *')], b = [...dst.querySelectorAll('svg, svg *')];
   a.forEach((n, i) => { const m = b[i]; if (!m) return; const cs = getComputedStyle(n);
     for (const k of ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'opacity', 'fill-opacity', 'stroke-opacity', 'font-size', 'font-family', 'font-weight', 'stop-color', 'stop-opacity', 'text-anchor', 'dominant-baseline', 'visibility', 'display']) {

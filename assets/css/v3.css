@@ -633,3 +633,8 @@ table.mx-hm{border-collapse:separate;border-spacing:3px;width:100%;font-variant-
 .rc-xb{padding:14px}.rc-xb .rcard{margin:0}
 @media (max-width:760px){.rc-x>summary{grid-template-columns:minmax(0,1fr) auto 20px;gap:4px 10px}.rx-n{grid-column:1/3}.rx-v.rx-m{grid-column:1/3}.rx-c{grid-row:1;grid-column:3}}
 .ck b.tri{font-size:19px!important;white-space:normal;line-height:1.25}
+/* page export: the controls stay off the PDF and Excel copy */
+body.exporting .top .btn,body.exporting .top .pill,body.exporting .top .row,body.exporting .top select,body.exporting .top .menu-btn,
+body.exporting .repseg,body.exporting .swr,body.exporting .mlseg,body.exporting .mx-nav,body.exporting #rcall,body.exporting .noexp,body.exporting .pexp,body.exporting #mxForget{display:none!important}
+.top .pexp{gap:6px}
+@media (max-width:720px){.top [data-pexp] span{display:none}.top .row.mpick{flex-wrap:wrap;justify-content:flex-end}}

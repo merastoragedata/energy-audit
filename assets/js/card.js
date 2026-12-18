@@ -7,6 +7,7 @@ import { BAYS } from './channels.js';
 import { $, $$, esc, icon, toast } from './ui.js';
 import { chart, spark, lossMeter } from './chart.js';
 import { top, repSeg } from './app.js';
+import { addExport } from './pageexport.js';
 import { MAXEL } from './channels.js';
 import { rating, loadPct, auditAvg, rowsOf, rowAt, mvaOf, checks, sev, trio } from './maxload.js';
 
@@ -132,6 +133,7 @@ export function cardsPage(main, arg) {
         ${spark(sv, { color: e.color, h: 36 })}<div class="t-f small muted">${e.kind === 'bay' ? `${f(I, 3)} in · ${f(O, 3)} out MU` : `${f(I, 3)} → ${f(O, 3)} MU`}</div></a>`;
     }).join('')}${panel ? panel(sum, ym) : ''}</div></section>`).join('');
   $('#hmon').onchange = ev => { location.hash = '#/cards/' + ev.target.value; };
+  addExport(main, { name: `Report-cards-${ym}`, footer: `Report cards · ${ymLabel(ym)} · 400 kV Karjat` });
 }
 
 // ---------- one card ----------
@@ -160,6 +162,7 @@ export function cardPage(main, arg) {
   const fill = d => { const b = d.querySelector('.rc-xb'); if (b.dataset.done) return; const x = byId[d.dataset.id], c = cardBody(x, ym); b.innerHTML = c.html; c.draw(b); b.dataset.done = 1; };
   $$('.rc-x').forEach(d => d.addEventListener('toggle', () => { if (d.open) fill(d); }));
   $('#rcall').onclick = () => { const all = $$('.rc-x'), open = all.some(d => !d.open); all.forEach(d => { if (open) fill(d); d.open = open; }); $('#rcall').textContent = open ? 'Close all' : 'Open all'; };
+  addExport(main, { name: () => `${e.name}-${ym}`, footer: `${e.name} · report card · ${ymLabel(ym)} · 400 kV Karjat`, el: () => $('#rcprint') });
   // Print: the page exactly as shown (with any opened elements), as an A4 portrait PDF
   $('#cprint').onclick = async () => {
     const b = $('#cprint'), lab = b.innerHTML; b.disabled = true; b.innerHTML = '<span>Preparing…</span>';

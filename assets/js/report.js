@@ -231,8 +231,9 @@ const bw = (st, color) => { const x = BW[st] || BW.thin; return color ? x.replac
 const fontOf = s => s.f === 'Oswald' ? `${s.i ? 'italic ' : ''}${s.b ? 600 : 500} ${s.sz || 10}pt ${HEAD_FONT}` : `${s.i ? 'italic ' : ''}${s.b ? 700 : 400} ${s.sz || 10}pt ${REPORT_FONT}`;
 const BW = { thin: '1px solid #000', medium: '2px solid #000', thick: '3px solid #000', hair: '1px solid #888', dotted: '1px dotted #000', dashed: '1px dashed #000', double: '3px double #000' };
 // view options for the main sheet: hide the spare bays and / or the meter-info column
-export const VIEW = (() => { try { return { spare: true, meter: true, ...JSON.parse(localStorage.getItem('kea.rep.view') || '{}') }; } catch { return { spare: true, meter: true }; } })();
-export const saveView = () => localStorage.setItem('kea.rep.view', JSON.stringify(VIEW));
+// spare bays and meter info start hidden (a new key, so an older "shown" choice does not bring them back)
+export const VIEW = (() => { try { return { spare: false, meter: false, ...JSON.parse(localStorage.getItem('kea.rep.view2') || '{}') }; } catch { return { spare: false, meter: false }; } })();
+export const saveView = () => localStorage.setItem('kea.rep.view2', JSON.stringify(VIEW));
 export function hiddenOf(sh, view = VIEW) {
   const hr = sh.rows.map(x => !!x.hide), hc = sh.cols.map(x => !!x.hide);
   if (sh.opts && !view.spare) sh.opts.spare.forEach(r => { hr[r - 1] = true; });
@@ -256,11 +257,20 @@ export function sheetHTML(layout, name, vals, view = VIEW) {
     for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) if (r !== ar || c !== ac) cover.add(L(r, c));
   }
   const width = vc.reduce((s, c) => s + cwid[c - 1], 0);
-  let h = `<table class="xl" style="width:${width}px"><colgroup>${vc.map(c => `<col style="width:${cwid[c - 1]}px">`).join('')}</colgroup><tbody>`;
+  const isMain = name === MAIN; let zebra = 0, inBody = false, done = false;
+  let h = `<table class="xl${isMain ? ' xl-main' : ''}" style="width:${width}px"><colgroup>${vc.map(c => `<col style="width:${cwid[c - 1]}px">`).join('')}</colgroup><tbody>`;
   for (const r of vr) {
     // a row of one fill (a title band) is painted on the row too, so no hairline shows between its cells when scaled
     const rb = [...new Set(vc.filter(c => !cover.has(L(r, c))).map(c => (st[(sh.cells[L(r, c)] || [0, 0])[1]] || {}).bg || ''))];
-    h += `<tr style="height:${sh.rows[r - 1].h}px${rb.length === 1 && rb[0] ? `;background:${rb[0]}` : ''}">`;
+    // the main sheet: section bands (400 kV bays, ICTs, 220 kV bays) ruled off, bay rows in soft alternate shading
+    let cls = '';
+    if (isMain && !done) {
+      const t0 = String((sh.cells[L(r, vc[0])] || [''])[0] ?? '');
+      if (/SUBSTATION AS A UNIT|TOTAL/i.test(t0)) done = true;
+      else if (rb.length === 1 && rb[0] && /BAYS|SIDE|ICTs/i.test(t0)) { cls = 'band'; inBody = true; zebra = 0; }
+      else if (inBody && t0.trim()) cls = zebra++ % 2 ? 'zb' : 'za';
+    }
+    h += `<tr${cls ? ` class="${cls}"` : ''} style="height:${sh.rows[r - 1].h}px${rb.length === 1 && rb[0] ? `;background:${rb[0]}` : ''}">`;
     for (const c of vc) {
       const k = L(r, c); if (cover.has(k)) continue;
       const sp = span[k], src = sp ? sp[4] : k;
