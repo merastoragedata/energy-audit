@@ -81,7 +81,12 @@ export class Audit {
       ratio[a + '/' + b] = r.length > 15 ? median(r) : null;
     }
     const good = days.filter(x => x.bal.SS.loss != null && Math.abs(x.bal.SS.loss) < 1);
-    const avgLoss = { SS: this.s.ssAvgLoss, B4: median(good.map(x => x.bal.B4.loss)) ?? this.s.b4AvgLoss, B2: median(good.map(x => x.bal.B2.loss)) ?? this.s.b2AvgLoss };
+    // usual loss: the all-time average, energy-weighted (all loss MU ÷ all energy in) over every entered day whose
+    // balance is believable (|loss| under 5 %); the settings are used only until there are readings
+    const all = this.dates.map(d => this.day(d)).filter(Boolean), wavg = (get, fb) => { let l = 0, i = 0;
+      for (const x of all) { const b = get(x); if (b && b.loss != null && Math.abs(b.loss) < 5 && b.I > 0) { l += b.lossMU; i += b.I; } }
+      return i > 0 ? 100 * l / i : fb; };
+    const avgLoss = { SS: wavg(x => x.bal.SS, this.s.ssAvgLoss), B4: wavg(x => x.bal.B4, this.s.b4AvgLoss), B2: wavg(x => x.bal.B2, this.s.b2AvgLoss), ICT: wavg(x => ({ loss: x.ict.loss, lossMU: x.ict.lossMU, I: x.ict.E }), null), days: all.length };
     const sh = (a, b) => median(good.map(x => (x.inc[a] > 500 && x.inc[b] > 500) ? x.inc[a] / (x.inc[a] + x.inc[b]) : null).filter(v => v && v > 0.3 && v < 0.7)) ?? 0.5;
     const share = { H1E: sh('H1E', 'H2E'), L1I: sh('L1I', 'L2I') }; share.H2E = 1 - share.H1E; share.L2I = 1 - share.L1I;
     return (this._norms = { typ, ratio, avgLoss, share, n: days.length });

@@ -217,3 +217,8 @@ Finds the smallest set of changes that settles all losses, considering every fac
 
 - Every portal graph and sparkline starts its axis at zero and cuts it in thirds of the normal value (the median size of the values shown): ⅓, ⅔, the normal value, then a third more, and so on, ending one third above the highest value (at least ⅓ above normal). A steady reading draws as a steady line near the normal mark; a change shows by how many thirds it moves. Below zero the same thirds run downwards. Far outliers are clipped and marked with an arrow.
 - "Zoom" on each graph switches to the old fitted axis for close inspection; the choice is kept in the browser. Downloaded PDFs already start at zero.
+
+## 21. The "usual" loss
+
+- The usual loss of the substation, each bus and the ICTs is the **all-time average**, energy-weighted: all loss MU ÷ all energy in, over every entered day whose balance is believable (loss under 5 % either way). ICT: HV energy in against LV energy out. It is worked out again whenever readings change, and is used wherever "usual" appears (loss meter, KPI tiles, trend reference lines, checks, suggested corrections, report tables).
+- The Admin settings for average loss are used only before there are any readings.

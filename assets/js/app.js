@@ -196,7 +196,7 @@ function homePage(main) {
       <div class="lc-hd"><span class="lab">Substation loss · ${fmtDate(sel)}</span><a class="small" href="#/card/ss/${sel.slice(0, 7)}">Report card ›</a></div>
       <div class="lc-v ${lossCls(L)}"><span data-count="${L ?? ''}" data-dp="2">–</span><small>%</small><span class="lc-mu num">${x.bal.SS.lossMU.toFixed(3)} MU</span></div>
       ${lossMeter(L, { usual: nm.avgLoss.SS, range: p1090(recent.map(y => clean(y.bal.SS.loss))), label: 'Substation loss' })}
-      <div class="lc-legend small muted"><span><i class="k usual"></i>usual ${nm.avgLoss.SS.toFixed(2)} %</span><span><i class="k rng"></i>middle 80 % of 30 days</span></div>
+      <div class="lc-legend small muted"><span><i class="k usual"></i>usual ${nm.avgLoss.SS.toFixed(2)} % (all-time average)</span><span><i class="k rng"></i>middle 80 % of 30 days</span></div>
       ${balanceBars(
         [{ name: '400 kV lines in', v: sumI(x, L4B), color: 'var(--a1)' }, { name: '220 kV feeders in', v: sumI(x, F2B), color: 'var(--amber)' }],
         [{ name: '400 kV lines out', v: sumE(x, L4B), color: 'var(--a3)' }, { name: '220 kV feeders out', v: sumE(x, F2B), color: 'var(--a2)' }])}
@@ -204,8 +204,8 @@ function homePage(main) {
   </div>
   <div class="grid g5 stagger kpis" style="margin-bottom:18px">
     ${kpi('Substation loss', L, `${x.bal.SS.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.SS.toFixed(2)} %`, spark(series(y => clean(y.bal.SS.loss)), { band: [0, 1] }), lossCls(L), '%', 2, 'ss')}
-    ${kpi('400 kV bus loss', x.bal.B4.loss, `${x.bal.B4.I.toFixed(3)} in · ${x.bal.B4.E.toFixed(3)} out MU`, spark(series(y => clean(y.bal.B4.loss)), { color: 'var(--a2)', band: [0, 1] }), lossCls(x.bal.B4.loss), '%', 2, 'b4')}
-    ${kpi('220 kV bus loss', x.bal.B2.loss, `${x.bal.B2.I.toFixed(3)} in · ${x.bal.B2.E.toFixed(3)} out MU`, spark(series(y => clean(y.bal.B2.loss)), { color: 'var(--a3)', band: [0, 1] }), lossCls(x.bal.B2.loss), '%', 2, 'b2')}
+    ${kpi('400 kV bus loss', x.bal.B4.loss, `${x.bal.B4.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.B4.toFixed(2)} %`, spark(series(y => clean(y.bal.B4.loss)), { color: 'var(--a2)', band: [0, 1] }), lossCls(x.bal.B4.loss), '%', 2, 'b4')}
+    ${kpi('220 kV bus loss', x.bal.B2.loss, `${x.bal.B2.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.B2.toFixed(2)} %`, spark(series(y => clean(y.bal.B2.loss)), { color: 'var(--a3)', band: [0, 1] }), lossCls(x.bal.B2.loss), '%', 2, 'b2')}
     ${kpi('ICT loss', x.ict.loss, `${x.ict.lossMU.toFixed(3)} MU · HV ${x.ict.E.toFixed(2)} → LV ${x.ict.I.toFixed(2)}`, spark(series(y => clean(y.ict.loss)), { color: 'var(--a4)', band: [0, 1] }), lossCls(x.ict.loss), '%', 2, 'ict')}
     ${kpi('Average loading', x.loadMW, ldCh == null ? 'Substation import ÷ 24 h' : `${ldCh >= 0 ? '▲' : '▼'} ${Math.abs(ldCh).toFixed(1)} % on 7-day (${l7.loadMW.toFixed(0)} MW)`, spark(series(y => y.loadMW), { color: 'var(--amber)' }), '', 'MW', 0, 'mw')}
   </div>
@@ -243,9 +243,9 @@ function homePage(main) {
   const labs = recent.map(y => fmtDate(y.date).replace(/-\d{4}$/, ''));
   const T = {
     ss: { label: 'Substation loss, %', series: [{ name: 'SS loss', values: recent.map(y => clean(y.bal.SS.loss)), color: 'var(--a1)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], ref: [{ v: nm.avgLoss.SS, label: 'usual ' + nm.avgLoss.SS.toFixed(2) + ' %' }], unit: '%', note: `Green band: 0 to 1 %. Usual substation loss is about ${nm.avgLoss.SS.toFixed(2)} %. Fit scales the axis to the days shown.` },
-    b4: { label: '400 kV bus loss, %', series: [{ name: '400 kV bus', values: recent.map(y => clean(y.bal.B4.loss)), color: 'var(--a2)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], unit: '%', note: '400 kV bus: lines plus ICT HV.' },
-    b2: { label: '220 kV bus loss, %', series: [{ name: '220 kV bus', values: recent.map(y => clean(y.bal.B2.loss)), color: 'var(--a3)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], unit: '%', note: '220 kV bus: feeders plus ICT LV.' },
-    ict: { label: 'ICT loss, %', series: [{ name: 'ICT loss', values: recent.map(y => clean(y.ict.loss)), color: 'var(--a4)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], unit: '%', note: 'Both ICTs together: HV energy in against LV energy out.' },
+    b4: { label: '400 kV bus loss, %', series: [{ name: '400 kV bus', values: recent.map(y => clean(y.bal.B4.loss)), color: 'var(--a2)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], ref: nm.avgLoss.B4 != null ? [{ v: nm.avgLoss.B4, label: 'usual ' + nm.avgLoss.B4.toFixed(2) + ' %' }] : [], unit: '%', note: '400 kV bus: lines plus ICT HV.' },
+    b2: { label: '220 kV bus loss, %', series: [{ name: '220 kV bus', values: recent.map(y => clean(y.bal.B2.loss)), color: 'var(--a3)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], ref: nm.avgLoss.B2 != null ? [{ v: nm.avgLoss.B2, label: 'usual ' + nm.avgLoss.B2.toFixed(2) + ' %' }] : [], unit: '%', note: '220 kV bus: feeders plus ICT LV.' },
+    ict: { label: 'ICT loss, %', series: [{ name: 'ICT loss', values: recent.map(y => clean(y.ict.loss)), color: 'var(--a4)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], ref: nm.avgLoss.ICT != null ? [{ v: nm.avgLoss.ICT, label: 'usual ' + nm.avgLoss.ICT.toFixed(2) + ' %' }] : [], unit: '%', note: 'Both ICTs together: HV energy in against LV energy out.' },
     mw: { label: 'Average loading, MW', series: [{ name: 'Daily energy', values: recent.map(y => y.bal.SS.I), color: 'var(--a3)', type: 'bar', axis: 'r', fmt: v => v.toFixed(2) + ' MU' }, { name: 'Average MW', values: recent.map(y => y.loadMW), color: 'var(--amber)', type: 'line', fmt: v => v.toFixed(0) + ' MW' }],
       fmt: v => v.toFixed(0), unit: 'MW', runit: 'MU', rfmt: v => v.toFixed(1), note: 'Substation import ÷ 24 h. Fit shows the daily swing; From 0 shows its size.' },
   };
@@ -386,7 +386,7 @@ function homeMonth(main) {
       <div class="lc-hd"><span class="lab">Substation loss · ${ymLabel(ym)}</span><a class="small" href="#/card/ss/${ym}">Report card ›</a></div>
       <div class="lc-v ${lossCls(L)}"><span data-count="${L ?? ''}" data-dp="2">–</span><small>%</small><span class="lc-mu num">${m.bal.SS.lossMU.toFixed(3)} MU</span></div>
       ${lossMeter(L, { usual: nm.avgLoss.SS, range: p1090(xs.map(y => clean(y.bal.SS.loss))), label: 'Substation loss' })}
-      <div class="lc-legend small muted"><span><i class="k usual"></i>usual ${nm.avgLoss.SS.toFixed(2)} %</span><span><i class="k rng"></i>middle 80 % of the month's days</span></div>
+      <div class="lc-legend small muted"><span><i class="k usual"></i>usual ${nm.avgLoss.SS.toFixed(2)} % (all-time average)</span><span><i class="k rng"></i>middle 80 % of the month's days</span></div>
       ${balanceBars(
         [{ name: '400 kV lines in', v: sumI(m, L4B), color: 'var(--a1)' }, { name: '220 kV feeders in', v: sumI(m, F2B), color: 'var(--amber)' }],
         [{ name: '400 kV lines out', v: sumE(m, L4B), color: 'var(--a3)' }, { name: '220 kV feeders out', v: sumE(m, F2B), color: 'var(--a2)' }])}
@@ -394,8 +394,8 @@ function homeMonth(main) {
   </div>
   <div class="grid g5 stagger kpis" style="margin-bottom:18px">
     ${kpi('Substation loss', L, `${m.bal.SS.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.SS.toFixed(2)} %`, spark(ser(y => clean(y.bal.SS.loss)), { band: [0, 1] }), lossCls(L), '%', 2, 'ss')}
-    ${kpi('400 kV bus loss', m.bal.B4.loss, `${m.bal.B4.I.toFixed(3)} in · ${m.bal.B4.E.toFixed(3)} out MU`, spark(ser(y => clean(y.bal.B4.loss)), { color: 'var(--a2)', band: [0, 1] }), lossCls(m.bal.B4.loss), '%', 2, 'b4')}
-    ${kpi('220 kV bus loss', m.bal.B2.loss, `${m.bal.B2.I.toFixed(3)} in · ${m.bal.B2.E.toFixed(3)} out MU`, spark(ser(y => clean(y.bal.B2.loss)), { color: 'var(--a3)', band: [0, 1] }), lossCls(m.bal.B2.loss), '%', 2, 'b2')}
+    ${kpi('400 kV bus loss', m.bal.B4.loss, `${m.bal.B4.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.B4.toFixed(2)} %`, spark(ser(y => clean(y.bal.B4.loss)), { color: 'var(--a2)', band: [0, 1] }), lossCls(m.bal.B4.loss), '%', 2, 'b4')}
+    ${kpi('220 kV bus loss', m.bal.B2.loss, `${m.bal.B2.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.B2.toFixed(2)} %`, spark(ser(y => clean(y.bal.B2.loss)), { color: 'var(--a3)', band: [0, 1] }), lossCls(m.bal.B2.loss), '%', 2, 'b2')}
     ${kpi('ICT loss', m.ict.loss, `${m.ict.lossMU.toFixed(3)} MU · HV ${m.ict.E.toFixed(1)} → LV ${m.ict.I.toFixed(1)}`, spark(ser(y => clean(y.ict.loss)), { color: 'var(--a4)', band: [0, 1] }), lossCls(m.ict.loss), '%', 2, 'ict')}
     ${kpi('Average loading', m.loadMW, ldCh == null ? `${m.days} days` : `${ldCh >= 0 ? '▲' : '▼'} ${Math.abs(ldCh).toFixed(1)} % on ${ymLabel(ymShift(ym, -1))}`, spark(ser(y => y.loadMW), { color: 'var(--amber)' }), '', 'MW', 0, 'mw')}
   </div>
@@ -439,9 +439,9 @@ function homeMonth(main) {
   const labs = twelve.map(z => `${MONS[+z.slice(5) - 1]} ${z.slice(2, 4)}`), tips = twelve.map(ymLabel);
   const T = {
     ss: { label: 'Substation loss, %', series: [{ name: 'SS loss', values: ser(y => clean(y.bal.SS.loss)), color: 'var(--a1)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], ref: [{ v: nm.avgLoss.SS, label: 'usual ' + nm.avgLoss.SS.toFixed(2) + ' %' }], unit: '%', note: 'Each month: its energy in against its energy out. Green band: 0 to 1 %. Tap a month to show it.' },
-    b4: { label: '400 kV bus loss, %', series: [{ name: '400 kV bus', values: ser(y => clean(y.bal.B4.loss)), color: 'var(--a2)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], unit: '%', note: '400 kV bus: lines plus ICT HV, month by month.' },
-    b2: { label: '220 kV bus loss, %', series: [{ name: '220 kV bus', values: ser(y => clean(y.bal.B2.loss)), color: 'var(--a3)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], unit: '%', note: '220 kV bus: feeders plus ICT LV, month by month.' },
-    ict: { label: 'ICT loss, %', series: [{ name: 'ICT loss', values: ser(y => clean(y.ict.loss)), color: 'var(--a4)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], unit: '%', note: 'Both ICTs together, month by month.' },
+    b4: { label: '400 kV bus loss, %', series: [{ name: '400 kV bus', values: ser(y => clean(y.bal.B4.loss)), color: 'var(--a2)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], ref: nm.avgLoss.B4 != null ? [{ v: nm.avgLoss.B4, label: 'usual ' + nm.avgLoss.B4.toFixed(2) + ' %' }] : [], unit: '%', note: '400 kV bus: lines plus ICT HV, month by month.' },
+    b2: { label: '220 kV bus loss, %', series: [{ name: '220 kV bus', values: ser(y => clean(y.bal.B2.loss)), color: 'var(--a3)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], ref: nm.avgLoss.B2 != null ? [{ v: nm.avgLoss.B2, label: 'usual ' + nm.avgLoss.B2.toFixed(2) + ' %' }] : [], unit: '%', note: '220 kV bus: feeders plus ICT LV, month by month.' },
+    ict: { label: 'ICT loss, %', series: [{ name: 'ICT loss', values: ser(y => clean(y.ict.loss)), color: 'var(--a4)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], ref: nm.avgLoss.ICT != null ? [{ v: nm.avgLoss.ICT, label: 'usual ' + nm.avgLoss.ICT.toFixed(2) + ' %' }] : [], unit: '%', note: 'Both ICTs together, month by month.' },
     mw: { label: 'Average loading, MW', series: [{ name: 'Average MW', values: ser(y => y.loadMW), color: 'var(--amber)', type: 'area', fmt: v => v.toFixed(0) + ' MW' }], fmt: v => v.toFixed(0), unit: 'MW', note: 'Substation import ÷ the hours of the month\'s audit days.' },
   };
   const show = k => { const t = T[k]; S.homeTrendM = k; chart($('#trend'), { labels: labs, tipLabels: tips, h: 260, sel: twelve.indexOf(ym), pick: i => { S.homeYm = twelve[i]; homePage(main); wireTop(); }, fmt: v => +v.toFixed(2) + '', ...t }); $('#trendnote').textContent = t.note; $$('.seg[aria-label=Trend] button', main).forEach(b => b.setAttribute('aria-selected', b.dataset.k === k)); };
