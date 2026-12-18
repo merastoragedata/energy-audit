@@ -4,7 +4,7 @@ import { CHANNELS, CH, BALANCES, ICT, SAME_ICT, BAYS } from './channels.js';
 
 export const DEFAULTS = {
   rollover: 4294969, ssAvgLoss: 0.31, b4AvgLoss: 0.055, b2AvgLoss: 0.061,
-  ignoreBelow: 1, alertAbove: 2, ictRatingMVA: 501, pf: 0.98,
+  ignoreBelow: 1, alertAbove: 2, ictRatingMVA: 501, pf: 0.98, ratingA400: 1600, ratingA220: 737,
 };
 const DAY = 864e5;
 export const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
@@ -392,7 +392,7 @@ export class Audit {
 export function fmt(v, dp) {
   if (v == null || Number.isNaN(v)) return '–';
   const d = dp ?? (Math.abs(v) >= 1000 ? 0 : 2);
-  return v.toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d });
+  return v.toFixed(d);
 }
 function round2(v, like) { return Number.isInteger(like) ? Math.round(v) : Math.round(v * 100) / 100; }
 

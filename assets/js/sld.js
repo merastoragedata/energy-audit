@@ -5,6 +5,8 @@ import { fmtDate } from './engine.js';
 import { $, $$, esc, icon, reduced } from './ui.js';
 import { chart } from './chart.js';
 import { top } from './app.js';
+import { MAXEL } from './channels.js';
+import { monthX, loadingRows, trend } from './flowdata.js';
 
 const CARD = { B4: 'b4', B2: 'b2', ICT1: 'ict1', ICT2: 'ict2', 404: '404', 407: '407', 410: '410', 413: '413', 205: '205', 206: '206', 209: '209', 210: '210', 211: '211', 212: '212' };
 const W = 1400, H = 860, Y4 = 270, Y2 = 590;
@@ -15,7 +17,7 @@ const NAME = Object.fromEntries([...LINES.map(l => [l[0], l[1]]), ...FEED.map(f 
 
 // net MW of a bay: + means into the substation
 const net = (x, bay) => x ? (x.mw[bay + 'I'] ?? 0) - (x.mw[bay + 'E'] ?? 0) : 0;
-const f0 = v => v == null || !isFinite(v) ? '–' : Math.round(v).toLocaleString('en-IN');
+const f0 = v => v == null || !isFinite(v) ? '–' : String(Math.round(v));
 const f3 = v => v == null || !isFinite(v) ? '–' : v.toFixed(3);
 
 function bay(id, x, y1, y2, label, sub, side) {
@@ -45,24 +47,42 @@ function build() {
   return s + '</svg>';
 }
 
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const ymL = ym => `${MON[+ym.slice(5) - 1]} ${ym.slice(0, 4)}`;
+const okn = v => v != null && Number.isFinite(v);
+
 export function sldPage(main, arg) {
   const a = S.audit, last = a.dates.at(-1);
+  if (!last) { main.innerHTML = top('Energy flow') + '<div class="card empty">No readings yet.</div>'; return; }
+  const months = [...new Set(a.dates.map(z => z.slice(0, 7)))];
   let d = S.sldDay && a.has(S.sldDay) ? S.sldDay : S.sel && a.has(S.sel) ? S.sel : last, unit = 'MW', sel = arg && NAME[arg] ? arg : null, timer = null;
-  main.innerHTML = top('Energy flow', '400/220 kV R.S. Karjat · average power and energy of the day, bay by bay') +
+  let mode = S.sldMode || 'day', ym = S.sldYm && months.includes(S.sldYm) ? S.sldYm : d.slice(0, 7), tel = S.sldEl || 'ict1';
+  main.innerHTML = top('Energy flow', '400/220 kV R.S. Karjat · average power and energy, bay by bay, for a day or a month') +
   `<div class="card toolbar flow-tools">
-    <div class="row" style="gap:6px"><button class="btn sm" id="dp" aria-label="Previous day">‹</button><input type="date" id="dd" value="${d}" max="${last}" aria-label="Day"><button class="btn sm" id="dn" aria-label="Next day">›</button>
+    <div class="seg" aria-label="Period"><button data-m="day" aria-selected="${mode === 'day'}">Day</button><button data-m="month" aria-selected="${mode === 'month'}">Month</button></div>
+    <div class="row" style="gap:6px" id="dayctl"><button class="btn sm" id="dp" aria-label="Previous day">‹</button><input type="date" id="dd" value="${d}" max="${last}" aria-label="Day"><button class="btn sm" id="dn" aria-label="Next day">›</button>
       <button class="btn sm" id="play" aria-label="Play the last 30 days">${icon('play')}<span>Play 30 days</span></button></div>
+    <div class="row" style="gap:6px" id="monctl"><button class="btn sm" id="mp" aria-label="Previous month">‹</button><select id="mm" aria-label="Month">${months.slice().reverse().map(x => `<option value="${x}">${ymL(x)}</option>`).join('')}</select><button class="btn sm" id="mn" aria-label="Next month">›</button></div>
     <div class="seg" aria-label="Show"><button data-u="MW" aria-selected="true">Average MW</button><button data-u="MU" aria-selected="false">Energy MU</button></div>
     <span class="sp"></span><div id="bals" class="row" style="gap:8px;flex-wrap:wrap"></div>
   </div>
   <div class="fstage"><div class="fcanvas" id="cv">${build()}</div><aside class="card sld-panel" id="sp" aria-live="polite" aria-label="Details"></aside></div>
-  <div class="row small muted" style="margin-top:10px;gap:16px;flex-wrap:wrap"><span>${icon('info')} Click a bay, an ICT or a bus for its figures and its last 30 days.</span><span><i class="lg cur"></i>moving line: direction of power, faster means more MW</span><span><i class="lg off"></i>interruption recorded</span></div>`;
+  <div class="row small muted" style="margin-top:10px;gap:16px;flex-wrap:wrap"><span>${icon('info')} Click a bay, an ICT or a bus for its figures and its last 30 days.</span><span><i class="lg cur"></i>moving line: direction of power, faster means more MW</span><span><i class="lg off"></i>interruption recorded</span></div>
+  <div class="grid g2" style="margin-top:16px">
+    <section class="card"><h3>${icon('cal')} Daily · last 60 days<span class="sp"></span><span class="small muted">tap a day to open it</span></h3><div id="chd"></div></section>
+    <section class="card"><h3>${icon('report')} Monthly · since the first reading<span class="sp"></span><span class="small muted">tap a month to open it</span></h3><div id="chm"></div></section>
+  </div>
+  <section class="card" style="margin-top:16px"><h3>${icon('gauge')} Loading of ICTs and lines<span class="sp"></span><span class="small muted" id="ldh"></span></h3><div class="scroll"><div id="ldt"></div></div></section>
+  <section class="card" style="margin-top:16px"><h3>${icon('clock')} Yearly trend · average and maximum loading<span class="sp"></span><span class="small muted">tap a month to open it</span></h3>
+    <nav class="chips" id="tch" aria-label="Element">${MAXEL.map(e => `<button class="chip ${e.id === tel ? 'on' : ''}" data-el="${e.id}">${esc(e.short)}</button>`).join('')}</nav><div id="cht"></div></section>`;
   const svg = $('#cv svg');
   const paint = () => {
-    S.sldDay = d; $('#dd').value = d;
-    const x = a.day(d);
+    S.sldDay = d; S.sldMode = mode; S.sldYm = ym; $('#dd').value = d; $('#mm').value = ym;
+    $('#dayctl').hidden = mode !== 'day'; $('#monctl').hidden = mode !== 'month';
+    $$('[data-m]').forEach(b => b.setAttribute('aria-selected', b.dataset.m === mode));
+    const x = mode === 'day' ? a.day(d) : monthX(ym);
     const out = (id, v) => {   // v > 0: power flows down the drawing
-      const p = svg.querySelector(`[data-f="${id}"]`), g = p.closest('.fb'), mag = Math.abs(v || 0), intr = /^\d/.test(id) && a.intrOf(d, id);
+      const p = svg.querySelector(`[data-f="${id}"]`), g = p.closest('.fb'), mag = Math.abs(v || 0), intr = mode === 'day' && /^\d/.test(id) && a.intrOf(d, id);
       p.style.strokeWidth = (3 + Math.min(7, mag / 60)).toFixed(1);
       p.style.animationDuration = Math.max(.45, 5 - mag / 80).toFixed(2) + 's';
       p.classList.toggle('rev', v < 0); p.classList.toggle('idle', mag < 1);
@@ -76,8 +96,8 @@ export function sldPage(main, arg) {
     for (const [k, lab] of [['B4', '400 kV bus'], ['B2', '220 kV bus']]) { const v = x?.bal[k], c = v?.loss == null ? 'bad' : Math.abs(v.loss) <= 1 ? 'good' : Math.abs(v.loss) <= 2 ? 'warn' : 'bad';
       svg.querySelector('#bb' + k).innerHTML = `<rect x="0" y="0" rx="12" width="196" height="58" class="bbx ${c}"/><text x="14" y="23" class="sb">${lab} loss</text><text x="14" y="46" class="v">${v?.loss == null ? '–' : v.loss.toFixed(2) + ' %'} · ${v ? f3(v.lossMU) : '–'} MU</text>`; }
     const chip = (lab, v) => `<span class="status ${v == null ? 'bad' : Math.abs(v) < 1 ? 'good' : Math.abs(v) < 2 ? 'warn' : 'bad'}">${lab} ${v == null ? '–' : v.toFixed(2) + ' %'}</span>`;
-    $('#bals').innerHTML = x ? `${chip('Substation', x.bal.SS.loss)}${chip('ICT', x.ict.loss)}<span class="status info">Loading ${f0(x.loadMW)} MW</span>` : '<span class="status bad">No readings for this day</span>';
-    panel();
+    $('#bals').innerHTML = x ? `${mode === 'month' ? `<span class="status info">${ymL(ym)} · ${x.days} days</span>` : ''}${chip('Substation', x.bal.SS.loss)}${chip('ICT', x.ict.loss)}<span class="status info">Loading ${f0(x.loadMW)} MW</span>` : '<span class="status bad">No readings for this day</span>';
+    panel(); charts(); loading();
   };
   const series = id => {
     const ds = a.dates.filter(z => z <= d).slice(-30);
@@ -100,6 +120,37 @@ export function sldPage(main, arg) {
       series: [{ name: pct ? 'Loss' : 'Average MW', values: sr.values, color: pct ? 'var(--a2)' : 'var(--a1)', type: 'area', fmt: fm }] });
     sp.classList.add('open'); $('#spx').onclick = () => { sel = null; paint(); };
   };
+  // the two graphs under the diagram: a day or a month opens on tap
+  const dd = a.dates.slice(-60), dx = dd.map(z => a.day(z));
+  const mx = months.map(monthX);
+  const charts = () => {
+    chart($('#chd'), { label: 'Daily average load and substation loss', labels: dd.map(z => String(+z.slice(8))), tipLabels: dd.map(z => fmtDate(z)), h: 230, unit: 'MW', runit: 'loss %',
+      sel: mode === 'day' ? dd.indexOf(d) : -1, pick: i => { mode = 'day'; d = dd[i]; paint(); }, fmt: v => v.toFixed(0), rfmt: v => v.toFixed(2),
+      series: [{ name: 'Average load', values: dx.map(y => y?.loadMW ?? null), color: 'var(--a1)', type: 'bar', fmt: v => v.toFixed(0) + ' MW' },
+        { name: 'Substation loss', values: dx.map(y => y && okn(y.bal.SS.loss) && Math.abs(y.bal.SS.loss) < 5 ? y.bal.SS.loss : null), color: 'var(--amber)', type: 'line', axis: 'r', dots: true, fmt: v => v.toFixed(2) + ' %' }] });
+    chart($('#chm'), { label: 'Monthly average load and substation loss', labels: months.map(z => `${MON[+z.slice(5) - 1]} ${z.slice(2, 4)}`), tipLabels: months.map(z => ymL(z)), h: 230, unit: 'MW', runit: 'loss %',
+      sel: mode === 'month' ? months.indexOf(ym) : months.indexOf(d.slice(0, 7)), pick: i => { mode = 'month'; ym = months[i]; paint(); }, fmt: v => v.toFixed(0), rfmt: v => v.toFixed(2),
+      series: [{ name: 'Average load', values: mx.map(y => y?.loadMW ?? null), color: 'var(--a2)', type: 'bar', fmt: v => v.toFixed(0) + ' MW' },
+        { name: 'Substation loss', values: mx.map(y => y && okn(y.bal.SS.loss) ? y.bal.SS.loss : null), color: 'var(--amber)', type: 'line', axis: 'r', dots: true, fmt: v => v.toFixed(2) + ' %' }] });
+  };
+  // loading of every ICT and line: the day, the month, the month's maximum from the register, the all-time maximum
+  const loading = () => {
+    const lm = mode === 'month' ? ym : d.slice(0, 7), R = loadingRows(mode === 'day' ? d : null, lm), pc = p => okn(p) ? `<span class="${p > 80 ? 'warn-t' : ''}">${p.toFixed(0)} %</span><i class="lb2"><b style="width:${Math.min(100, p).toFixed(0)}%" class="${p > 80 ? 'w' : ''}"></b></i>` : '–';
+    $('#ldh').textContent = mode === 'day' ? `${fmtDate(d)} and ${ymL(lm)}` : ymL(lm);
+    $('#ldt').innerHTML = `<table class="tbl ldt"><thead><tr><th class="l">Element</th><th>Rating</th>${mode === 'day' ? '<th>Day<small>MW</small></th><th>Day<small>% rating</small></th>' : ''}<th>Month average<small>MW</small></th><th>Month average<small>% rating</small></th><th>Month maximum<small>A · MW</small></th><th>Maximum<small>% rating</small></th><th>When</th><th>Load factor</th><th>All-time maximum<small>A · %</small></th></tr></thead><tbody>
+      ${R.map(r => `<tr><td class="l"><a href="#/maxload/el/${r.e.id}"><b>${esc(r.e.short)}</b></a></td><td>${r.R.v} ${r.R.u}</td>${mode === 'day' ? `<td>${f0(r.dmw)}</td><td class="pc">${pc(r.dp)}</td>` : ''}<td><b>${f0(r.mmw)}</b></td><td class="pc">${pc(r.mp)}</td>
+        <td>${r.r ? `<b>${f0(r.r.A)}</b> · ${f0(r.r.MW)}` : '<span class="muted">not entered</span>'}</td><td class="pc">${pc(r.rp)}</td><td class="small">${r.r?.date ? fmtDate(r.r.date) : '–'}<small> ${esc(r.r?.time || '')}</small></td>
+        <td>${okn(r.lf) ? r.lf.toFixed(0) + ' %' : '–'}</td><td>${r.all ? `${f0(r.all.A)} · ${f0(r.allp)} %` : '–'}</td></tr>`).join('')}</tbody></table>`;
+    const e = MAXEL.find(z => z.id === tel), tr = trend(e, lm);
+    chart($('#cht'), { label: `${e.short}: average and maximum loading`, labels: tr.map(t => `${MON[+t.ym.slice(5) - 1]} ${t.ym.slice(2, 4)}`), tipLabels: tr.map(t => ymL(t.ym)), h: 250, unit: '%', fmt: v => v.toFixed(0),
+      sel: tr.length - 1, pick: i => { if (months.includes(tr[i].ym)) { mode = 'month'; ym = tr[i].ym; paint(); } }, ref: [{ v: 80, label: '80 %' }],
+      series: [{ name: 'Maximum, % of rating', values: tr.map(t => t.max), color: 'var(--a2)', type: 'bar', colorOf: v => v > 80 ? 'var(--warn)' : 'var(--a2)', fmt: v => v.toFixed(0) + ' %' },
+        { name: 'Average, % of rating', values: tr.map(t => t.avg), color: 'var(--a1)', type: 'line', dots: true, fmt: v => v.toFixed(0) + ' %' }] });
+  };
+  $('#tch').onclick = ev => { const b = ev.target.closest('[data-el]'); if (!b) return; tel = S.sldEl = b.dataset.el; $$('#tch .chip').forEach(c => c.classList.toggle('on', c === b)); loading(); };
+  $$('[data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; if (mode === 'month' && !months.includes(ym)) ym = d.slice(0, 7); paint(); });
+  const mstep = k => { const i = months.indexOf(ym), j = Math.max(0, Math.min(months.length - 1, i + k)); ym = months[j]; paint(); };
+  $('#mp').onclick = () => mstep(-1); $('#mn').onclick = () => mstep(1); $('#mm').onchange = e => { ym = e.target.value; paint(); };
   const step = k => { const i = a.dates.indexOf(d), j = Math.max(0, Math.min(a.dates.length - 1, i + k)); d = a.dates[j]; paint(); };
   $('#dp').onclick = () => step(-1); $('#dn').onclick = () => step(1);
   $('#dd').onchange = e => { const v = e.target.value; d = a.has(v) ? v : a.dates.filter(z => z <= v).pop() || d; paint(); };

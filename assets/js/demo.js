@@ -32,3 +32,32 @@ export function demoRows(days = 150) {
   }
   return rows;
 }
+
+// ---------- demo maximum-loading register (synthetic) ----------
+// 30 months: the months the demo readings cover take the energy-audit average as a base; earlier months
+// follow a gently rising trend. Three planted mistakes show what the checks find.
+import { MAXEL } from './channels.js';
+import { Audit } from './engine.js';
+export function demoMax(rows) {
+  const a = new Audit(rows), rnd = mulberry(77), out = [];
+  const avgOf = (e, ym) => { let mwh = 0, h = 0; for (const d of a.dates) { if (!d.startsWith(ym)) continue; const x = a.day(d); if (!x) continue; mwh += e.avg.reduce((s, k) => s + (x.inc[k] || 0), 0); h += 24 * x.gap; } return h ? mwh / h : null; };
+  const last = a.dates.at(-1), months = [];
+  for (let i = 29; i >= 0; i--) { const d = new Date(+last.slice(0, 4), +last.slice(5, 7) - 1 - i, 1); months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`); }
+  const base = {};
+  for (const e of MAXEL) {
+    months.forEach((ym, i) => {
+      const au = avgOf(e, ym), b = base[e.id] ?? (base[e.id] = (avgOf(e, months.at(-2)) || (e.kind === 'ict' ? 300 : e.kind === 'l400' ? 450 : 90)));
+      const avg = au ?? b * (0.72 + 0.28 * i / 29) * (0.92 + 0.16 * rnd());
+      const MW = Math.round(avg * (1.18 + 0.3 * rnd())), kV = Math.round(e.kv === 400 ? 384 + 16 * rnd() : 210 + 10 * rnd());
+      const MVAr = +(MW * (0.05 + 0.25 * rnd())).toFixed(2), S = Math.hypot(MW, MVAr), A = Math.round(S * 1000 / (Math.sqrt(3) * kV));
+      const day = 1 + Math.floor(rnd() * 27), hh = 6 + Math.floor(rnd() * 13);
+      out.push({ el: e.id, ym, A, MW, date: `${ym}-${String(day).padStart(2, '0')}`, time: `${String(hh).padStart(2, '0')}:00`, MVAr, kV, avg: au != null ? +(au * (0.99 + 0.02 * rnd())).toFixed(1) : '', by: 'demo' });
+    });
+  }
+  const m1 = months.at(-2), m2 = months.at(-3);
+  const f1 = out.find(r => r.el === '209' && r.ym === m1); if (f1) f1.A = +String(f1.A).split('').reverse().join('') || f1.A;        // amps typed back to front
+  const f2 = out.find(r => r.el === '410' && r.ym === m2); if (f2 && f2.avg) f2.avg = +(f2.avg * 1.14).toFixed(1);                      // sheet average not matching the audit
+  const f3 = out.find(r => r.el === '205' && r.ym === m1); if (f3 && f3.avg) f3.MW = Math.round(f3.avg * 0.8);                           // maximum below the month's average
+  return out;
+}
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }

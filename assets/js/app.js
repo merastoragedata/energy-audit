@@ -4,6 +4,7 @@ import { fmt, fmtDate, iso, addDays, parse } from './engine.js';
 import { CHANNELS, CH, AUDIT_BAYS, BAYS } from './channels.js';
 import { $, $$, esc, icon, toast, modal, countUp, typewrite, sparkline, reduced } from './ui.js';
 import { flowSVG } from './viz.js';
+import { monthName } from './report.js';
 import { chart, lossMeter, balanceBars, spark } from './chart.js';
 import { S, load, isAdmin, isStaff } from './state.js';
 import { entryPage } from './entry.js';
@@ -12,6 +13,7 @@ import { reviewPage, reportPage, intrPage, planPage, adminPage } from './pages.j
 import { cardsPage, cardPage } from './card.js';
 import { settlePage } from './settle.js';
 import { downloadsPage } from './download.js';
+import { maxloadPage } from './maxload.js';
 
 const app = $('#app');
 const NAV = [
@@ -22,6 +24,7 @@ const NAV = [
   { id: 'settle', label: 'Settlement plan', ic: 'wand' },
   { id: 'cards', label: 'Report cards', ic: 'cards' },
   { id: 'report', label: 'Monthly audit', ic: 'report' },
+  { id: 'maxload', label: 'Maximum loading', ic: 'gauge' },
   { id: 'downloads', label: 'Downloads', ic: 'download' },
   { id: 'sld', label: 'Energy flow', ic: 'sld' },
   { sec: 'Operations' },
@@ -30,7 +33,7 @@ const NAV = [
   { sec: 'System', admin: true },
   { id: 'admin', label: 'Admin', ic: 'cog', admin: true },
 ];
-const PAGES = { home: homePage, entry: entryPage, review: reviewPage, report: reportPage, cards: cardsPage, card: cardPage, settle: settlePage, downloads: downloadsPage, sld: sldPage, interruptions: intrPage, planning: planPage, admin: adminPage };
+const PAGES = { home: homePage, entry: entryPage, review: reviewPage, report: reportPage, cards: cardsPage, card: cardPage, settle: settlePage, downloads: downloadsPage, maxload: maxloadPage, sld: sldPage, interruptions: intrPage, planning: planPage, admin: adminPage };
 
 // ---------- boot ----------
 async function boot() {
@@ -172,7 +175,6 @@ function homePage(main) {
   (miss.length ? `<div class="alert" role="alert">${icon('alert')}<div><b>${miss.length} date${miss.length > 1 ? 's are' : ' is'} not entered.</b> The audit for these days and the day after each cannot be finished until they are entered.
      <div class="chips">${miss.map(d => `<a class="chip" href="#/entry/${d}">${fmtDate(d)}</a>`).join('')}</div></div></div>` : '') +
   (dups.length ? `<div class="banner">${icon('info')}<span>${dups.length} recent date${dups.length > 1 ? 's have' : ' has'} more than one row in the form. The first row is used; correct a reading in the first row. ${dups.slice(-4).map(fmtDate).join(', ')}</span></div>` : '') +
-  scrubber(sel) +
   `<div class="hero stagger">
     <section class="card lead ai-card" aria-label="Audit assistant">
       <div class="eyebrow"><span class="orb lg" aria-hidden="true"></span>Audit assistant · ${fmtDate(sel)}</div>
@@ -202,33 +204,31 @@ function homePage(main) {
     ${kpi('ICT loss', x.ict.loss, `${x.ict.lossMU.toFixed(3)} MU · HV ${x.ict.E.toFixed(2)} → LV ${x.ict.I.toFixed(2)}`, spark(series(y => clean(y.ict.loss)), { color: 'var(--a4)', band: [0, 1] }), lossCls(x.ict.loss), '%', 2, 'ict')}
     ${kpi('Average loading', x.loadMW, ldCh == null ? 'Substation import ÷ 24 h' : `${ldCh >= 0 ? '▲' : '▼'} ${Math.abs(ldCh).toFixed(1)} % on 7-day (${l7.loadMW.toFixed(0)} MW)`, spark(series(y => y.loadMW), { color: 'var(--amber)' }), '', 'MW', 0, 'mw')}
   </div>
+  <div class="grid g21 home-pick" style="margin-bottom:18px">
+    <section class="card calcard" aria-label="Pick a day"><h3>${icon('cal')} Daily substation loss<span class="sp"></span><span class="muted small">pick a day</span></h3><div id="cal2"></div>
+      <div class="row small muted calkey"><span class="status good">under 1 %</span><span class="status warn">1–2 %</span><span class="status bad">2 % +</span><span class="status miss">not entered</span></div></section>
+    <section class="card"><h3>${icon('spark')} What I noticed<span class="sp"></span><span class="muted small">${fmtDate(sel)}</span></h3><ul class="insights" id="ins"></ul></section>
+  </div>
   <section class="card flow" style="margin-bottom:18px" aria-label="Energy flow">
     <h3>${icon('bolt')} Energy flow · average MW on ${fmtDate(sel)}<span class="sp"></span>
       <span class="legend"><span><i style="background:var(--a1)"></i>import</span><span><i style="background:var(--a3)"></i>export</span><span><i style="background:var(--a2)"></i>transformation</span><span><i style="background:var(--amber)"></i>reverse flow</span></span></h3>
-    <div class="wrap">${flowSVG(x.mw, { B4: x.bal.B4.loss, B2: x.bal.B2.loss }, { ictPct: x.ictPct })}</div>
-    <div class="small muted" style="margin-top:6px">Line width and the speed of the moving current follow the average MW. Hover a link for its value.</div>
+    <div class="wrap">${flowSVG(x.mw, { B4: x.bal.B4.loss, B2: x.bal.B2.loss }, { ictPct: x.ictPct, href: id => `#/card/${id}/${sel.slice(0, 7)}` })}</div>
+    <div class="small muted" style="margin-top:6px">Line width follows the average MW. Click a line, a bus or an ICT to open its report card.</div>
   </section>
-  <div class="grid g21" style="margin-bottom:18px">
-    <section class="card"><h3>${icon('report')} Last 30 days<span class="sp"></span>
-      <span class="seg" role="tablist" aria-label="Trend">${[['ss', 'SS loss'], ['b4', '400 kV'], ['b2', '220 kV'], ['ict', 'ICT'], ['mw', 'Loading']].map(([k, t], i) => `<button role="tab" data-k="${k}" aria-selected="${i === 0}">${t}</button>`).join('')}</span></h3>
-      <div id="trend"></div><div class="small muted" id="trendnote" style="margin-top:4px"></div></section>
-    <section class="card"><h3>${icon('spark')} What I noticed<span class="sp"></span><span class="muted small">${fmtDate(sel)}</span></h3><ul class="insights" id="ins"></ul></section>
-  </div>
-  <div class="grid g12" style="margin-bottom:18px">
-    <section class="card"><h3>${icon('cal')} Daily substation loss<span class="sp"></span><span class="muted small">click a day</span></h3><div id="cal"></div>
-      <div class="row small muted" style="margin-top:10px"><span class="status good">under 1 %</span><span class="status warn">1–2 %</span><span class="status bad">2 % +</span><span class="status bad" style="background:repeating-linear-gradient(45deg,var(--bad-soft),var(--bad-soft) 3px,transparent 3px,transparent 6px)">not entered</span></div></section>
-    <section class="card"><h3>${icon('report')} Bay loading · ${fmtDate(sel)}<span class="sp"></span><span class="muted small">average MW vs 7-day average</span></h3><div class="scroll" style="max-height:440px">${bayTable(x, l7)}</div></section>
-  </div>
-  <div class="grid g12">
+  <section class="card" style="margin-bottom:18px"><h3>${icon('report')} Last 30 days<span class="sp"></span>
+    <span class="seg" role="tablist" aria-label="Trend">${[['ss', 'SS loss'], ['b4', '400 kV'], ['b2', '220 kV'], ['ict', 'ICT'], ['mw', 'Loading']].map(([k, t], i) => `<button role="tab" data-k="${k}" aria-selected="${i === 0}">${t}</button>`).join('')}</span></h3>
+    <div id="trend"></div><div class="small muted" id="trendnote" style="margin-top:4px"></div></section>
+  <div class="grid g21">
+    <section class="card"><h3>${icon('report')} Bay loading · ${fmtDate(sel)}<span class="sp"></span><span class="muted small">average MW vs 7-day average</span></h3><div class="scroll" style="max-height:460px">${bayTable(x, l7)}</div></section>
     <section class="card"><h3>${icon('bolt')} ICT loading <span class="sp"></span><span class="muted small">${fmtDate(sel)}</span></h3>
       <div class="ictl">${x.ictPct.map((p, i) => `<a class="ictl-r" href="#/card/ict${i + 1}/${sel.slice(0, 7)}"><div class="row" style="justify-content:space-between"><b>ICT-${i + 1}</b><span class="num">${x.ictMW[i].toFixed(0)} MW · <b>${p.toFixed(0)} %</b></span></div>
         <div class="ld"><i style="width:${Math.max(0, Math.min(100, p))}%" class="${p > 90 ? 'bad' : p > 80 ? 'warn' : ''}"></i><span class="m80" title="80 % of rating"></span></div><div class="small muted">loading on 501 MVA · mark at 80 %</div></a>`).join('')}</div>
       <div class="small muted" style="margin-top:12px">ICT loss ${x.ict.loss == null ? '–' : x.ict.loss.toFixed(2) + ' %'} · ${x.ict.lossMU.toFixed(3)} MU</div>
+      <h3 style="margin-top:18px">${icon('users')} Twin circuits · share of the pair</h3><div class="grid g2t">${twins(x)}</div>
       ${upcoming.length ? `<h3 style="margin-top:16px">${icon('cal')} Planned outages</h3>${upcoming.map(p => `<div class="small" style="padding:4px 0">${esc(BAYS.find(b => b.bay === p.Bay)?.name || p.Bay)} · ${esc(String(p.From).replace('T', ' '))} <span class="status ${p.Status === 'Approved' ? 'good' : 'info'}">${esc(p.Status)}</span></div>`).join('')}` : ''}
     </section>
-    <section class="card"><h3>${icon('users')} Twin circuits · share of the pair on ${fmtDate(sel)}</h3><div class="grid g2t">${twins(x)}</div></section>
   </div>`;
-  calendar(sel);
+  calendar2(sel);
   main.querySelectorAll('[data-count]').forEach(el => countUp(el, el.dataset.count === '' ? null : +el.dataset.count, +el.dataset.dp, 1200));
   typewrite($('#say'), say, 10);
   $('#askh').onclick = palette;
@@ -247,38 +247,6 @@ function homePage(main) {
   const show = k => { const t = T[k]; S.homeTrend = k; chart($('#trend'), { labels: labs, tipLabels: recent.map(y => fmtDate(y.date)), h: 260, sel: recent.findIndex(y => y.date === sel), pick: i => { S.sel = recent[i].date; homePage(main); wireTop(); }, fmt: v => +v.toFixed(2) + '', ...t }); $('#trendnote').textContent = t.note; $$('.seg button', main).forEach(b => b.setAttribute('aria-selected', b.dataset.k === k)); };
   $$('.seg button', main).forEach(b => b.onclick = () => show(b.dataset.k)); show(S.homeTrend || 'ss');
   $$('.kpi[data-k]', main).forEach(c => { const go = () => { S.homeTrend = c.dataset.k; show(c.dataset.k); $('#trend').closest('.card').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'center' }); }; c.onclick = go; c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }; });
-  wireScrub(main, sel);
-}
-// 30-day strip: bar height = average loading, colour = substation loss; click, drag or use the arrow keys
-function scrubber(sel) {
-  const a = S.audit, last = a.dates.at(-1), days = [];
-  for (let d = addDays(last, -29); d <= last; d = addDays(d, 1)) days.push(d);
-  const ys = days.map(d => a.has(d) ? a.day(d) : null), mx = Math.max(1, ...ys.map(y => y ? y.loadMW : 0));
-  return `<section class="card scrub" aria-label="Pick a day"><div class="hd">${icon('cal')}<span class="muted small">Day</span>
-    <button class="btn ghost sm" id="sp1" aria-label="Previous day">‹</button><b id="sdl">${fmtDate(sel)}</b><button class="btn ghost sm" id="sn1" aria-label="Next day">›</button>
-    <button class="btn sm" id="splay">${icon('play')}<span>Play</span></button><span class="sp"></span><span class="small muted">bar height: average loading · colour: substation loss</span></div>
-    <div class="days" id="days" role="listbox" aria-label="Last 30 days" tabindex="0">${days.map((d, i) => { const y = ys[i], l = y?.bal.SS.loss;
-      const c = !a.has(d) ? 'miss' : l == null || Math.abs(l) >= 2 ? 'bad' : Math.abs(l) >= 1 ? 'warn' : '';
-      return `<button class="sd ${c} ${d === sel ? 'on' : ''}" role="option" aria-selected="${d === sel}" data-d="${d}" title="${fmtDate(d)}${y ? ` · ${y.loadMW.toFixed(0)} MW · loss ${l == null ? '–' : l.toFixed(2) + ' %'}` : ' · not entered'}" tabindex="-1"><i style="height:${y ? Math.max(12, 100 * y.loadMW / mx) : 30}%;animation-delay:${i * 18}ms"></i>${i % 5 === 4 || i === 29 ? `<span>${fmtDate(d).replace(/-\d{4}$/, '')}</span>` : ''}</button>`; }).join('')}</div><div class="axis"></div></section>`;
-}
-let playT = null;
-function wireScrub(main, sel) {
-  const a = S.audit, go = d => { if (!d) return; if (!a.has(d)) { location.hash = '#/entry/' + d; return; } S.sel = d; homePage(main); wireTop(); $('#days')?.focus({ preventScroll: true }); };
-  const box = $('#days'); if (!box) return;
-  box.onclick = e => { const b = e.target.closest('.sd'); if (b) { stopPlay(); go(b.dataset.d); } };
-  let drag = false;
-  box.onpointerdown = () => { drag = true; }; addEventListener('pointerup', () => { drag = false; }, { once: true });
-  box.onpointermove = e => { if (!drag) return; const b = document.elementFromPoint(e.clientX, e.clientY)?.closest('.sd'); if (b && b.dataset.d !== S.sel && a.has(b.dataset.d)) go(b.dataset.d); };
-  box.onkeydown = e => { if (e.key === 'ArrowLeft') { e.preventDefault(); go(a.prevDate(sel)); } if (e.key === 'ArrowRight') { e.preventDefault(); go(a.nextDate(sel)); } };
-  $('#sp1').onclick = () => go(a.prevDate(sel)); $('#sn1').onclick = () => go(a.nextDate(sel));
-  const stopPlay = () => { clearInterval(playT); playT = null; };
-  $('#splay span').textContent = playT ? 'Stop' : 'Play';
-  $('#splay').onclick = () => {
-    if (playT) { stopPlay(); $('#splay span').textContent = 'Play'; return; }
-    const ds = a.dates.slice(-30); let i = 0;
-    playT = setInterval(() => { if (!$('#days') || i >= ds.length) { stopPlay(); const b = $('#splay span'); if (b) b.textContent = 'Play'; return; } S.sel = ds[i++]; homePage(main); wireTop(); }, 900);
-    $('#splay span').textContent = 'Stop';
-  };
 }
 function bayTable(x, l7) {
   const rows = AUDIT_BAYS.filter(b => b.kind !== 'coupler').map(b => {
@@ -300,18 +268,33 @@ function twins(x) {
       <div class="row small num muted" style="justify-content:space-between"><span>${a.toFixed(0)} MW</span><span>${b.toFixed(0)} MW</span></div></div>`;
   }).join('');
 }
-function calendar(sel) {
-  const a = S.audit, last = a.dates.at(-1), end = parse(last), start = addDays(last, -41 - ((end.getDay() + 6) % 7) + 6);
-  let h = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="h">${d}</div>`).join(''), d = start, i = 0;
-  const pad = (parse(start).getDay() + 6) % 7; for (let k = 0; k < pad; k++) h += '<div></div>';
-  while (d <= last) {
-    const has = a.has(d), x = has ? a.day(d) : null, l = x && x.bal.SS.loss;
-    const cls = !has ? 'miss' : !x ? '' : lossCls(l);
-    h += `<button class="d ${cls} ${d === sel ? 'sel' : ''}" style="animation-delay:${i++ * 12}ms" data-d="${d}" title="${fmtDate(d)}${has ? (l != null ? ` · loss ${l.toFixed(2)} %` : '') : ' · not entered'}" aria-label="${fmtDate(d)}">${+d.slice(8)}</button>`;
-    d = addDays(d, 1);
-  }
-  const c = $('#cal'); c.className = 'cal'; c.innerHTML = h;
-  c.onclick = e => { const b = e.target.closest('[data-d]'); if (!b) return; if (!a.has(b.dataset.d)) { location.hash = '#/entry/' + b.dataset.d; return; } S.sel = b.dataset.d; homePage($('#main')); wireTop(); };
+// two months side by side: the previous month and the present one. The month holding the chosen day is
+// in full colour; the other is greyed until a date in it is picked. ‹ › move the pair a month at a time.
+function calendar2(sel) {
+  const a = S.audit, last = a.dates.at(-1), ymOf = d => d.slice(0, 7);
+  const shift = (ym, n) => { const [y, m] = ym.split('-').map(Number), d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+  const present = ymOf(iso(new Date())) > ymOf(last) ? ymOf(iso(new Date())) : ymOf(last);
+  if (!S.calR || S.calFor !== sel) S.calFor = sel, S.calR = ymOf(sel) === present || ymOf(sel) === shift(present, -1) ? present : shift(ymOf(sel), 1);
+  const R = S.calR, Lm = shift(R, -1), active = ymOf(sel);
+  const month = ym => {
+    const [y, m] = ym.split('-').map(Number), n = new Date(y, m, 0).getDate(), pad = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+    let h = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => `<div class="h">${d}</div>`).join('') + '<div></div>'.repeat(pad);
+    for (let i = 1; i <= n; i++) {
+      const d = `${ym}-${String(i).padStart(2, '0')}`, fut = d > last, has = a.has(d), x = has ? a.day(d) : null, l = x && x.bal.SS.loss;
+      const cls = fut ? 'fut' : !has ? 'miss' : !x ? '' : lossCls(l);
+      h += `<button class="d ${cls} ${d === sel ? 'sel' : ''}" data-d="${d}" ${fut ? 'disabled' : ''} title="${fmtDate(d)}${fut ? '' : has ? (l != null ? ` · loss ${l.toFixed(2)} %` : '') : ' · not entered'}" aria-label="${fmtDate(d)}${has && l != null ? `, loss ${l.toFixed(2)} %` : fut ? '' : ', not entered'}" aria-pressed="${d === sel}">${i}</button>`;
+    }
+    const st = a.dates.filter(d => ymOf(d) === ym).map(d => a.day(d)).filter(Boolean), worst = st.filter(x => x.bal.SS.loss == null || Math.abs(x.bal.SS.loss) >= 2).length;
+    return `<div class="mo ${ym === active ? 'on' : 'off'}"><div class="mh"><b>${monthName(...ym.split('-').map(Number))}</b><span class="small muted">${st.length} day${st.length === 1 ? '' : 's'}${worst ? ` · <span class="bad-t">${worst} over 2 %</span>` : ''}</span></div><div class="cal">${h}</div></div>`;
+  };
+  const c = $('#cal2');
+  c.innerHTML = `<div class="cal2"><button class="btn ghost sm nav" data-sh="-1" aria-label="Earlier months">‹</button>${month(Lm)}${month(R)}<button class="btn ghost sm nav" data-sh="1" aria-label="Later months" ${R >= present ? 'disabled' : ''}>›</button></div>`;
+  c.onclick = e => {
+    const n = e.target.closest('[data-sh]'); if (n) { S.calR = shift(S.calR, +n.dataset.sh); calendar2(sel); return; }
+    const b = e.target.closest('[data-d]'); if (!b || b.disabled) return;
+    if (!a.has(b.dataset.d)) { location.hash = '#/entry/' + b.dataset.d; return; }
+    S.sel = b.dataset.d; homePage($('#main')); wireTop();
+  };
 }
 
 // ---------- ask / jump ----------

@@ -3,18 +3,22 @@
 // Graphs are plain SVG with fixed print colours, so the PDF looks the same on every device.
 import { fmt, fmtDate, addDays } from './engine.js';
 import { CH, AUDIT_BAYS, BALANCES, AUX } from './channels.js';
-import { $, esc, icon, toast } from './ui.js';
+import { $, $$, esc, icon, toast } from './ui.js';
 import { S } from './state.js';
 import { top } from './app.js';
 import { ENT, metric, monthDays, lifetime } from './card.js';
 import { zip } from './report.js';
 import { saveFile } from './pdf.js';
+import { flowHTML, flowXLSX, trendSVG } from './flowdoc.js';
+import { MAXEL } from './channels.js';
+import { monthX, avgMW, avgPct, trend } from './flowdata.js';
+import { rowAt, rowsOf, loadPct, mvaOf, rating } from './maxload.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const ymLabel = ym => `${MON[+ym.slice(5) - 1]} ${ym.slice(0, 4)}`;
 const ok = v => v != null && Number.isFinite(v);
 const f = (v, dp = 2) => ok(v) ? v.toFixed(dp) : '–';
-const fc = (v, dp = 0) => ok(v) ? v.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp }) : '–';
+const fc = (v, dp = 0) => ok(v) ? v.toFixed(dp) : '–';
 const avg = a => { const v = a.filter(ok); return v.length ? v.reduce((p, q) => p + q, 0) / v.length : null; };
 const wd = d => new Date(d + 'T00:00').toLocaleDateString('en-GB', { weekday: 'long' });
 const C = { ink: '#0F172A', ink2: '#334155', mute: '#64748B', grid: '#E2E8F0', blue: '#2563EB', blueL: '#DBEAFE', vio: '#7C3AED', vioL: '#EDE9FE', teal: '#0D9488', amb: '#D97706', good: '#15803D', goodL: '#DCFCE7', bad: '#BE123C', badL: '#FFE4E6' };
@@ -56,7 +60,7 @@ function combo({ labels, bars, line, w = 700, h = 230, barColor = C.blue, barCol
   return s + `<line x1="${L}" x2="${L + iw}" y1="${y(Math.max(0, A.lo))}" y2="${y(Math.max(0, A.lo))}" stroke="${C.mute}" stroke-width="1"/></svg>`;
 }
 /** Signed horizontal bars: one row per item. */
-function hbars(items, { w = 700, unit = 'MW' } = {}) {
+function hbars(items, { w = 700, unit = 'MW', cap } = {}) {
   const rh = 19, L = 150, R = 60, T = 18, iw = w - L - R, h = T + items.length * rh + 6;
   const vs = items.map(i => i.v).filter(ok), A = nice(Math.min(0, ...vs), Math.max(0, ...vs), 4), x = v => L + iw * pct(v, A.lo, A.hi);
   let s = `<svg viewBox="0 0 ${w} ${h}" width="100%" class="g">`;
@@ -66,7 +70,7 @@ function hbars(items, { w = 700, unit = 'MW' } = {}) {
     s += tx(L - 8, yy + 15, it.label, 'text-anchor="end" class="lb"') + `<rect x="${Math.min(x0, x1).toFixed(1)}" y="${yy + 4}" width="${Math.max(0.8, Math.abs(x1 - x0)).toFixed(1)}" height="${rh - 8}" rx="3" fill="${it.color}"/>`
       + tx(Math.max(x0, x1) + 6, yy + 15, ok(it.v) ? fc(it.v, 0) : '–', 'class="vl"');
   });
-  return s + `<line x1="${x(0)}" x2="${x(0)}" y1="${T - 4}" y2="${h - 4}" stroke="${C.mute}"/></svg>` + `<div class="cap">${unit}: right of the line = into the substation, left = out of it</div>`;
+  return s + `<line x1="${x(0)}" x2="${x(0)}" y1="${T - 4}" y2="${h - 4}" stroke="${C.mute}"/></svg>` + `<div class="cap">${cap ?? `${unit}: right of the line = into the substation, left = out of it`}</div>`;
 }
 /** Donut with a legend. */
 function donut(items, { size = 128, centre = '', sub = '' } = {}) {
@@ -145,7 +149,7 @@ const xe = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/
 const colA = i => { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = (i - m - 1) / 26; } return s; };
 // styles: 0 plain · 1 title · 2 header · 3 number 0.000 · 4 number 0.00 · 5 number 0 · 6 bold · 7 good loss 0.00 · 8 bad loss 0.00 · 9 number 0.00 (2 dp reading)
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<numFmts count="3"><numFmt numFmtId="164" formatCode="#,##0.000"/><numFmt numFmtId="165" formatCode="0.00"/><numFmt numFmtId="166" formatCode="#,##0"/></numFmts>
+<numFmts count="3"><numFmt numFmtId="164" formatCode="0.000"/><numFmt numFmtId="165" formatCode="0.00"/><numFmt numFmtId="166" formatCode="0"/></numFmts>
 <fonts count="4"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="15"/><color rgb="FF0F172A"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FF0F172A"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FF15803D"/><name val="Calibri"/></font></fonts>
 <fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDBEAFE"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDCFCE7"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFE4E6"/></patternFill></fill></fills>
 <borders count="2"><border/><border><bottom style="thin"><color rgb="FFCBD5E1"/></bottom></border></borders>
@@ -272,7 +276,7 @@ function elemHTML(e, ym) {
     <div class="say">${esc(say)}</div>
     <div class="kp k6" style="margin-top:10px">${kp(esc(e.inL), f(I, 3), 'MU')}${kp(esc(e.outL), f(O, 3), 'MU')}
       ${isBay ? kp('Net', f(Math.abs(I - O), 3), 'MU', I >= O ? 'into the substation' : 'out of the substation') : kp('Loss', f(loss), '%', `${f(I - O, 3)} MU`, lossCls(loss))}
-      ${kp('Average load', fc(mw), 'MW')}${kp('Highest day', pk ? fc(pk.m.mw) : '–', 'MW', pk ? fmtDate(pk.d) : '')}${kp(e.kind === 'ict' ? 'Loading' : 'Lowest day', e.kind === 'ict' ? f(avg(got.map(r => r.m.pct)), 0) : lo ? fc(lo.m.mw) : '–', e.kind === 'ict' ? '% of 501 MVA' : 'MW', e.kind === 'ict' ? '' : lo ? fmtDate(lo.d) : '')}</div>
+      ${kp('Average load', fc(mw), 'MW', (() => { const pv = D.lt.find(r => r.ym === prevYm(ym)); const pa = pv && (isBay ? Math.abs(pv.avg) : pv.avg); return ok(pa) && pa > 1 && ok(mw) ? `${mw >= pa ? '▲' : '▼'} ${f(Math.abs(100 * (mw - pa) / pa), 1)} % on ${ymLabel(prevYm(ym))}` : ''; })())}${kp('Highest day', pk ? fc(pk.m.mw) : '–', 'MW', pk ? fmtDate(pk.d) : '')}${kp(e.kind === 'ict' ? 'Loading' : 'Lowest day', e.kind === 'ict' ? f(avg(got.map(r => r.m.pct)), 0) : lo ? fc(lo.m.mw) : '–', e.kind === 'ict' ? '% of 501 MVA' : 'MW', e.kind === 'ict' ? '' : lo ? fmtDate(lo.d) : '')}</div>
     <h2>Day by day · ${ymLabel(ym)}</h2><div class="box"><div class="dlg"><span><i style="background:${col}"></i>${isBay ? 'Average MW (above 0 import, below 0 export)' : 'Average MW'}</span>${isBay ? '' : `<span><i style="background:${C.amb}"></i>Loss %</span>`}</div>
       ${combo({ labels: labs, bars: mv, line: isBay ? null : rows.map(r => r.m && ok(r.m.loss) && Math.abs(r.m.loss) < 5 ? r.m.loss : null), barColor: col, barColorOf: isBay ? v => v >= 0 ? C.blue : C.vio : null, ref: ok(mw) ? [{ v: isBay ? avg(mv) : mw, label: `month avg ${fc(isBay ? avg(mv) : mw)} MW` }] : [], h: 230, every: 2, lineRange: [-0.5, 1.5] })}</div>
     <div class="two" style="margin-top:12px"><div class="box"><h2 style="margin-top:2px">Load duration · ${ymLabel(ym)}</h2>${combo({ labels: dur.map((_, i) => String(i + 1)), bars: dur, barColor: col, h: 170, w: 340 })}<div class="cap">Days sorted from the highest average load to the lowest.</div></div>
@@ -280,6 +284,8 @@ function elemHTML(e, ym) {
         <tr><td class="l">Days entered</td><td>${got.length} / ${D.md.length}</td></tr><tr><td class="l">${esc(e.inL)}</td><td>${f(I, 3)} MU</td></tr><tr><td class="l">${esc(e.outL)}</td><td>${f(O, 3)} MU</td></tr>
         ${isBay ? `<tr><td class="l">Days with interruption</td><td>${D.outs.length}</td></tr>` : `<tr><td class="l">Loss</td><td class="${lossCls(loss)}">${f(loss)} %</td></tr><tr><td class="l">Days at 1 % or more</td><td>${got.filter(r => ok(r.m.loss) && Math.abs(r.m.loss) >= 1).length}</td></tr>`}
         <tr><td class="l">Average · highest · lowest</td><td>${fc(mw)} · ${pk ? fc(pk.m.mw) : '–'} · ${lo ? fc(lo.m.mw) : '–'} MW</td></tr></tbody></table></div></div>
+    <h2>By day of the week · ${ymLabel(ym)}</h2><div class="box">${(() => { const W = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], v = W.map((_, k) => avg(got.filter(r => (new Date(r.d + 'T00:00').getDay() + 6) % 7 === k).map(r => r.m.mw)));
+      return combo({ labels: W, bars: v, barColor: col, h: 140, ref: ok(mw) ? [{ v: mw, label: `month avg ${fc(mw)} MW` }] : [] }); })()}<div class="cap">Average load on each day of the week: a lighter Sunday is normal for industrial feeders.</div></div>
     ${foot(`${e.name} · ${ymLabel(ym)}`, 1, 3)}</section>`;
   const page2 = `<section class="pg">${header(`${e.grp} · monthly energy report`, e.name, ymLabel(ym), 'Daily table, newest first')}
     <table><thead><tr><th class="l">Date</th><th>${esc(e.inL)}<small style="display:block;font-weight:400">MU</small></th><th>${esc(e.outL)}<small style="display:block;font-weight:400">MU</small></th><th>Average<small style="display:block;font-weight:400">MW</small></th><th>${isBay ? 'Net' : 'Loss'}<small style="display:block;font-weight:400">${isBay ? 'MU' : '%'}</small></th>${isBay ? '<th class="l">Interruption</th>' : ''}</tr></thead>
@@ -293,9 +299,28 @@ function elemHTML(e, ym) {
     <h2>Month by month</h2><table><thead><tr><th class="l">Month</th><th>Days</th><th>${esc(e.inL)}<small style="display:block;font-weight:400">MU</small></th><th>${esc(e.outL)}<small style="display:block;font-weight:400">MU</small></th><th>Average<small style="display:block;font-weight:400">MW</small></th><th>Range<small style="display:block;font-weight:400">MW</small></th>${isBay ? '' : '<th>Loss<small style="display:block;font-weight:400">%</small></th>'}</tr></thead>
     <tbody>${lt.slice().reverse().map(r => `<tr${r.ym === ym ? ' style="font-weight:700"' : ''}><td class="l">${ymLabel(r.ym)}</td><td>${r.n}</td><td>${f(r.I, 3)}</td><td>${f(r.O, 3)}</td><td>${fc(r.avg)}</td><td>${fc(r.lo)} – ${fc(r.hi)}</td>${isBay ? '' : `<td class="${lossCls(r.loss)}">${f(r.loss)}</td>`}</tr>`).join('')}</tbody></table>
     ${foot(`${e.name} · ${ymLabel(ym)}`, 3, 3)}</section>`;
-  return page1 + page2 + page3;
+  return page1 + page2 + page3 + loadPage(e, ym, D);
 }
-function elemXLSX(e, ym) {
+const prevYm = ym => { const t = new Date(+ym.slice(0, 4), +ym.slice(5) - 2, 1); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`; };
+// an ICT or a line: its loading on the rating, the month's maximum from the register, and 12 months of both
+function loadPage(e0, ym, D) {
+  const e = MAXEL.find(x => x.id === e0.id); if (!e) return '';
+  const R = rating(e), r = rowAt(e.id, ym), m = monthX(ym), mw = avgMW(e, m), ap = avgPct(e, mw), rp = r ? loadPct(e, r) : null;
+  const rows = rowsOf(e.id), all = rows.reduce((b, q) => !b || (q.A ?? -1) > (b.A ?? -1) ? q : b, null), tr = trend(e, ym);
+  const kp = (l, v, u, ex = '', c = '') => `<div class="${c}"><span>${l}</span><b>${v}</b><small>${u}</small>${ex ? `<em>${ex}</em>` : ''}</div>`;
+  const days = D.got.map(x => ({ d: x.d, p: avgPct(e, avgMW(e, x.x)) })).filter(x => ok(x.p)), dHi = days.reduce((b, x) => !b || x.p > b.p ? x : b, null);
+  return `<section class="pg">${header(`${e0.grp} · monthly energy report`, e0.name, ymLabel(ym), 'Loading on the rating and the maximum')}
+    <div class="kp k6">${kp('Rating', R.v, R.u, e.kind === 'ict' ? '' : `${e.kv} kV`)}${kp('Average loading', f(ap, 0), '%', `${fc(mw)} MW over the month`)}
+      ${kp('Busiest day', dHi ? f(dHi.p, 0) : '–', '%', dHi ? fmtDate(dHi.d) : '')}${kp('Maximum', r ? fc(r.A) : '–', 'A', r ? `${fc(r.MW)} MW · ${f(rp, 0)} %` : 'not in the register')}
+      ${kp('Load factor', r && ok(mw) && r.MW > 0 ? f(100 * mw / r.MW, 0) : '–', '%', 'average ÷ maximum MW')}${kp('All-time maximum', all ? fc(all.A) : '–', 'A', all ? `${f(loadPct(e, all), 0)} % · ${all.date ? fmtDate(all.date) : ymLabel(all.ym)}` : '')}</div>
+    <h2>Each day's average loading · ${ymLabel(ym)}</h2><div class="box">${combo({ labels: D.rows.map(x => String(+x.d.slice(8))), bars: D.rows.map(x => x.x ? avgPct(e, avgMW(e, x.x)) : null), barColorOf: v => v > 80 ? C.amb : C.teal, bu: '% rating', h: 170, every: 2, ref: ok(rp) ? [{ v: rp, label: `month maximum ${f(rp, 0)} %` }] : [] })}
+      <div class="cap">A day's average comes from its energy; the maximum is the highest amps of the month from the register, so it sits above every day.</div></div>
+    <h2>The last 12 months</h2><div class="box">${trendSVG(tr, { w: 700, h: 200 })}<div class="dlg"><span><i style="background:${C.blue}"></i>Maximum, % of rating</span><span><i style="background:${C.amb}"></i>above 80 %</span><span><i style="background:${C.teal}"></i>Average, % of rating</span></div></div>
+    <table><thead><tr><th class="l">Month</th><th>Average<small style="display:block;font-weight:400">MW</small></th><th>Average<small style="display:block;font-weight:400">% rating</small></th><th>Maximum<small style="display:block;font-weight:400">A</small></th><th>Maximum<small style="display:block;font-weight:400">MW</small></th><th>Maximum<small style="display:block;font-weight:400">% rating</small></th><th>Date, time</th><th>Load factor</th></tr></thead>
+    <tbody>${tr.slice().reverse().map(t => { const q = rowAt(e.id, t.ym); return `<tr${t.ym === ym ? ' style="font-weight:700"' : ''}><td class="l">${ymLabel(t.ym)}</td><td>${fc(t.mw)}</td><td>${f(t.avg, 0)}</td><td>${q ? fc(q.A) : '–'}</td><td>${q ? fc(q.MW) : '–'}</td><td style="${t.max > 80 ? `color:${C.amb};font-weight:700` : ''}">${f(t.max, 0)}</td><td>${q?.date ? fmtDate(q.date) : '–'} ${q?.time ? esc(q.time) : ''}</td><td>${q && ok(t.mw) && q.MW > 0 ? f(100 * t.mw / q.MW, 0) + ' %' : '–'}</td></tr>`; }).join('')}</tbody></table>
+    ${foot(`${e0.name} · ${ymLabel(ym)}`, 4, 4)}</section>`;
+}
+function elemSheets(e, ym, named) {
   const D = elemData(e, ym), H = s => ({ v: s, s: 2 }), n3 = v => ({ v: ok(v) ? +v.toFixed(3) : '', s: 3 }), n0 = v => ({ v: ok(v) ? Math.round(v) : '', s: 5 }), L = v => ({ v: ok(v) ? +v.toFixed(2) : '', s: lossS(v) });
   const day = [[{ v: `${e.name} · ${ymLabel(ym)}`, s: 1 }], [e.sub], [],
     [H('Date'), H(`${e.inL} (MU)`), H(`${e.outL} (MU)`), H('Average (MW)'), H(D.isBay ? 'Net (MU)' : 'Loss (%)'), H(D.isBay ? 'Interruption' : '')],
@@ -303,7 +328,47 @@ function elemXLSX(e, ym) {
     [{ v: 'Month', s: 6 }, n3(D.I), n3(D.O), n0(D.mw), D.isBay ? n3(D.I - D.O) : L(D.loss)]];
   const life = [[H('Month'), H('Days'), H(`${e.inL} (MU)`), H(`${e.outL} (MU)`), H('Average (MW)'), H('Lowest day (MW)'), H('Highest day (MW)'), H(D.isBay ? '' : 'Loss (%)')],
     ...D.lt.map(r => [ymLabel(r.ym), r.n, n3(r.I), n3(r.O), n0(r.avg), n0(r.lo), n0(r.hi), D.isBay ? '' : L(r.loss)])];
-  return xlsx([{ name: ymLabel(ym), widths: [16, 18, 18, 14, 14, 22], rows: day }, { name: 'All months', widths: [14, 8, 18, 18, 14, 16, 16, 12], rows: life }]);
+  return [{ name: named ? e.name : ymLabel(ym), widths: [16, 18, 18, 14, 14, 22], rows: day }, { name: named ? `${e.name} months` : 'All months', widths: [14, 8, 18, 18, 14, 16, 16, 12], rows: life }];
+}
+const elemXLSX = (e, ym) => xlsx(elemSheets(e, ym));
+
+// ---------- several elements in one report: a summary page, then each element's own pages ----------
+const GROUPS = [
+  { id: 'all-ict', name: 'All ICTs', ids: ['ict1', 'ict2'] },
+  { id: 'all-400', name: 'All 400 kV side', sub: '400 kV bus and lines', ids: ['b4', '404', '407', '410', '413'] },
+  { id: 'all-220', name: 'All 220 kV side', sub: '220 kV bus and feeders', ids: ['b2', '205', '206', '209', '210', '211', '212'] },
+  { id: 'all', name: 'All elements', sub: 'Substation, buses, ICTs and every bay' },
+];
+const grpEls = g => (g.ids || ENT.map(x => x.id)).map(id => ENT.find(x => x.id === id)).filter(Boolean);
+function groupRows(g, ym) {
+  return grpEls(g).map(e => { const D = elemData(e, ym); return { e, D, net: D.I - D.O, smw: D.isBay ? avg(D.got.map(r => r.m.smw)) : D.mw }; });
+}
+function groupHTML(g, ym) {
+  const R = groupRows(g, ym), any = R.some(r => r.D.got.length);
+  if (!any) return '';
+  const bays = R.filter(r => r.D.isBay), lossy = R.filter(r => !r.D.isBay && ok(r.D.loss));
+  const worst = lossy.slice().sort((p, q) => Math.abs(q.D.loss) - Math.abs(p.D.loss))[0];
+  const say = [`${ymLabel(ym)}: ${R.length} elements, ${R[0].D.got.length} of ${R[0].D.md.length} days entered.`,
+    worst ? `Highest loss ${esc(worst.e.name)} at ${f(worst.D.loss)} %.` : '',
+    bays.length ? `Bays: ${f(bays.reduce((t, r) => t + r.D.I, 0), 3)} MU imported and ${f(bays.reduce((t, r) => t + r.D.O, 0), 3)} MU exported.` : ''].filter(Boolean).join(' ');
+  const colOf = e => e.kind === 'ict' ? C.teal : e.kind === 'bal' ? C.mute : ['205', '206', '209', '210', '211', '212'].includes(e.id) ? C.vio : C.blue;
+  const page = `<section class="pg">${header('Monthly energy report · summary', g.name, ymLabel(ym), g.sub || `${R.length} elements`)}
+    <div class="say">${say}</div>
+    <h2>Each element in ${ymLabel(ym)}</h2>
+    <table><thead><tr><th class="l">Element</th><th>Days</th><th>In<small style="display:block;font-weight:400">MU</small></th><th>Out<small style="display:block;font-weight:400">MU</small></th><th>Average<small style="display:block;font-weight:400">MW</small></th><th>Highest day<small style="display:block;font-weight:400">MW</small></th><th>Lowest day<small style="display:block;font-weight:400">MW</small></th><th>Loss / net<small style="display:block;font-weight:400">% · MU</small></th></tr></thead>
+    <tbody>${R.map(({ e, D, net }) => `<tr><td class="l"><b>${esc(e.name)}</b></td><td>${D.got.length}</td><td>${f(D.I, 3)}</td><td>${f(D.O, 3)}</td><td>${fc(D.mw)}</td><td>${D.pk ? fc(D.pk.m.mw) : '–'}</td><td>${D.lo ? fc(D.lo.m.mw) : '–'}</td>
+      ${D.isBay ? `<td>${net >= 0 ? '+' : '−'}${f(Math.abs(net), 3)} MU</td>` : `<td class="${lossCls(D.loss)}">${f(D.loss)} %</td>`}</tr>`).join('')}</tbody></table>
+    <h2>Average load</h2><div class="box">${hbars(R.map(({ e, smw }) => ({ label: e.name, v: smw, color: colOf(e) })), { cap: bays.length ? 'MW. Bays: right of the line = into the substation, left = out of it.' : 'MW' })}</div>
+    ${lossy.length > 1 ? `<h2>Loss for the month</h2><div class="box">${hbars(lossy.map(({ e, D }) => ({ label: e.name, v: D.loss, color: Math.abs(D.loss) < 1 ? C.good : Math.abs(D.loss) >= 2 ? C.bad : C.mute })), { unit: '%', cap: 'Loss %, under 1 % is normal' })}</div>` : ''}
+    ${foot(`${g.name} · ${ymLabel(ym)}`, 1, 1)}</section>`;
+  return page + R.map(({ e }) => elemHTML(e, ym)).join('');
+}
+function groupXLSX(g, ym) {
+  const R = groupRows(g, ym), H = s => ({ v: s, s: 2 }), n3 = v => ({ v: ok(v) ? +v.toFixed(3) : '', s: 3 }), n0 = v => ({ v: ok(v) ? Math.round(v) : '', s: 5 }), L = v => ({ v: ok(v) ? +v.toFixed(2) : '', s: lossS(v) });
+  const sum = [[{ v: `${g.name} · ${ymLabel(ym)}`, s: 1 }], [g.sub || ''], [],
+    [H('Element'), H('Days'), H('In (MU)'), H('Out (MU)'), H('Average (MW)'), H('Highest day (MW)'), H('Lowest day (MW)'), H('Loss (%)'), H('Net (MU)')],
+    ...R.map(({ e, D, net }) => [e.name, D.got.length, n3(D.I), n3(D.O), n0(D.mw), n0(D.pk?.m.mw), n0(D.lo?.m.mw), D.isBay ? '' : L(D.loss), D.isBay ? n3(net) : ''])];
+  return xlsx([{ name: 'Summary', widths: [24, 8, 14, 14, 14, 16, 16, 10, 12], rows: sum }, ...R.flatMap(({ e }) => elemSheets(e, ym, true))]);
 }
 
 // ---------- the page ----------
@@ -314,27 +379,41 @@ export function downloadsPage(main, arg) {
   if (!STYLE_ON) { const st = document.createElement('style'); st.textContent = DOC_CSS; document.head.append(st); STYLE_ON = true; }
   const months = [...new Set(a.dates.map(d => d.slice(0, 7)))].reverse(), last = a.dates.at(-1);
   const [kind0, p1, p2] = String(arg || '').split('/');
-  const kind = kind0 === 'element' ? 'element' : 'daily';
-  const d = kind === 'daily' && a.has(p1) ? p1 : last;
-  const e = ENT.find(x => x.id === p1) || ENT[0], ym = months.includes(p2) ? p2 : months[0];
+  const kind = kind0 === 'element' || kind0 === 'flow' ? kind0 : 'daily';
+  const d = (kind === 'daily' || kind === 'flow') && a.has(p1) ? p1 : last;
+  // the flow report: the last day, and by default the last complete month before it
+  const prevYm = (() => { const t = new Date(+last.slice(0, 4), +last.slice(5, 7) - 2, 1); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`; })();
+  const fym = kind === 'flow' && months.includes(p2) ? p2 : months.includes(prevYm) ? prevYm : months[0];
+  const g = GROUPS.find(x => x.id === p1), e = g ? null : ENT.find(x => x.id === p1) || ENT[0], ym = months.includes(p2) ? p2 : months[0], sel = g ? g.id : e.id;
   main.innerHTML = top('Downloads', 'Reports to save as PDF or Excel. PDF pages carry the graphs.') +
-  `<nav class="seg dlseg" role="tablist"><a role="tab" href="#/downloads/daily/${d}" aria-selected="${kind === 'daily'}">${icon('cal')} Daily energy audit</a><a role="tab" href="#/downloads/element/${e.id}/${ym}" aria-selected="${kind === 'element'}">${icon('cards')} Feeder, bus and ICT monthly report</a><a href="#/report">${icon('report')} Monthly audit workbook</a></nav>
+  `<nav class="seg dlseg" role="tablist"><a role="tab" href="#/downloads/daily/${d}" aria-selected="${kind === 'daily'}">${icon('cal')} Daily energy audit</a><a role="tab" href="#/downloads/element/${sel}/${ym}" aria-selected="${kind === 'element'}">${icon('cards')} Feeder, bus and ICT monthly report</a><a role="tab" href="#/downloads/flow/${d}/${fym}" aria-selected="${kind === 'flow'}">${icon('sld')} Energy flow and loading</a><a href="#/report">${icon('report')} Monthly audit workbook</a></nav>
    <section class="card dlbar">${kind === 'daily'
     ? `<label class="f">Date<input type="date" id="dld" value="${d}" min="${a.dates[0]}" max="${last}"></label>`
-    : `<label class="f">Element<select id="dle">${[...new Set(ENT.map(x => x.grp))].map(g => `<optgroup label="${esc(g)}">${ENT.filter(x => x.grp === g).map(x => `<option value="${x.id}" ${x.id === e.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
+    : kind === 'flow' ? `<label class="f">Day<input type="date" id="dld" value="${d}" min="${a.dates[0]}" max="${last}"></label>
+       <label class="f">Month<select id="dlm">${months.map(x => `<option value="${x}" ${x === fym ? 'selected' : ''}>${ymLabel(x)}</option>`).join('')}</select></label>`
+    : `<label class="f">Element<select id="dle"><optgroup label="Several together">${GROUPS.map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.name)}${x.sub ? ` (${esc(x.sub)})` : ''}</option>`).join('')}</optgroup>${[...new Set(ENT.map(x => x.grp))].map(g => `<optgroup label="${esc(g)}">${ENT.filter(x => x.grp === g).map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
        <label class="f">Month<select id="dlm">${months.map(x => `<option value="${x}" ${x === ym ? 'selected' : ''}>${ymLabel(x)}</option>`).join('')}</select></label>`}
      <span class="sp"></span><button class="btn pri" id="dlpdf">${icon('print')}<span>PDF</span></button><button class="btn" id="dlx">${icon('report')}<span>Excel</span></button></section>
-   <div class="dlprev"><div class="dd" id="dlpaper"></div></div>`;
-  const html = kind === 'daily' ? dailyHTML(d) : elemHTML(e, ym);
-  $('#dlpaper').innerHTML = html || '<div class="card empty">The previous day must be entered first.</div>';
-  const name = kind === 'daily' ? `Daily-energy-audit-${d}` : `${e.name.replace(/[^A-Za-z0-9]+/g, '-')}-${ym}`;
+   <div class="dlwrap"><div class="dlprev"><div class="dd" id="dlpaper"></div></div><aside class="card dlside" id="dlside"></aside></div>`;
+  const html = kind === 'daily' ? dailyHTML(d) : kind === 'flow' ? flowHTML(d, fym) : g ? groupHTML(g, ym) : elemHTML(e, ym);
+  $('#dlpaper').innerHTML = html || `<div class="card empty">${kind === 'daily' ? 'The previous day must be entered first.' : 'Nothing entered for this month.'}</div>`;
+  // number the pages through the whole document (a group report joins several elements' pages)
+  const fts = $$('#dlpaper .pg .ft span:last-child'); fts.forEach((s, i) => { s.textContent = `Page ${i + 1} of ${fts.length}`; });
+  // beside the paper on a wide screen: what the file holds, each page a link
+  const pgs = $$('#dlpaper .pg');
+  $('#dlside').innerHTML = `<div class="eyebrow">In this file</div><h3 style="margin:4px 0 2px">${pgs.length} page${pgs.length === 1 ? '' : 's'}, A4 portrait</h3>
+    <p class="small muted" style="margin:0 0 10px">PDF pages carry the graphs. The Excel file has the same figures${g ? ', a summary sheet and two sheets for each element' : ''}.</p>
+    <ol class="dltoc">${pgs.map((pg, i) => `<li><a href="#" data-pg="${i}"><b>${esc(pg.querySelector('h1')?.textContent || '')}</b><span>${esc(pg.querySelector('.hd .rt')?.textContent || pg.querySelector('.ey')?.textContent || '')}</span></a></li>`).join('')}</ol>`;
+  $('#dlside').onclick = ev => { const l = ev.target.closest('[data-pg]'); if (!l) return; ev.preventDefault(); pgs[+l.dataset.pg]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  const name = kind === 'daily' ? `Daily-energy-audit-${d}` : kind === 'flow' ? `Energy-flow-and-loading-${d}-${fym}` : `${(g || e).name.replace(/[^A-Za-z0-9]+/g, '-')}-${ym}`;
   $('#dlpdf').onclick = async () => {
     if (!html) return; const b = $('#dlpdf'), lab = b.innerHTML; b.disabled = true; b.innerHTML = '<span>Making PDF…</span>';
     try { saveFile(await pdfOf(name), name + '.pdf'); toast('PDF saved.', 'good'); } catch (err) { toast('Could not make the PDF: ' + err.message, 'bad', 6000); }
     finally { b.disabled = false; b.innerHTML = lab; }
   };
-  $('#dlx').onclick = async () => { const b = kind === 'daily' ? dailyXLSX(d) : elemXLSX(e, ym); if (b) { saveBlob(await b, name + '.xlsx'); toast('Excel file saved.', 'good'); } };
-  if (kind === 'daily') { $('#dld').onchange = ev => { const v = ev.target.value; location.hash = `#/downloads/daily/${a.has(v) ? v : a.dates.filter(x => x <= v).pop() || last}`; }; }
+  $('#dlx').onclick = async () => { const b = kind === 'daily' ? dailyXLSX(d) : kind === 'flow' ? flowXLSX(d, fym) : g ? groupXLSX(g, ym) : elemXLSX(e, ym); if (b) { saveBlob(await b, name + '.xlsx'); toast('Excel file saved.', 'good'); } };
+  if (kind === 'flow') { const go = () => { const v = $('#dld').value; location.hash = `#/downloads/flow/${a.has(v) ? v : a.dates.filter(x => x <= v).pop() || last}/${$('#dlm').value}`; }; $('#dld').onchange = go; $('#dlm').onchange = go; }
+  else if (kind === 'daily') { $('#dld').onchange = ev => { const v = ev.target.value; location.hash = `#/downloads/daily/${a.has(v) ? v : a.dates.filter(x => x <= v).pop() || last}`; }; }
   else { const go = () => { location.hash = `#/downloads/element/${$('#dle').value}/${$('#dlm').value}`; }; $('#dle').onchange = go; $('#dlm').onchange = go; }
   fitPaper();
 }
@@ -346,3 +425,7 @@ function fitPaper() {
   box.style.height = z < 1 ? `${p.scrollHeight * z + 10}px` : '';
 }
 addEventListener('resize', () => { if (location.hash.startsWith('#/downloads')) fitPaper(); });
+
+// shared with the maximum-loading report
+export { C, nice, pct, tx, combo, DOC_CSS, header, foot, xlsx, fitPaper, pdfOf };
+export function docStyle() { if (!STYLE_ON) { const st = document.createElement('style'); st.textContent = DOC_CSS; document.head.append(st); STYLE_ON = true; } }

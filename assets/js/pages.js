@@ -5,12 +5,16 @@ import { CHANNELS, BAYS, AUDIT_BAYS, BALANCES, INTERRUPTION_TYPES } from './chan
 import { $, $$, esc, icon, toast, modal, download, sparkline } from './ui.js';
 import { S, isStaff, isAdmin, today } from './state.js';
 import { top, reload, route } from './app.js';
-import { loadReport, fillReport, sheetHTML, reportXLSX, sheetsPDF, TAB_ORDER, TAB_LABEL, monthName } from './report.js';
+import { loadReport, fillReport, sheetHTML, reportXLSX, sheetsPDF, TAB_ORDER, TAB_LABEL, monthName, VIEW, saveView } from './report.js';
 import { saveFile } from './pdf.js';
 
 const bayName = b => BAYS.find(x => x.bay === b)?.name || b;
 const status = s => `<span class="status ${s === 'Open' || s === 'Requested' ? 'warn' : s === 'Accepted' || s === 'Approved' || s === 'Completed' ? 'good' : s === 'Rejected' ? 'bad' : 'info'}">${esc(s)}</span>`;
 const when = t => t ? new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+
+// a strip of figures at the top of a page (shared look with the report cards hub)
+const strip = items => `<div class="hstrip">${items.filter(Boolean).map(([lab, v, ft, cls = '', href]) => `<${href ? `a href="${href}"` : 'div'} class="hs"><span class="lab">${lab}</span><b class="${cls}">${v}</b><span class="ft">${ft || ''}</span></${href ? 'a' : 'div'}>`).join('')}</div>`;
+const dayList = (end, n) => Array.from({ length: n }, (_, i) => addDays(end, i - n + 1));
 
 // ---------- review ----------
 export function reviewPage(main) {
@@ -18,7 +22,15 @@ export function reviewPage(main) {
   const days = a.dates.slice(-90).map(d => a.day(d)).filter(x => x && (x.bal.SS.loss == null || Math.abs(x.bal.SS.loss) >= a.s.ignoreBelow)).reverse();
   const flagRow = f => `<tr><td>${esc(fmtDate(String(f.Date).slice(0, 10)))}</td><td>${esc(f.Channel)}</td><td class="r num">${fmt(+f.Value, 2)}</td><td class="small">${esc(f.Check)}</td><td class="small">${esc(f.Reason)}<div class="muted">${esc(f.User)} · ${when(f.Time)}</div></td><td>${status(f.Status)}</td>
     <td>${f.Status === 'Open' && isStaff() ? `<div class="row"><button class="btn sm" data-fl="${f._row}" data-s="Accepted">${icon('check')} Accept</button><button class="btn sm" data-fl="${f._row}" data-s="Rejected">${icon('x')} Reject</button></div>` : `<a class="btn ghost sm" href="#/entry/${String(f.Date).slice(0, 10)}">Open</a>`}</td></tr>`;
+  const last = a.dates.at(-1) || today(), span = dayList(last, 90), inBand = span.filter(d => { const x = a.has(d) && a.day(d); return x && x.bal.SS.loss != null && Math.abs(x.bal.SS.loss) < a.s.ignoreBelow; }).length;
+  const entered = span.filter(d => a.has(d)).length;
+  const heat = `<section class="card" style="margin-bottom:16px"><h3>${icon('cal')} Substation loss, day by day · last 90 days<span class="sp"></span><span class="small muted">click a day to open it</span></h3>
+    <div class="heat">${span.map(d => { const x = a.has(d) && a.day(d), l = x ? x.bal.SS.loss : null;
+      const c = !x ? 'na' : l == null ? 'na' : Math.abs(l) < a.s.ignoreBelow ? 'g' : Math.abs(l) < a.s.alertAbove ? 'w' : 'b';
+      return `<a class="hc ${c}" href="#/entry/${d}" title="${fmtDate(d)} · ${x ? (l == null ? 'no balance' : l.toFixed(2) + ' %') : 'not entered'}"><span>${+d.slice(8)}</span></a>`; }).join('')}</div>
+    <div class="calkey small muted"><span><i class="hc g"></i>under ${a.s.ignoreBelow} %</span><span><i class="hc w"></i>${a.s.ignoreBelow}–${a.s.alertAbove} %</span><span><i class="hc b"></i>${a.s.alertAbove} % or more</span><span><i class="hc na"></i>not entered</span></div></section>`;
   main.innerHTML = top('Review', 'Readings saved with a reason, and days outside the band') +
+  strip([['Waiting for review', open.length, open.length ? 'an engineer decides' : 'nothing waiting'], ['Days outside the band', days.length, 'last 90 days', days.length ? 'warn-t' : ''], ['Days in the band', inBand, `of ${entered} entered`], ['Reviewed', S.flags.length - open.length, 'all time']]) + heat +
   `<section class="card" style="margin-bottom:16px"><h3>${icon('review')} Waiting for review <span class="status warn">${open.length}</span><span class="sp"></span><span class="small muted">${isStaff() ? 'Accept keeps the value. Reject: open the date and correct it.' : 'An engineer reviews these.'}</span></h3>
    ${open.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Reading</th><th class="r">Value</th><th>Check</th><th>Reason</th><th>Status</th><th></th></tr></thead><tbody>${open.map(flagRow).join('')}</tbody></table></div>` : '<div class="empty">Nothing waiting. Calm waters.</div>'}</section>
   <section class="card" style="margin-bottom:16px"><h3>${icon('alert')} Days outside ±${a.s.ignoreBelow} % · last 90 days <span class="sp"></span><span class="small muted">days under ${a.s.ignoreBelow} % are not listed</span></h3>
@@ -52,6 +64,7 @@ export async function reportPage(main, ym, tab) {
   `<section class="card rep-head"><div class="rchips">${lossChip('Substation', r.bal.SS.loss)}${lossChip('400 kV bus', r.bal.B4.loss)}${lossChip('220 kV bus', r.bal.B2.loss)}${lossChip('ICT', r.ict.loss)}<span class="rchip"><small>Average loading</small><b class="num">${r.loadMW.toFixed(0)} MW</b></span></div>
     ${F.notes.length ? `<div class="small muted" style="margin-top:10px">${F.notes.map(esc).join('<br>')}</div>` : ''}</section>
   <div class="rep-tabs" role="tablist">${TAB_ORDER.map(n => `<button role="tab" aria-selected="${n === T}" data-t="${esc(n)}">${esc(TAB_LABEL[n] || n)}</button>`).join('')}<span class="sp"></span>
+    <div class="vopts" id="vopts"><button class="tg" data-v="spare" aria-pressed="${VIEW.spare}">${icon('eye')} Spare bays</button><button class="tg" data-v="meter" aria-pressed="${VIEW.meter}">${icon('eye')} Meter info</button></div>
     <div class="seg" aria-label="Zoom"><button data-z="fit" aria-selected="${!PHONE()}">Fit</button><button data-z="1" aria-selected="${PHONE()}">100 %</button></div><button class="btn ghost sm" id="pone">${icon('print')} This tab</button></div>
   <section class="paper-wrap"><div class="paper" id="paper"></div></section>
   `;
@@ -65,6 +78,7 @@ export async function reportPage(main, ym, tab) {
     cur = n; localStorage.setItem('kea.reptab', n);
     $$('.rep-tabs [data-t]').forEach(b => b.setAttribute('aria-selected', b.dataset.t === n));
     const s = sheetHTML(rep.layout, n, F.vals[n]), p = $('#paper');
+    $('#vopts').hidden = !rep.layout.sheets.find(x => x.name === n)?.opts;
     p.innerHTML = s.html; p.dataset.w = s.width; p.classList.remove('in'); void p.offsetWidth; p.classList.add('in');
     fit();
   };
@@ -78,6 +92,7 @@ export async function reportPage(main, ym, tab) {
   window.onresize = fit;
   main.onclick = e => {
     const t = e.target.closest('[data-t]'); if (t) return show(t.dataset.t);
+    const v = e.target.closest('[data-v]'); if (v) { VIEW[v.dataset.v] = !VIEW[v.dataset.v]; saveView(); v.setAttribute('aria-pressed', VIEW[v.dataset.v]); return show(cur); }
     const z = e.target.closest('[data-z]'); if (z) { zoom = z.dataset.z; $$('[data-z]').forEach(b => b.setAttribute('aria-selected', b === z)); fit(); }
   };
   $('#ym').onchange = e => location.hash = '#/report/' + e.target.value;
@@ -97,11 +112,21 @@ export function intrPage(main, ym) {
   const months = [...new Set(S.intrRows.map(r => String(r.Date).slice(0, 7)))].sort().reverse();
   const rows = S.intrRows.filter(r => !ym || String(r.Date).startsWith(ym)).sort((p, q) => String(q.Date).localeCompare(String(p.Date)));
   const a = S.audit;
+  // every bay's last 90 days from the register the energy audit uses
+  const last = a.dates.at(-1) || today(), span = dayList(last, 90), bays = AUDIT_BAYS;
+  const recs = S.intrRows.filter(r => String(r.Date).slice(0, 10) >= span[0]);
+  const hrs = rows.reduce((t, r) => t + (+r['Hours out'] || 0), 0);
+  const per = bays.map(b => { const mine = recs.filter(r => r.Bay === b.bay); return { b, n: mine.length, h: mine.reduce((t, r) => t + (+r['Hours out'] || 0), 0), days: new Set(mine.map(r => String(r.Date).slice(0, 10))) }; });
+  const most = per.slice().sort((p, q) => q.n - p.n || q.h - p.h)[0], trips = rows.filter(r => /trip/i.test(r.Type)).length;
+  const grid = `<section class="card"><h3>${icon('flash')} Each bay · last 90 days<span class="sp"></span><span class="small muted">a mark is a day with an interruption</span></h3><div class="bayrec">${per.map(({ b, n, h, days }) =>
+    `<div class="br"><div class="br-n"><b>${esc(b.name)}</b><small>${b.volt} kV</small></div><div class="br-s">${span.map(d => `<i class="${days.has(d) ? 'on' : ''}" title="${fmtDate(d)}"></i>`).join('')}</div><div class="br-v">${n ? `<b>${n}</b> · ${h.toFixed(1)} h` : '<span class="muted">clear</span>'}</div></div>`).join('')}</div></section>`;
   main.innerHTML = top('Interruptions', 'Outages, trippings and other interruptions, by bay', `<select id="im"><option value="">All months</option>${months.map(m => `<option ${m === ym ? 'selected' : ''}>${m}</option>`).join('')}</select><button class="btn pri sm" id="add">${icon('plus')} Record</button>`) +
-  `<section class="card"><div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Bay</th><th>Type</th><th>From – to</th><th class="r">Hours</th><th>Relay / reason</th><th class="r">MW that day</th><th class="r">7-day MW</th><th>By</th></tr></thead><tbody>
+  strip([['Recorded', rows.length, ym ? ym : 'all months'], ['Hours out', hrs.toFixed(1), 'total'], ['Trippings', trips, 'relay operated', trips ? 'warn-t' : ''], ['Most affected · 90 days', most && most.n ? esc(most.b.name) : 'None', most && most.n ? `${most.n} time${most.n > 1 ? 's' : ''}, ${most.h.toFixed(1)} h` : 'every bay clear']]) +
+  `<section class="card" style="margin-bottom:16px"><div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Bay</th><th>Type</th><th>From – to</th><th class="r">Hours</th><th>Relay / reason</th><th class="r">MW that day</th><th class="r">7-day MW</th><th>By</th></tr></thead><tbody>
   ${rows.map(r => { const d = String(r.Date).slice(0, 10), x = a.day(d), l7 = a.has(d) ? a.loading7(d) : null, k = ['I', 'E'].map(s => r.Bay + s).sort((p, q) => ((l7?.mw[q]) || 0) - ((l7?.mw[p]) || 0))[0];
     return `<tr><td><a href="#/entry/${d}">${fmtDate(d)}</a></td><td>${esc(bayName(r.Bay))}</td><td>${status(r.Type)}</td><td class="small num">${esc(String(r.From || '').slice(-5))} – ${esc(String(r.To || '').slice(-5))}</td><td class="r num">${esc(r['Hours out'])}</td><td class="small">${esc(r['Relay / reason'])}</td><td class="r num">${fmt(x?.mw[k], 1)}</td><td class="r num muted">${fmt(l7?.mw[k], 1)}</td><td class="small muted">${esc(r.User)}</td></tr>`; }).join('') || '<tr><td colspan="9" class="empty">No interruptions recorded. Record them here or on the Enter readings page.</td></tr>'}
   </tbody></table></div></section>
+  ${grid}
   <p class="small muted">The same register feeds the energy audit: an outage tells the checks why a bay and its twin carried different energy.</p>`;
   $('#im').onchange = e => location.hash = '#/interruptions/' + e.target.value;
   $('#add').onclick = () => modal(`<h3>${icon('flash')} Record an interruption</h3><form id="fi" style="display:grid;gap:10px">
@@ -124,11 +149,21 @@ export function intrPage(main, ym) {
 // ---------- outage planning ----------
 export function planPage(main) {
   const rows = [...S.plan].sort((p, q) => String(q.From).localeCompare(String(p.From)));
+  const t0 = today(), next = Array.from({ length: 30 }, (_, i) => addDays(t0, i)), live = rows.filter(p => p.Status === 'Approved' || p.Status === 'Requested');
+  const on = (p, d) => String(p.From).slice(0, 10) <= d && String(p.To).slice(0, 10) >= d;
+  const upcoming = live.filter(p => String(p.To).slice(0, 10) >= t0).sort((p, q) => String(p.From).localeCompare(String(q.From)))[0];
+  const tl = `<section class="card"><h3>${icon('cal')} Next 30 days<span class="sp"></span><span class="small muted">approved and requested shutdowns, by bay</span></h3><div class="scroll"><div class="otl" style="--n:${next.length}">
+    <div class="otl-h"><span></span>${next.map(d => `<span class="${[0, 6].includes(new Date(d + 'T00:00').getDay()) ? 'we' : ''}">${+d.slice(8)}<small>${new Date(d + 'T00:00').toLocaleDateString('en-GB', { weekday: 'narrow' })}</small></span>`).join('')}</div>
+    ${AUDIT_BAYS.map(b => `<div class="otl-r"><span class="otl-n">${esc(b.name)}</span>${next.map(d => { const p = live.find(x => x.Bay === b.bay && on(x, d)); return `<i class="${p ? (p.Status === 'Approved' ? 'ap' : 'rq') : ''}" ${p ? `title="${esc(p.Purpose)} · ${esc(p.Status)}"` : ''}></i>`; }).join('')}</div>`).join('')}
+  </div></div><div class="calkey small muted"><span><i class="otk ap"></i>approved</span><span><i class="otk rq"></i>requested</span></div></section>`;
   main.innerHTML = top('Outage planning', 'Request, approve and track planned shutdowns', `<button class="btn pri sm" id="req">${icon('plus')} Request an outage</button>`) +
-  `<section class="card"><div class="scroll"><table class="tbl"><thead><tr><th>Bay</th><th>From</th><th>To</th><th>Purpose</th><th>Agency</th><th>Status</th><th>Requested by</th><th></th></tr></thead><tbody>
+  strip([['Waiting for approval', rows.filter(p => p.Status === 'Requested').length, 'requests', rows.some(p => p.Status === 'Requested') ? 'warn-t' : ''], ['Approved', rows.filter(p => p.Status === 'Approved').length, 'to be taken'], ['Completed', rows.filter(p => p.Status === 'Completed').length, 'all time'],
+    ['Next shutdown', upcoming ? esc(bayName(upcoming.Bay)) : 'None planned', upcoming ? esc(String(upcoming.From).replace('T', ' ')) : 'in the register']]) +
+  `<section class="card" style="margin-bottom:16px"><div class="scroll"><table class="tbl"><thead><tr><th>Bay</th><th>From</th><th>To</th><th>Purpose</th><th>Agency</th><th>Status</th><th>Requested by</th><th></th></tr></thead><tbody>
   ${rows.map(p => `<tr><td>${esc(bayName(p.Bay))}</td><td class="small num">${esc(String(p.From).replace('T', ' '))}</td><td class="small num">${esc(String(p.To).replace('T', ' '))}</td><td>${esc(p.Purpose)}</td><td class="small">${esc(p.Agency)}</td><td>${status(p.Status)}</td><td class="small muted">${esc(p['Requested by'])}</td>
     <td>${isStaff() && p.Status === 'Requested' ? `<div class="row"><button class="btn sm" data-p="${p.Id}" data-s="Approved">Approve</button><button class="btn sm" data-p="${p.Id}" data-s="Rejected">Reject</button></div>` : p.Status === 'Approved' ? `<button class="btn sm" data-p="${p.Id}" data-s="Completed">Mark completed</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">No planned outages yet.</td></tr>'}
   </tbody></table></div></section>
+  ${tl}
   <p class="small muted">Approved outages appear on the overview. When the outage happens, record it in Interruptions so the energy audit knows.</p>`;
   $('#req').onclick = () => modal(`<h3>${icon('cal')} Request an outage</h3><form id="fp" style="display:grid;gap:10px">
     <label class="f">Bay<select name="Bay">${AUDIT_BAYS.map(b => `<option value="${b.bay}">${esc(b.name)}</option>`).join('')}</select></label>
@@ -146,7 +181,7 @@ export function planPage(main) {
 export async function adminPage(main) {
   if (!isAdmin()) { main.innerHTML = top('Admin') + '<div class="card empty">Admin only.</div>'; return; }
   const s = { ...DEFAULTS, ...S.settings };
-  const SET = [['ssAvgLoss', 'Average substation loss, %'], ['b4AvgLoss', 'Average 400 kV bus loss, %'], ['b2AvgLoss', 'Average 220 kV bus loss, %'], ['ignoreBelow', 'Ignore days with loss under, %'], ['alertAbove', 'Alert above, %'], ['ictRatingMVA', 'ICT rating, MVA'], ['pf', 'Power factor for ICT loading'], ['rollover', 'Meter rollover constant']];
+  const SET = [['ssAvgLoss', 'Average substation loss, %'], ['b4AvgLoss', 'Average 400 kV bus loss, %'], ['b2AvgLoss', 'Average 220 kV bus loss, %'], ['ignoreBelow', 'Ignore days with loss under, %'], ['alertAbove', 'Alert above, %'], ['ictRatingMVA', 'ICT rating, MVA'], ['pf', 'Power factor for ICT loading'], ['rollover', 'Meter rollover constant'], ['ratingA400', 'Line rating, 400 kV Girawali / Lonikand, A'], ['ratingA220', 'Line rating, 220 kV lines, A']];
   main.innerHTML = top('Admin', 'Users, settings, data service and the change log') +
   `<div class="grid g2" style="margin-bottom:16px"><section class="card"><h3>${icon('users')} Users<span class="sp"></span><button class="btn sm" id="nu">${icon('plus')} Add user</button></h3><div id="users"><div class="skeleton" style="height:120px"></div></div></section>
    <section class="card"><h3>${icon('cog')} Audit settings</h3><form id="fs" class="grid g2">${SET.map(([k, l]) => `<label class="f">${l}<input class="num" name="${k}" value="${s[k]}"></label>`).join('')}

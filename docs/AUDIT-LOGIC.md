@@ -137,7 +137,7 @@ Finds the smallest set of changes that settles all losses, considering every fac
 |---|---|---|
 | ICT-1, ICT-2 | 501 MVA | 491.0 MW |
 | Girawali 1/2, Lonikand 1/2 (400 kV) | 1600 A | √3 × 400 kV × 1600 A × 0.98 = 1086.3 MW |
-| All 220 kV lines | 800 A | √3 × 220 kV × 800 A × 0.98 = 298.7 MW |
+| All 220 kV lines | 737 A | √3 × 220 kV × 737 A × 0.98 = 275.2 MW |
 
 - On the main sheet a bar's full length is capacity × 24 h × days in the month (MU). On the overview it is MW.
 - ICT loading % = ICT MW ÷ (501 × 0.98).
@@ -158,3 +158,35 @@ Finds the smallest set of changes that settles all losses, considering every fac
 | Alert above | 2 % |
 | ICT rating | 501 MVA |
 | Power factor | 0.98 |
+| Line rating, 400 kV Girawali / Lonikand | 1600 A |
+| Line rating, 220 kV lines | 737 A |
+
+## 14. Maximum loading (`#/maxload`)
+
+- The register is the MSETCL "Max Loading Info of ICTs and Lines" workbook: for each ICT and line and each month, the highest amps with the MW, MVAr, kV, date and time. The admin imports the workbook (all months are replaced), or anyone with engineer access enters a month by hand. The portal keeps it in the `Portal_MaxLoading` tab.
+- A month's peak is the row with the highest amps, as in the MSETCL all-time sheet. A financial year runs April to March.
+- Loading on the rating: an ICT on MVA = √(MW² + MVAr²) against 501 MVA; a line on amps against 1600 A (400 kV) or 737 A (220 kV).
+- Average from the energy audit: the element's energy in both directions over the month's audit days ÷ their hours (a line can reverse). As % of rating: ICT MW ÷ (0.98 × 501); line MW → A = MW × 1000 ÷ (√3 × kV × 0.98), then against its rating.
+- Load factor = month average MW ÷ month maximum MW.
+- Checks, for each element and month:
+  - not entered, though the energy audit has more than 20 days of the month (warn);
+  - amps, kV and MVA disagree by more than 8 % (1.732 × kV × A against MW and MVAr): a typing error (warn);
+  - the date is not in the month (warn);
+  - loading above 100 % (bad) or above 80 % (warn);
+  - the energy audit's average is above the maximum MW (bad: one of the two is wrong);
+  - load factor under 25 % with more than 20 audit days (warn: a spike or a typing error);
+  - the register's own average differs from the audit's by more than max(5 MW, 5 %) (warn);
+  - the twin circuit's peak differs by more than 20 % (info).
+- No value is changed automatically; the checks only point at what to look at.
+
+## 15. Energy flow, day and month
+
+- A day: each register's energy ÷ 24 h × the reading gap.
+- A month: the sum of each register's energy over the month's audit days ÷ the sum of their hours. Balances and losses are the month totals.
+- On the Energy flow page the daily graph (last 60 days) and the monthly graph (all months) open the tapped day or month in the diagram. The loading table and the yearly trend (12 months of average and maximum loading on the rating) follow the period shown.
+
+## 16. Reports and downloads
+
+- Monthly audit tabs: spare bays and meter information can be hidden; the choice is kept in the browser and applies to the screen, the PDF and the Excel file. Energy readings carry no thousands separators.
+- Feeder, bus and ICT monthly report: one element, or several together (all ICTs; all 400 kV side = 400 kV bus and lines; all 220 kV side = 220 kV bus and feeders; all elements). Several together start with a summary page, then each element's pages one after another; the Excel file has a summary sheet and two sheets per element. An ICT or a line gets a fourth page: loading on the rating, the month's maximum, and 12 months of both.
+- Energy flow and loading: the day's flow, the month's average flow, the loading table (day, month average, month maximum, load factor, all-time maximum) and a 12-month trend for every ICT and line.

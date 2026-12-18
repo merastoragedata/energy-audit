@@ -26,33 +26,33 @@ export function flowSVG(mw, bal = {}, opt = {}) {
   const B4x = 310, ICx = 520, B2x = 720, Lx = 170, Fx = 860;
   const ly = [70, 140, 230, 300], iy = [150, 240], fy = [55, 110, 165, 220, 275, 330];
   let s = '';
+  const A = (id, label, inner) => opt.href ? `<a class="fl-a" href="${opt.href(id)}" aria-label="${esc(label)}: open report card"><title>${esc(label)}: open report card</title>${inner}</a>` : inner;
   // 400 kV lines: import flows into the bus (teal), export flows out (cyan, current runs backwards)
   L4.forEach(([b, n], i) => {
     const v = net(b), into = v >= 0, by = 80 + i * 60;
-    s += link(curve(Lx, ly[i], B4x, by), v, max, into ? C.imp : C.exp, !into, n + (into ? ' import' : ' export'));
-    s += `<circle cx="${Lx}" cy="${ly[i]}" r="5" fill="${into ? C.imp : C.exp}" class="halo"/><text x="${Lx - 14}" y="${ly[i] - 3}" text-anchor="end">${esc(n)}</text>
-      <text class="v" x="${Lx - 14}" y="${ly[i] + 14}" text-anchor="end">${Math.abs(v).toFixed(0)} MW ${into ? 'in' : 'out'}</text>`;
+    s += A(b, n, link(curve(Lx, ly[i], B4x, by), v, max, into ? C.imp : C.exp, !into, n + (into ? ' import' : ' export')) +
+      `<rect class="hit" x="${Lx - 130}" y="${ly[i] - 20}" width="140" height="42" rx="10"/><circle cx="${Lx}" cy="${ly[i]}" r="5" fill="${into ? C.imp : C.exp}" class="halo"/><text x="${Lx - 14}" y="${ly[i] - 3}" text-anchor="end">${esc(n)}</text>
+      <text class="v" x="${Lx - 14}" y="${ly[i] + 14}" text-anchor="end">${Math.abs(v).toFixed(0)} MW ${into ? 'in' : 'out'}</text>`);
   });
   // ICTs: 400 kV bus -> ICT -> 220 kV bus
   [1, 2].forEach((n, i) => {
     const hv = (mw['H' + n + 'E'] || 0) - (mw['H' + n + 'I'] || 0), lv = (mw['L' + n + 'I'] || 0) - (mw['L' + n + 'E'] || 0);
-    s += link(curve(B4x + 12, iy[i], ICx - 56, iy[i]), hv, max, C.ict, hv < 0, `ICT-${n} HV`);
-    s += link(curve(ICx + 56, iy[i], B2x, 120 + i * 90), lv, max, C.ict, lv < 0, `ICT-${n} LV`);
     const pct = opt.ictPct ? opt.ictPct[i] : null;
-    s += `<rect x="${ICx - 56}" y="${iy[i] - 24}" width="112" height="48" rx="14" fill="var(--glass-2)" stroke="var(--a2)" stroke-opacity=".6"/>
+    s += A('ict' + n, 'ICT-' + n, link(curve(B4x + 12, iy[i], ICx - 56, iy[i]), hv, max, C.ict, hv < 0, `ICT-${n} HV`) +
+      link(curve(ICx + 56, iy[i], B2x, 120 + i * 90), lv, max, C.ict, lv < 0, `ICT-${n} LV`) + `<rect x="${ICx - 56}" y="${iy[i] - 24}" width="112" height="48" rx="14" fill="var(--glass-2)" stroke="var(--a2)" stroke-opacity=".6"/>
       <text x="${ICx}" y="${iy[i] - 4}" text-anchor="middle" style="font-weight:600;fill:var(--ink)">ICT-${n}</text>
-      <text class="v" x="${ICx}" y="${iy[i] + 13}" text-anchor="middle">${hv.toFixed(0)} MW${pct != null ? ' · ' + pct.toFixed(0) + '%' : ''}</text>`;
+      <text class="v" x="${ICx}" y="${iy[i] + 13}" text-anchor="middle">${hv.toFixed(0)} MW${pct != null ? ' · ' + pct.toFixed(0) + '%' : ''}</text>`);
   });
   // 220 kV feeders: export out of the bus; a feeder importing runs backwards in amber
   F2.forEach(([b, n], i) => {
     const v = (mw[b + 'E'] || 0) - (mw[b + 'I'] || 0), out = v >= 0;
-    s += link(curve(B2x + 12, 80 + i * 44, Fx, fy[i]), v, max, out ? C.exp : C.rev, !out, n);
-    s += `<circle cx="${Fx}" cy="${fy[i]}" r="4.5" fill="${out ? C.exp : C.rev}" class="halo"/><text x="${Fx + 14}" y="${fy[i] - 2}">${esc(n)}</text>
-      <text class="v" x="${Fx + 14}" y="${fy[i] + 14}">${Math.abs(v).toFixed(0)} MW${out ? '' : ' in'}</text>`;
+    s += A(b, n, link(curve(B2x + 12, 80 + i * 44, Fx, fy[i]), v, max, out ? C.exp : C.rev, !out, n) +
+      `<rect class="hit" x="${Fx - 10}" y="${fy[i] - 20}" width="140" height="42" rx="10"/><circle cx="${Fx}" cy="${fy[i]}" r="4.5" fill="${out ? C.exp : C.rev}" class="halo"/><text x="${Fx + 14}" y="${fy[i] - 2}">${esc(n)}</text>
+      <text class="v" x="${Fx + 14}" y="${fy[i] + 14}">${Math.abs(v).toFixed(0)} MW${out ? '' : ' in'}</text>`);
   });
   // bus bars
-  const bus = (x, y1, y2, lab, loss) => `<rect class="bus" x="${x}" y="${y1}" width="12" height="${y2 - y1}" rx="6" fill="url(#busg)"/><rect x="${x - 6}" y="${y1}" width="24" height="${y2 - y1}" rx="12" fill="url(#busg)" opacity=".18" class="halo"/>
+  const bus = (x, y1, y2, lab, loss) => `<rect class="hit" x="${x - 40}" y="${y1 - 32}" width="92" height="${y2 - y1 + 64}" rx="12"/><rect class="bus" x="${x}" y="${y1}" width="12" height="${y2 - y1}" rx="6" fill="url(#busg)"/><rect x="${x - 6}" y="${y1}" width="24" height="${y2 - y1}" rx="12" fill="url(#busg)" opacity=".18" class="halo"/>
     <text class="t" x="${x + 6}" y="${y1 - 14}" text-anchor="middle">${lab}</text>${loss != null ? `<text class="v" x="${x + 6}" y="${y2 + 22}" text-anchor="middle">loss ${loss.toFixed(2)}%</text>` : ''}`;
-  s += bus(B4x, 50, 290, '400 kV bus', bal.B4) + bus(B2x, 60, 330, '220 kV bus', bal.B2);
+  s += A('b4', '400 kV bus', bus(B4x, 50, 290, '400 kV bus', bal.B4)) + A('b2', '220 kV bus', bus(B2x, 60, 330, '220 kV bus', bal.B2));
   return `<svg viewBox="0 0 1000 380" role="img" aria-label="Energy flow through the substation"><defs><linearGradient id="busg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--a1)"/><stop offset="1" stop-color="var(--a2)"/></linearGradient></defs>${s}</svg>`;
 }

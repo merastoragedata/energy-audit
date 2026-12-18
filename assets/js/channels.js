@@ -57,3 +57,20 @@ export const INTERRUPTION_TYPES = [
   'No interruption', 'Planned shutdown', 'Tripping (relay operated)', 'Emergency shutdown',
   'Hand tripped', 'Bay on TBC', 'Bus split', 'Meter / CT / PT problem',
 ];
+
+// elements in the maximum-loading register, in the order of the MSETCL format.
+// avg: the registers whose energy gives the average load (both directions: a line can reverse)
+export const MAXEL = [
+  { id: 'ict1', name: '501 MVA 400/220 kV ICT-1', short: 'ICT-1', grp: 'ICTs (400/220 kV transformers)', kind: 'ict', kv: 400, avg: ['H1E', 'H1I'], twin: 'ict2', sheet: /^ICT\s*-?1$/i },
+  { id: 'ict2', name: '501 MVA 400/220 kV ICT-2', short: 'ICT-2', grp: 'ICTs (400/220 kV transformers)', kind: 'ict', kv: 400, avg: ['H2E', 'H2I'], twin: 'ict1', sheet: /^ICT\s*-?2$/i },
+  { id: '404', name: '400 kV Girawali–Karjat Ckt-1', short: 'Girawali 1', grp: '400 kV lines', kind: 'l400', kv: 400, avg: ['404I', '404E'], twin: '407', sheet: /^Gir.*1$/i },
+  { id: '407', name: '400 kV Girawali–Karjat Ckt-2', short: 'Girawali 2', grp: '400 kV lines', kind: 'l400', kv: 400, avg: ['407I', '407E'], twin: '404', sheet: /^Gir.*2$/i },
+  { id: '410', name: '400 kV Lonikand–Karjat Ckt-1', short: 'Lonikand 1', grp: '400 kV lines', kind: 'l400', kv: 400, avg: ['410I', '410E'], twin: '413', sheet: /^Lonik.*1$/i },
+  { id: '413', name: '400 kV Lonikand–Karjat Ckt-2', short: 'Lonikand 2', grp: '400 kV lines', kind: 'l400', kv: 400, avg: ['413I', '413E'], twin: '410', sheet: /^Lonik.*2$/i },
+  { id: '205', name: '220 kV Karjat–Ahilyanagar', short: 'Ahilyanagar', grp: '220 kV lines', kind: 'l220', kv: 220, avg: ['205I', '205E'], sheet: /nagar/i },
+  { id: '206', name: '220 kV Karjat–Bhose (Belwandi)', short: 'Bhose', grp: '220 kV lines', kind: 'l220', kv: 220, avg: ['206I', '206E'], sheet: /bhose|belwandi/i },
+  { id: '209', name: '220 kV Karjat–Shirsuphal', short: 'Shirsuphal', grp: '220 kV lines', kind: 'l220', kv: 220, avg: ['209I', '209E'], sheet: /shirsu/i },
+  { id: '210', name: '220 kV Karjat–Bhigwan', short: 'Bhigwan', grp: '220 kV lines', kind: 'l220', kv: 220, avg: ['210I', '210E'], sheet: /bhigwan/i },
+  { id: '211', name: '220 kV Karjat–Jeur Ckt-1', short: 'Jeur 1', grp: '220 kV lines', kind: 'l220', kv: 220, avg: ['211I', '211E'], twin: '212', sheet: /^Jeur.*1$/i },
+  { id: '212', name: '220 kV Karjat–Jeur Ckt-2', short: 'Jeur 2', grp: '220 kV lines', kind: 'l220', kv: 220, avg: ['212I', '212E'], twin: '211', sheet: /^Jeur.*2$/i },
+];

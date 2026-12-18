@@ -2,7 +2,8 @@
 import { api, store } from './api.js';
 import { Audit, iso, DEFAULTS } from './engine.js';
 
-export const S = { user: null, form: null, header: [], rows: [], audit: null, intr: {}, intrRows: [], flags: [], plan: [], settings: {}, target: '', sel: null };
+export const S = { user: null, form: null, header: [], rows: [], audit: null, intr: {}, intrRows: [], flags: [], plan: [], maxload: [], settings: {}, target: '', sel: null };
+const num = x => x === '' || x == null || !Number.isFinite(+x) ? null : +x;
 export const rowsOf = x => Array.isArray(x) ? x : (x && x.rows) || [];
 export const today = () => iso(new Date());
 export const isStaff = () => S.user && (S.user.role === 'Admin' || S.user.role === 'Engineer');
@@ -23,7 +24,7 @@ export async function load() {
   S.settings = {};
   for (const r of rowsOf(j.settings)) if (r.Key in DEFAULTS && r.Value !== '' && Number.isFinite(+r.Value)) S.settings[r.Key] = +r.Value;
   S.intrRows = rowsOf(j.interruptions); S.intr = intrMap(S.intrRows);
-  S.flags = rowsOf(j.flags); S.plan = rowsOf(j.plan);
+  S.flags = rowsOf(j.flags); S.plan = rowsOf(j.plan); S.maxload = (j.maxload || []).map(r => ({ ...r, A: num(r.A), MW: num(r.MW), MVAr: num(r.MVAr), kV: num(r.kV), avg: num(r.avg) }));
   S.audit = new Audit(S.rows, { settings: S.settings, interruptions: S.intr });
   return S;
 }

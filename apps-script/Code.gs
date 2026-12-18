@@ -21,7 +21,8 @@ var TABS = {
   flags: ['Portal_Flags', ['Time', 'User', 'Date', 'Channel', 'Value', 'Check', 'Reason', 'Status', 'Reviewed by', 'Reviewed at']],
   intr: ['Portal_Interruptions', ['Id', 'Date', 'Bay', 'Type', 'From', 'To', 'Hours out', 'Relay / reason', 'PTW / permit', 'Remarks', 'User', 'Saved at', 'Planned id']],
   settings: ['Portal_Settings', ['Key', 'Value', 'Note']],
-  plan: ['Portal_OutagePlan', ['Id', 'Bay', 'From', 'To', 'Purpose', 'Agency', 'Status', 'Requested by', 'Approved by', 'Remarks']]
+  plan: ['Portal_OutagePlan', ['Id', 'Bay', 'From', 'To', 'Purpose', 'Agency', 'Status', 'Requested by', 'Approved by', 'Remarks']],
+  maxload: ['Portal_MaxLoading', ['Element', 'Month', 'Amp', 'MW', 'Date', 'Time', 'MVAr', 'kV', 'Avg MW (sheet)', 'User', 'Saved at']]
 };
 
 function doGet() {
@@ -55,6 +56,9 @@ function doPost(e) {
       case 'savePlan':
         lock.waitLock(20000);
         return json_(savePlan_(user, req.item));
+      case 'saveMaxLoad':
+        lock.waitLock(30000);
+        return json_(saveMaxLoad_(user, req.items || [], !!req.replace));
       default: return json_({ ok: false, error: 'Unknown action' });
     }
   } catch (err) {
@@ -161,7 +165,7 @@ function data_(user) {
       vals: v[i].slice(FIRST_COL - 1).map(function (x) { return (x === '' || x === null || isNaN(+x)) ? null : +x; }) });
   }
   return { ok: true, user: user, rows: rows, header: v[0].slice(FIRST_COL - 1).map(String),
-    settings: readTab_('settings').rows, interruptions: readTab_('intr').rows, flags: readTab_('flags').rows, plan: readTab_('plan').rows,
+    settings: readTab_('settings').rows, interruptions: readTab_('intr').rows, flags: readTab_('flags').rows, plan: readTab_('plan').rows, maxload: readMaxLoad_(),
     target: sh.getName(), form: formInfo_(sh) };
 }
 // Title, description and each question's help text from the Google Form linked to this sheet,
@@ -262,6 +266,40 @@ function saveSettings_(user, s) {
   log_(user, 'settings', '', '', '', JSON.stringify(s), '');
   return { ok: true };
 }
+
+/* ---------- maximum loading: one row per element and month ---------- */
+// Month, Date and Time are kept as text (yyyy-MM, yyyy-MM-dd, HH:mm) so the sheet never turns them into other dates.
+function readMaxLoad_() {
+  var sh = tab_('maxload'), v = sh.getDataRange().getValues(), out = [];
+  for (var i = 1; i < v.length; i++) {
+    if (!v[i][0]) continue;
+    var tz = ss_().getSpreadsheetTimeZone(), t = function (x, f) { return x instanceof Date ? Utilities.formatDate(x, tz, f) : String(x); };
+    out.push({ el: String(v[i][0]), ym: t(v[i][1], 'yyyy-MM'), A: v[i][2], MW: v[i][3], date: t(v[i][4], 'yyyy-MM-dd'), time: t(v[i][5], 'HH:mm'), MVAr: v[i][6], kV: v[i][7], avg: v[i][8], by: v[i][9] });
+  }
+  return out;
+}
+function saveMaxLoad_(user, items, replace) {
+  if (replace && user.role !== 'Admin') return { ok: false, error: 'Only the admin can import the whole register.' };
+  if (!replace && user.role === 'Operator') return { ok: false, error: 'Engineer or Admin enters the maximum loading.' };
+  var sh = tab_('maxload'), v = sh.getDataRange().getValues(), now = new Date(), idx = {};
+  var FMT = ['@', '@', '0', '0.0', '@', '@', '0.00', '0', '0.0', '@', 'dd-mm-yyyy hh:mm'];
+  if (replace && v.length > 1) { sh.getRange(2, 1, v.length - 1, v[0].length).clearContent(); v = [v[0]]; }
+  for (var i = 1; i < v.length; i++) idx[v[i][0] + '|' + (v[i][1] instanceof Date ? Utilities.formatDate(v[i][1], ss_().getSpreadsheetTimeZone(), 'yyyy-MM') : String(v[i][1]))] = i + 1;
+  var add = [];
+  items.forEach(function (it) {
+    var row = [it.el, it.ym, num_(it.A), num_(it.MW), it.date || '', it.time || '', num_(it.MVAr), num_(it.kV), num_(it.avg), user.name, now];
+    var at = idx[it.el + '|' + it.ym];
+    if (at) { sh.getRange(at, 1, 1, row.length).setNumberFormats([FMT]).setValues([row]); }
+    else add.push(row);
+  });
+  if (add.length) {
+    var r0 = sh.getLastRow() + 1;
+    sh.getRange(r0, 1, add.length, 11).setNumberFormats(add.map(function () { return FMT; })).setValues(add);
+  }
+  log_(user, replace ? 'maxload-import' : 'maxload', '', '', '', items.length + ' row(s)', '');
+  return { ok: true, n: items.length };
+}
+function num_(x) { return x === '' || x === null || x === undefined || isNaN(+x) ? '' : +x; }
 
 function savePlan_(user, it) {
   var sh = tab_('plan');

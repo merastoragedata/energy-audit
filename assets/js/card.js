@@ -7,6 +7,8 @@ import { BAYS } from './channels.js';
 import { $, $$, esc, icon } from './ui.js';
 import { chart, spark, lossMeter } from './chart.js';
 import { top } from './app.js';
+import { MAXEL } from './channels.js';
+import { rating, loadPct, auditAvg, rowsOf, rowAt, mvaOf, checks, sev } from './maxload.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const ok = v => v != null && Number.isFinite(v);
@@ -14,6 +16,16 @@ const f = (v, dp = 2) => ok(v) ? v.toFixed(dp) : '–';
 const avg = a => { const v = a.filter(ok); return v.length ? v.reduce((p, q) => p + q, 0) / v.length : null; };
 const ymLabel = ym => `${MON[+ym.slice(5) - 1]} ${ym.slice(0, 4)}`;
 const ymShift = (ym, k) => { const d = new Date(+ym.slice(0, 4), +ym.slice(5) - 1 + k, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+const ELM = Object.fromEntries(MAXEL.map(x => [x.id, x]));
+const SQ3 = Math.sqrt(3);
+// average loading on the rating, from the energy audit: ICT MW at pf against 501 MVA, a line's MW as amps against its rating
+function avgPct(e, mw) {
+  const el = ELM[e.id]; if (!el || !ok(mw)) return null;
+  const R = rating(el), pf = S.audit?.s.pf || 0.98;
+  return R.u === 'MVA' ? 100 * mw / pf / R.v : 100 * (mw * 1000 / (SQ3 * el.kv * pf)) / R.v;
+}
+// loading is not a loss: plain ink, amber above 80 % (green and red are kept for losses)
+const pctCls = p => p > 80 ? 'warn' : 'ok';
 const bayName = b => BAYS.find(x => x.bay === b)?.name || b;
 
 // ---------- what each card measures ----------
@@ -63,6 +75,21 @@ export function lifetime(e) {
 }
 
 // ---------- hub ----------
+// each row of the hub is filled to the edge: tiles, then a panel that compares them
+const bars = (items, unit, cls = () => '') => `<div class="hp-b">${items.map(({ name, v, w, href }) => `<a class="hpr" ${href ? `href="${href}"` : ''}><span class="hpn">${esc(name)}</span><span class="hpt"><i class="${cls(v)}" style="width:${Math.max(1, Math.min(100, w)).toFixed(1)}%"></i></span><b class="num">${ok(v) ? v.toFixed(unit === '%' ? 2 : unit === 'MU' ? 3 : 0) : '–'}<small> ${unit}</small></b></a>`).join('')}</div>`;
+const lossC = v => !ok(v) ? '' : Math.abs(v) < 1 ? 'good' : Math.abs(v) < 2 ? 'warn' : 'bad';
+const ROWS = [
+  ['Substation and buses', ['ss', 'b4', 'b2'], (sum, ym) => { const ids = ['ss', 'b4', 'b2', 'ict1', 'ict2'], mx = Math.max(1, ...ids.map(i => Math.abs(sum[i].loss || 0)));
+    return `<div class="card hp"><div class="t-n">Loss this month</div><div class="t-s">Under 1 % is normal</div>${bars(ids.map(i => ({ name: byId[i].name, v: sum[i].loss, w: 100 * Math.abs(sum[i].loss || 0) / mx, href: `#/card/${i}/${ym}` })), '%', lossC)}</div>`; }],
+  ['Transformers', ['ict1', 'ict2'], (sum, ym) => { const t = (sum.ict1.I || 0) + (sum.ict2.I || 0) || 1;
+    return `<div class="card hp span2"><div class="t-n">ICT-1 and ICT-2 together</div><div class="t-s">Share of the energy through the transformers · ${ymLabel(ym)}</div>
+      <div class="share"><i style="width:${(100 * sum.ict1.I / t).toFixed(1)}%"></i><i style="width:${(100 * sum.ict2.I / t).toFixed(1)}%"></i></div>
+      <div class="share-l"><span><b>ICT-1</b> ${f(100 * sum.ict1.I / t, 1)} % · ${f(sum.ict1.I, 3)} MU</span><span><b>ICT-2</b> ${f(100 * sum.ict2.I / t, 1)} % · ${f(sum.ict2.I, 3)} MU</span></div>
+      <p class="small muted" style="margin:10px 0 0">Twin transformers in parallel share load almost equally. A split far from 50 : 50 on a normal month points to a meter or an outage.</p></div>`; }],
+  ['400 kV lines', ['404', '407', '410', '413']],
+  ['220 kV feeders', ['205', '206', '209', '210', '211', '212'], (sum, ym) => { const ids = ['205', '206', '209', '210', '211', '212'], v = ids.map(i => sum[i].O - sum[i].I), mx = Math.max(1, ...v.map(Math.abs)), tot = v.reduce((p, q) => p + q, 0);
+    return `<div class="card hp span2"><div class="t-n">Where the 220 kV energy goes</div><div class="t-s">Net export of each feeder · ${f(tot, 3)} MU in all</div>${bars(ids.map((i, k) => ({ name: byId[i].name, v: v[k], w: 100 * Math.abs(v[k]) / mx, href: `#/card/${i}/${ym}` })), 'MU')}</div>`; }],
+];
 export function cardsPage(main, arg) {
   const a = S.audit, last = a.dates.at(-1);
   if (!last) { main.innerHTML = top('Report cards') + '<div class="card empty">No readings yet.</div>'; return; }
@@ -71,19 +98,39 @@ export function cardsPage(main, arg) {
   const end = ym === lastYm ? last : `${ym}-31`, recent = days().filter(x => x.date <= end).slice(-60);
   const months = []; for (let x = lastYm; x >= first; x = ymShift(x, -1)) months.push(x);
   const grp = [...new Set(ENT.map(e => e.grp))];
+  // one pass over every card for the month: the strip at the top and the tiles share it
+  const md = monthDays(ym), nDays = md.filter(o => o.x).length, upto = ym === lastYm ? +last.slice(8) : md.length;
+  const sum = Object.fromEntries(ENT.map(e => {
+    const ms = md.map(o => metric(e, o.x)).filter(Boolean), mw = avg(ms.map(m => m.mw)), I = ms.reduce((p, m) => p + m.inMU, 0), O = ms.reduce((p, m) => p + m.outMU, 0);
+    const el = ELM[e.id], mr = el ? rowAt(el.id, ym) : null;
+    return [e.id, { mw, I, O, loss: e.kind === 'bay' ? null : I > 0 ? 100 * (I - O) / I : null, ap: avgPct(e, mw), mr, pp: mr ? loadPct(el, mr) : null, ck: el && mr ? sev(checks(el, mr, ym)) : null }];
+  }));
+  const lossy = ENT.filter(e => e.kind !== 'bay' && ok(sum[e.id].loss)).sort((p, q) => Math.abs(sum[q.id].loss) - Math.abs(sum[p.id].loss))[0];
+  const busy = ENT.filter(e => ok(sum[e.id].ap)).sort((p, q) => sum[q.id].ap - sum[p.id].ap)[0];
+  const pkd = ENT.filter(e => ok(sum[e.id].pp)).sort((p, q) => sum[q.id].pp - sum[p.id].pp)[0];
+  const nMax = ENT.filter(e => sum[e.id].mr).length, nFlag = ENT.filter(e => sum[e.id].ck === 'bad' || sum[e.id].ck === 'warn').length;
+  const ss = sum.ss, lc = l => Math.abs(l) < 1 ? 'good' : Math.abs(l) < 2 ? 'warn' : 'bad';
+  const strip = `<div class="hstrip">
+    <a class="hs" href="#/entry"><span class="lab">Days entered</span><b class="num">${nDays}<small>/${upto}</small></b><span class="ft">${nDays < upto ? `${upto - nDays} day${upto - nDays > 1 ? 's' : ''} missing` : 'none missing'}</span></a>
+    <a class="hs" href="#/card/ss/${ym}"><span class="lab">Substation loss</span><b class="num ${ok(ss.loss) ? lc(ss.loss) + '-t' : ''}">${f(ss.loss)}<small>%</small></b><span class="ft">${f(ss.I - ss.O, 3)} MU</span></a>
+    ${lossy ? `<a class="hs" href="#/card/${lossy.id}/${ym}"><span class="lab">Highest loss</span><b>${esc(lossy.name)}</b><span class="ft">${f(sum[lossy.id].loss)} %</span></a>` : ''}
+    ${busy ? `<a class="hs" href="#/card/${busy.id}/${ym}"><span class="lab">Most loaded on average</span><b>${esc(busy.name)}</b><span class="ft">${f(sum[busy.id].ap, 0)} % of rating</span></a>` : ''}
+    <a class="hs" href="#/maxload/${ym}"><span class="lab">Maximum loading</span><b>${nMax ? (pkd ? esc(pkd.name) : `${nMax} entered`) : 'Not entered'}</b><span class="ft">${nMax ? `${pkd ? `peak ${f(sum[pkd.id].pp, 0)} % · ` : ''}${nFlag ? `${nFlag} to check` : 'checks clear'}` : `for ${ymLabel(ym)}`}</span></a>
+  </div>`;
   main.innerHTML = top('Report cards', `Every bay, bus and transformer · ${ymLabel(ym)}${ym === lastYm ? ' so far' : ''}`,
     `<div class="row mpick"><a class="btn sm" ${ym > first ? `href="#/cards/${ymShift(ym, -1)}"` : 'aria-disabled="true"'} aria-label="Previous month">‹</a>
       <select id="hmon" aria-label="Month">${months.map(x => `<option value="${x}" ${x === ym ? 'selected' : ''}>${ymLabel(x)}</option>`).join('')}</select>
       <a class="btn sm" ${ym < lastYm ? `href="#/cards/${ymShift(ym, 1)}"` : 'aria-disabled="true"'} aria-label="Next month">›</a>
       <a class="btn sm" href="#/report/${ym}">${icon('report')}<span>Monthly audit</span></a></div>`) +
-    grp.map(g => `<section class="hub-g"><h2 class="hub-h">${esc(g)}</h2><div class="hub">${ENT.filter(e => e.grp === g).map(e => {
-      const ms = monthDays(ym).map(o => metric(e, o.x)).filter(Boolean), mw = avg(ms.map(m => m.mw)), I = ms.reduce((p, m) => p + m.inMU, 0), O = ms.reduce((p, m) => p + m.outMU, 0);
-      const loss = e.kind === 'bay' ? null : I > 0 ? 100 * (I - O) / I : null, net = I - O;
+    strip + ROWS.map(([title, ids, panel]) => `<section class="hub-g"><h2 class="hub-h">${esc(title)}</h2><div class="hub hub4">${ids.map(id => byId[id]).map(e => {
+      const { mw, I, O, loss, ap, pp, ck } = sum[e.id], net = I - O;
       const sv = recent.map(x => { const m = metric(e, x); return m ? (e.kind === 'bay' ? m.smw : m.mw) : null; });
       return `<a class="card tile" href="#/card/${e.id}/${ym}" style="--c:${e.color}"><div class="t-n">${esc(e.name)}</div><div class="t-s">${esc(e.sub)}</div>
         <div class="t-v"><b class="num">${f(mw, 0)}</b><small>MW avg</small>${loss != null ? `<span class="status ${Math.abs(loss) < 1 ? 'good' : Math.abs(loss) < 2 ? 'warn' : 'bad'}">${f(loss)} %</span>` : `<span class="status info">${net >= 0 ? 'net import' : 'net export'}</span>`}</div>
+        ${ok(ap) ? `<div class="t-load" title="Average loading on the rating${ok(pp) ? '; the mark is the month\'s maximum' : ''}"><div class="tl-bar"><i class="${pctCls(ap)}" style="width:${Math.min(100, ap).toFixed(1)}%"></i>${ok(pp) ? `<u class="${pctCls(pp)}" style="left:${Math.min(100, pp).toFixed(1)}%"></u>` : ''}</div>
+          <span class="small"><b>${f(ap, 0)} %</b> avg${ok(pp) ? ` · <b class="${pctCls(pp)}-t">${f(pp, 0)} %</b> peak` : ''}${ck === 'bad' || ck === 'warn' ? ` <span class="status warn">check</span>` : ''}</span></div>` : ''}
         ${spark(sv, { color: e.color, h: 36 })}<div class="t-f small muted">${e.kind === 'bay' ? `${f(I, 3)} in · ${f(O, 3)} out MU` : `${f(I, 3)} → ${f(O, 3)} MU`}</div></a>`;
-    }).join('')}</div></section>`).join('');
+    }).join('')}${panel ? panel(sum, ym) : ''}</div></section>`).join('');
   $('#hmon').onchange = ev => { location.hash = '#/cards/' + ev.target.value; };
 }
 
@@ -111,6 +158,9 @@ export function cardPage(main, arg) {
     `Average load ${f(mwAvg, 0)} MW${ch != null ? `, ${Math.abs(ch).toFixed(1)} % ${ch >= 0 ? 'above' : 'below'} ${ymLabel(ymShift(ym, -1))}` : ''}.`,
     pk ? `Highest ${f(pk.m.mw, 0)} MW on ${fmtDate(pk.d)}, lowest ${f(lo.m.mw, 0)} MW on ${fmtDate(lo.d)}.` : '',
     !isBay && ok(lossM) ? `Loss for the month ${f(lossM)} % (${f(sumI - sumO, 3)} MU)${usual != null ? `, usual ${f(usual)} %` : ''}; ${hiLoss.length ? `${hiLoss.length} day${hiLoss.length > 1 ? 's' : ''} at 1 % or more.` : 'every day under 1 %.'}` : '',
+    (() => { const su = got.filter(r => new Date(r.d + 'T00:00').getDay() === 0), wk = got.filter(r => new Date(r.d + 'T00:00').getDay() !== 0);
+      const a1 = avg(su.map(r => r.m.mw)), a2 = avg(wk.map(r => r.m.mw));
+      return su.length && wk.length && ok(a1) && ok(a2) && a2 > 1 && Math.abs(a1 - a2) / a2 > 0.03 ? `Sundays averaged ${f(a1, 0)} MW against ${f(a2, 0)} MW on other days.` : ''; })(),
     isBay ? `${f(sumI, 3)} MU in and ${f(sumO, 3)} MU out: ${ld}.${outs.length ? ` Interruptions on ${outs.length} day${outs.length > 1 ? 's' : ''}.` : ''}` : '',
   ].filter(Boolean).join(' ');
   const sw = ENT.map(x => `<a class="chip ${x.id === e.id ? 'on' : ''}" href="#/card/${x.id}/${ym}" ${x.id === e.id ? 'aria-current="page"' : ''}>${esc(x.name)}</a>`).join('');
@@ -133,13 +183,14 @@ export function cardPage(main, arg) {
       ${k('Average load', f(mwAvg, 0), 'MW', ch != null ? `${ch >= 0 ? '▲' : '▼'} ${Math.abs(ch).toFixed(1)} % on last month` : '')}
       ${k('Highest day', pk ? f(pk.m.mw, 0) : '–', 'MW', pk ? fmtDate(pk.d) : '')}
       ${k('Lowest day', lo ? f(lo.m.mw, 0) : '–', 'MW', lo ? fmtDate(lo.d) : '')}
-      ${e.kind === 'ict' ? k('Loading', f(avg(got.map(r => r.m.pct)), 0), '%', 'of 501 MVA') : k('Days entered', got.length, `/${md.length}`)}
+      ${ELM[e.id] ? k('Average loading', f(avgPct(e, mwAvg), 0), '%', `of ${rating(ELM[e.id]).v} ${rating(ELM[e.id]).u}`) : k('Days entered', got.length, `/${md.length}`)}
     </div>
     <section class="card"><h3>${icon('report')} Day by day · ${ymLabel(ym)}<span class="sp"></span><span class="muted small">click a day to open its readings</span></h3><div id="cm"></div></section>
     <div class="grid g21">
       <section class="card"><h3>${icon('cal')} Daily table</h3><div class="scroll tblw">${table(e, rows)}</div></section>
       <section class="card"><h3>${icon('bolt')} Load duration · ${ymLabel(ym)}</h3><div id="cdur"></div><p class="small muted">Days sorted from the highest average load to the lowest. A flat curve means a steady load; a steep end shows a few light days.</p></section>
     </div>
+    ${ELM[e.id] ? maxSection(e, ym, mwAvg) : ''}
     <section class="card"><h3>${icon('clock')} Since the first reading · ${ymLabel(first)} to ${ymLabel(lastYm)}<span class="sp"></span><span class="muted small">monthly average, with the range of daily averages</span></h3><div id="clife"></div>${!isBay ? '<div id="clife2" style="margin-top:8px"></div>' : ''}</section>
   </article>`;
   $('#mon').onchange = ev => { location.hash = `#/card/${e.id}/${ev.target.value}`; };
@@ -163,9 +214,39 @@ export function cardPage(main, arg) {
   chart($('#clife'), { label: 'Monthly average load since the first reading', labels: ll, tipLabels: lt.map(r => `${ymLabel(r.ym)} · ${r.n} days`), h: 260, sel: lsel, pick: lpick, unit: 'MW', fmt: v => v.toFixed(0),
     series: [{ name: 'Range of daily averages', type: 'range', lo: lt.map(r => r.lo), hi: lt.map(r => r.hi), color: e.color, fmt: v => v.toFixed(0) },
       { name: 'Monthly average', values: lt.map(r => r.avg), color: e.color, type: 'line', dots: true, fmt: v => v.toFixed(0) + ' MW' }] });
+  if (ELM[e.id]) maxCharts(e, ym);
   if (!isBay) chart($('#clife2'), { label: 'Monthly loss since the first reading', labels: ll, tipLabels: lt.map(r => ymLabel(r.ym)), h: 200, sel: lsel, pick: lpick, unit: 'loss %', fmt: v => v.toFixed(2), band: [0, 1],
     ref: usual != null ? [{ v: usual, label: `usual ${usual.toFixed(2)} %` }] : [],
     series: [{ name: 'Monthly loss', values: lt.map(r => lossOK(r.loss) ? r.loss : null), color: 'var(--amber)', type: 'bar', colorOf: v => Math.abs(v) < 1 ? 'var(--good)' : Math.abs(v) < 2 ? 'var(--warn)' : 'var(--bad)', fmt: v => v.toFixed(2) + ' %' }] });
+}
+
+// ---------- maximum loading, from the register, set against this card's energy ----------
+function maxSection(e, ym, mwAvg) {
+  const el = ELM[e.id], r = rowAt(el.id, ym), R = rating(el), au = auditAvg(el, ym), rows = rowsOf(el.id);
+  const link = `<a class="btn sm" href="#/maxload/el/${el.id}">${icon('gauge')}<span>Maximum loading page</span></a>`;
+  if (!r && !rows.length) return `<section class="card"><h3>${icon('gauge')} Maximum loading · ${ymLabel(ym)}<span class="sp"></span>${link}</h3><p class="muted">Nothing in the maximum loading register for ${esc(e.name)} yet.</p></section>`;
+  const p = r ? loadPct(el, r) : null, lf = r && au && ok(r.MW) && r.MW > 0 ? 100 * au.mw / r.MW : null, cs = r ? checks(el, r, ym) : [];
+  const k = (lab, v, unit, foot = '', cls = '') => `<div class="ck ${cls}"><span class="lab">${lab}</span><b class="num">${v}<small>${unit}</small></b>${foot ? `<span class="ft">${foot}</span>` : ''}</div>`;
+  return `<section class="card mlsec"><h3>${icon('gauge')} Maximum loading · ${ymLabel(ym)}<span class="sp"></span>${link}</h3>
+    ${r ? `<div class="ckpis">
+      ${k('Maximum', f(r.A, 0), 'A', `${f(r.MW, 0)} MW · ${f(mvaOf(r), 0)} MVA`)}
+      ${k('When', r.date ? fmtDate(r.date) : '–', '', esc(r.time || ''))}
+      ${k('Loading at the maximum', f(p, 0), '%', `of ${R.v} ${R.u}${p > 100 ? ' · over the rating' : ''}`, ok(p) && p > 80 ? 'warn' : '')}
+      ${k('Average, energy audit', f(au?.mw ?? mwAvg, 0), 'MW', `${f(avgPct(e, au?.mw ?? mwAvg), 0)} % of rating`)}
+      ${k('Load factor', f(lf, 0), '%', 'average ÷ maximum MW')}
+    </div>
+    ${cs.length ? `<div class="mlcks">${cs.map(c => `<div class="mlck ${c.lv}">${esc(c.t)}</div>`).join('')}</div>` : '<p class="small muted" style="margin:10px 2px 0">The maximum agrees with the energy audit: no checks raised.</p>'}`
+    : `<p class="muted">${ymLabel(ym)} is not in the register yet.</p>`}
+    ${rows.length > 1 ? '<div id="cml" style="margin-top:10px"></div>' : ''}</section>`;
+}
+function maxCharts(e, ym) {
+  const el = ELM[e.id], rows = rowsOf(el.id).slice(-24), box = $('#cml');
+  if (!box || rows.length < 2) return;
+  const sel = rows.findIndex(r => r.ym === ym);
+  chart(box, { label: 'Maximum against the average load', labels: rows.map(r => `${MON[+r.ym.slice(5) - 1]} ${r.ym.slice(2, 4)}`), tipLabels: rows.map(r => ymLabel(r.ym)), h: 220, unit: '%', fmt: v => v.toFixed(0), sel,
+    pick: i => { location.hash = `#/card/${e.id}/${rows[i].ym}`; }, ref: [{ v: 80, label: '80 %' }],
+    series: [{ name: 'Maximum, % of rating', values: rows.map(r => loadPct(el, r)), color: 'var(--a2)', type: 'bar', colorOf: v => v > 80 ? 'var(--warn)' : 'var(--a2)', fmt: v => v.toFixed(0) + ' %' },
+      { name: 'Average, % of rating', values: rows.map(r => { const a = auditAvg(el, r.ym); return a ? avgPct(e, a.mw) : null; }), color: 'var(--amber)', type: 'line', dots: true, fmt: v => v.toFixed(0) + ' %' }] });
 }
 
 function table(e, rows) {

@@ -230,9 +230,22 @@ export const HEAD_FONT = `'Oswald Rep','Oswald',Impact,sans-serif`;
 const bw = (st, color) => { const x = BW[st] || BW.thin; return color ? x.replace(/#[0-9a-f]+$/i, color) : x; };
 const fontOf = s => s.f === 'Oswald' ? `${s.i ? 'italic ' : ''}${s.b ? 600 : 500} ${s.sz || 10}pt ${HEAD_FONT}` : `${s.i ? 'italic ' : ''}${s.b ? 700 : 400} ${s.sz || 10}pt ${REPORT_FONT}`;
 const BW = { thin: '1px solid #000', medium: '2px solid #000', thick: '3px solid #000', hair: '1px solid #888', dotted: '1px dotted #000', dashed: '1px dashed #000', double: '3px double #000' };
-export function sheetHTML(layout, name, vals) {
-  const sh = layout.sheets.find(s => s.name === name), st = layout.styles;
-  const vr = sh.rows.map((x, i) => !x.hide ? i + 1 : 0).filter(Boolean), vc = sh.cols.map((x, i) => !x.hide ? i + 1 : 0).filter(Boolean);
+// view options for the main sheet: hide the spare bays and / or the meter-info column
+export const VIEW = (() => { try { return { spare: true, meter: true, ...JSON.parse(localStorage.getItem('kea.rep.view') || '{}') }; } catch { return { spare: true, meter: true }; } })();
+export const saveView = () => localStorage.setItem('kea.rep.view', JSON.stringify(VIEW));
+export function hiddenOf(sh, view = VIEW) {
+  const hr = sh.rows.map(x => !!x.hide), hc = sh.cols.map(x => !!x.hide);
+  if (sh.opts && !view.spare) sh.opts.spare.forEach(r => { hr[r - 1] = true; });
+  if (sh.opts && !view.meter) sh.opts.meter.forEach(c => { hc[c - 1] = true; });
+  return { hr, hc };
+}
+export function sheetHTML(layout, name, vals, view = VIEW) {
+  const sh = layout.sheets.find(s => s.name === name), st = layout.styles, { hr, hc } = hiddenOf(sh, view);
+  const vr = hr.map((x, i) => !x ? i + 1 : 0).filter(Boolean), vc = hc.map((x, i) => !x ? i + 1 : 0).filter(Boolean);
+  // a region's outline sits on its last row / column; when those are hidden, the last visible one carries it
+  // the bay-name column takes the width of the hidden meter-info column, so names stay on one line
+  const cwid = sh.cols.map(x => x.w); if (sh.opts && !view.meter) sh.opts.meter.forEach(c => { cwid[1] += cwid[c - 1]; });
+  const runR = r => { let e = r; while (e < hr.length && hr[e]) e++; return e; }, runC = c => { let e = c; while (e < hc.length && hc[e]) e++; return e; };
   const cover = new Set(), span = {};
   for (const [r1, c1, r2, c2] of sh.merges) {
     let rs = 0, cs = 0; for (let r = r1; r <= r2; r++) if (vr.includes(r)) rs++; for (let c = c1; c <= c2; c++) if (vc.includes(c)) cs++;
@@ -242,8 +255,8 @@ export function sheetHTML(layout, name, vals) {
     span[L(ar, ac)] = [rs, cs, r2, c2, L(r1, c1)];
     for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) if (r !== ar || c !== ac) cover.add(L(r, c));
   }
-  const width = vc.reduce((s, c) => s + sh.cols[c - 1].w, 0);
-  let h = `<table class="xl" style="width:${width}px"><colgroup>${vc.map(c => `<col style="width:${sh.cols[c - 1].w}px">`).join('')}</colgroup><tbody>`;
+  const width = vc.reduce((s, c) => s + cwid[c - 1], 0);
+  let h = `<table class="xl" style="width:${width}px"><colgroup>${vc.map(c => `<col style="width:${cwid[c - 1]}px">`).join('')}</colgroup><tbody>`;
   for (const r of vr) {
     // a row of one fill (a title band) is painted on the row too, so no hairline shows between its cells when scaled
     const rb = [...new Set(vc.filter(c => !cover.has(L(r, c))).map(c => (st[(sh.cells[L(r, c)] || [0, 0])[1]] || {}).bg || ''))];
@@ -255,7 +268,10 @@ export function sheetHTML(layout, name, vals) {
       const v = vals && src in vals ? vals[src] : cell[0];
       // a merged block takes its outer borders from its edge cells
       const edge = sp ? (rr, cc) => st[(sh.cells[L(rr, cc)] || [0, 0])[1]] || {} : null;
-      const bt = s.bt, bl = s.bl, eb = sp ? edge(sp[2], c) : s, er = sp ? edge(r, sp[3]) : s;
+      const cellSt = (rr, cc) => st[(sh.cells[L(rr, cc)] || [0, 0])[1]] || {};
+      const lastR = runR(sp ? sp[2] : r), lastC = runC(sp ? sp[3] : c);
+      const bt = s.bt, bl = s.bl, eb = lastR !== (sp ? sp[2] : r) && cellSt(lastR, c).bb ? cellSt(lastR, c) : sp ? edge(sp[2], c) : s,
+        er = lastC !== (sp ? sp[3] : c) && cellSt(r, lastC).br ? cellSt(r, lastC) : sp ? edge(r, sp[3]) : s;
       const bb = eb.bb || s.bb, br = er.br || s.br, bbc = eb.bb ? eb.bbc : s.bbc, brc = er.br ? er.brc : s.brc;
       const bg = cfFill(sh, r, c, v) || s.bg, bar = barFill(sh, r, c, v, vals);
       const ind = s.in ? `padding-${s.h === 'right' ? 'right' : 'left'}:${3 + s.in * 9}px` : '';
@@ -266,14 +282,14 @@ export function sheetHTML(layout, name, vals) {
         `vertical-align:${s.v === 'top' ? 'top' : s.v === 'center' ? 'middle' : 'bottom'}`, s.w ? 'white-space:normal' : ''].filter(Boolean).join(';');
       const ch = (sh.charts || []).find(x => x.at[0] === r && x.at[1] === c);
       if (ch) {
-        let cw = 0, chh = 0; for (const cc of vc) if (cc >= ch.at[1] && cc <= ch.at[3]) cw += sh.cols[cc - 1].w; for (const rr of vr) if (rr >= ch.at[0] && rr <= ch.at[2]) chh += sh.rows[rr - 1].h;
+        let cw = 0, chh = 0; for (const cc of vc) if (cc >= ch.at[1] && cc <= ch.at[3]) cw += cwid[cc - 1]; for (const rr of vr) if (rr >= ch.at[0] && rr <= ch.at[2]) chh += sh.rows[rr - 1].h;
         h += `<td${sp ? `${sp[0] > 1 ? ` rowspan="${sp[0]}"` : ''}${sp[1] > 1 ? ` colspan="${sp[1]}"` : ''}` : ''} style="${css};padding:0">${chartSVG(ch, k => vals && k in vals ? vals[k] : (sh.cells[k] || [])[0], cw, chh)}</td>`;
         continue;
       }
       const txt = fmtCell(v, s.nf || 'General');
       // nothing clips: numbers and the longest word of wrapped text shrink to fit their cell (Excel's "shrink to fit")
       let fit = '';
-      if (txt) { let cw = 0; for (const cc of vc) if (cc >= c && cc <= (sp ? sp[3] : c)) cw += sh.cols[cc - 1].w;
+      if (txt) { let cw = 0; for (const cc of vc) if (cc >= c && cc <= (sp ? sp[3] : c)) cw += cwid[cc - 1];
         const px = (s.sz || 10) * 4 / 3, need = (typeof v === 'number' || !s.w ? txt : txt.split(/\s+/).reduce((a, b) => b.length > a.length ? b : a, '')).length * px * (s.b ? 0.6 : 0.56) + 6;
         if (typeof v !== 'number' && !s.w) { fit = ''; } else
         if (need > cw) fit = `;font-size:${Math.max(6, (s.sz || 10) * cw / need).toFixed(1)}pt`; }
@@ -289,7 +305,7 @@ export function sheetHTML(layout, name, vals) {
 // ---------- the Excel file ----------
 const crcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = crcT[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
-async function unzip(buf) {
+export async function unzip(buf) {
   const dv = new DataView(buf), u8 = new Uint8Array(buf); let e = buf.byteLength - 22;
   while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
   const n = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true); const files = [];
@@ -317,7 +333,7 @@ export function zip(files) {
   e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cs, true); e.setUint32(16, off, true);
   return new Blob([...parts, ...cen, new Uint8Array(e.buffer)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
-export async function reportXLSX(rep, filled) {
+export async function reportXLSX(rep, filled, view = VIEW) {
   const { layout, tpl } = rep, files = await unzip(tpl.slice(0)), dec = new TextDecoder(), enc = new TextEncoder();
   const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
   for (const [i, sh] of layout.sheets.entries()) {
@@ -340,13 +356,20 @@ export async function reportXLSX(rep, filled) {
       if (str) { el.setAttribute('t', 'inlineStr'); const is = doc.createElementNS(NS, 'is'), tt = doc.createElementNS(NS, 't'); tt.textContent = v; is.appendChild(tt); el.appendChild(is); }
       else { const vEl = doc.createElementNS(NS, 'v'); vEl.textContent = String(+v.toPrecision(15)); el.appendChild(vEl); }
     }
+    // the view's hidden spare rows and meter column are hidden in the file too
+    const { hr, hc } = hiddenOf(sh, view);
+    hr.forEach((h, i) => { if (!h || sh.rows[i].hide) return; let row = rows[i + 1]; if (!row) { row = doc.createElementNS(NS, 'row'); row.setAttribute('r', i + 1); const after = [...data.children].find(x => +x.getAttribute('r') > i + 1); data.insertBefore(row, after || null); rows[i + 1] = row; } row.setAttribute('hidden', '1'); });
+    const colsEl = doc.getElementsByTagNameNS(NS, 'cols')[0];
+    if (colsEl) hc.forEach((h, i) => { if (!h || sh.cols[i].hide) return; for (const ce of colsEl.getElementsByTagNameNS(NS, 'col')) if (+ce.getAttribute('min') <= i + 1 && +ce.getAttribute('max') >= i + 1) ce.setAttribute('hidden', '1'); });
+    if (colsEl && sh.opts && !view.meter) { const add = sh.opts.meter.reduce((t, c) => t + (sh.cols[c - 1].w - 5) / 7, 0);
+      for (const ce of colsEl.getElementsByTagNameNS(NS, 'col')) if (ce.getAttribute('min') === '2' && ce.getAttribute('max') === '2') ce.setAttribute('width', (+ce.getAttribute('width') + add).toFixed(2)); }
     f.data = enc.encode(new XMLSerializer().serializeToString(doc));
   }
   return zip(files);
 }
 
 // ---------- PDF: one A4 landscape page per tab, written as a file (no print dialog, no browser header or footer) ----------
-export async function sheetsPDF(layout, names, vals, title) {
+export async function sheetsPDF(layout, names, vals, title, view = VIEW) {
   const { domToPDF } = await import('./pdf.js');
   try { await Promise.all(['400', '700'].map(w => document.fonts.load(`${w} 10pt 'Arimo Rep'`)).concat(['500', '600'].map(w => document.fonts.load(`${w} 10pt 'Oswald Rep'`)))); } catch { }
   const host = document.createElement('div');
@@ -354,7 +377,7 @@ export async function sheetsPDF(layout, names, vals, title) {
   host.innerHTML = `<style>table.xl{border-collapse:collapse;table-layout:fixed;color:#000;background:#fff;font-variant-ligatures:none}table.xl td{padding:0 3px;overflow:hidden;white-space:nowrap;line-height:1.15}</style>`;
   document.body.appendChild(host);
   try {
-    const els = names.map(n => { const box = document.createElement('div'); box.style.cssText = 'display:inline-block;background:#fff;padding:2px'; box.innerHTML = sheetHTML(layout, n, vals[n]).html; host.appendChild(box); return box; });
+    const els = names.map(n => { const box = document.createElement('div'); box.style.cssText = 'display:inline-block;background:#fff;padding:2px'; box.innerHTML = sheetHTML(layout, n, vals[n], view).html; host.appendChild(box); return box; });
     return await domToPDF(els, { size: [841.89, 595.28], margin: 16, title });
   } finally { host.remove(); }
 }
