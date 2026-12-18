@@ -13,6 +13,7 @@ import { flowHTML, flowXLSX, trendSVG } from './flowdoc.js';
 import { MAXEL } from './channels.js';
 import { monthX, avgMW, avgPct, trend } from './flowdata.js';
 import { rowAt, rowsOf, loadPct, mvaOf, rating } from './maxload.js';
+import { lv, lvToggle, bindLv } from './lv.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const ymLabel = ym => `${MON[+ym.slice(5) - 1]} ${ym.slice(0, 4)}`;
@@ -35,29 +36,72 @@ function nice(lo, hi, n = 5) {
 }
 const pct = (v, lo, hi) => (v - lo) / (hi - lo || 1);
 const tx = (x, y, s, o = '') => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" ${o}>${esc(String(s))}</text>`;
-/** Bars on the left axis, a line on the right axis. */
-function combo({ labels, bars, line, w = 700, h = 230, barColor = C.blue, barColorOf, lineColor = C.amb, bu = 'MW', lu = 'loss %', ref, lineRange, every }) {
+// a smooth curve through the points (Catmull-Rom as cubic Béziers, the same shape as the portal's charts)
+function curve(p) {
+  if (p.length < 3) return 'M' + p.map(q => q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join(' L');
+  let d = `M${p[0][0].toFixed(1)} ${p[0][1].toFixed(1)}`;
+  for (let i = 0; i < p.length - 1; i++) {
+    const a = p[i - 1] || p[i], b = p[i], c = p[i + 1], e = p[i + 2] || c, t = 0.18;
+    d += ` C${(b[0] + (c[0] - a[0]) * t).toFixed(1)} ${(b[1] + (c[1] - a[1]) * t).toFixed(1)} ${(c[0] - (e[0] - b[0]) * t).toFixed(1)} ${(c[1] - (e[1] - b[1]) * t).toFixed(1)} ${c[0].toFixed(1)} ${c[1].toFixed(1)}`;
+  }
+  return d;
+}
+// runs of points without gaps: [x, y, index, value]
+const runsOf = (vals, X, Y) => { const out = []; let cur = []; vals.forEach((v, i) => { if (ok(v)) cur.push([X(i), Y(v), i, v]); else if (cur.length) { out.push(cur); cur = []; } }); if (cur.length) out.push(cur); return out; };
+/** One series as a smooth curve: a light area down to base, the line, and a dot at each value (dotOf colours a dot). */
+function curveSeries(vals, { X, Y, base, color, dotOf, area = true, width = 2, dash }) {
+  let s = '';
+  for (const r of runsOf(vals, X, Y)) {
+    const d = curve(r);
+    if (area && r.length > 1) s += `<path d="${d} L${r.at(-1)[0].toFixed(1)} ${base.toFixed(1)} L${r[0][0].toFixed(1)} ${base.toFixed(1)} Z" fill="${color}" fill-opacity="0.10" stroke="none"/>`;
+    if (r.length > 1) s += `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`;
+    r.forEach(q => { s += `<circle cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="2.7" fill="${dotOf ? dotOf(q[3], q[2]) || color : color}" stroke="#fff" stroke-width="1"/>`; });
+  }
+  return s;
+}
+/**
+ * The value at each point, when every label fits beside its neighbours. sets: [{ vals, Y, fmt, color }].
+ * Where two series meet at a point the upper value goes above it and the lower below it.
+ */
+function pointLabels(sets, n, X, xw, top, bottom, size = 8.5) {
+  sets = sets.filter(z => z.vals.some(ok));
+  if (!sets.length) return '';
+  let wmax = 0; sets.forEach(z => z.vals.forEach(v => { if (ok(v)) wmax = Math.max(wmax, String(z.fmt(v)).length); }));
+  if (xw < wmax * size * 0.6 + 3) return '';
+  let s = '';
+  for (let i = 0; i < n; i++) {
+    const pts = sets.map(z => ok(z.vals[i]) ? { y: z.Y(z.vals[i]), t: z.fmt(z.vals[i]), c: z.color } : null).filter(Boolean).sort((a, b) => a.y - b.y);
+    pts.forEach((p, k) => {
+      let below = k > 0 || p.y - size - 2 < top;
+      if (k > 0 && p.y - pts[k - 1].y < size * 2.2) return;
+      if (below && p.y + size + 4 > bottom) { if (k > 0) return; below = false; }
+      s += `<text x="${X(i).toFixed(1)}" y="${(below ? p.y + size + 4 : p.y - 5).toFixed(1)}" text-anchor="middle" class="pv" style="fill:${p.c}">${esc(String(p.t))}</text>`;
+    });
+  }
+  return s;
+}
+/** The main series on the left axis as a smooth curve (asBars: true keeps bars), a second series on the right axis. */
+function combo({ labels, bars, line, w = 700, h = 230, barColor = C.blue, barColorOf, lineColor = C.amb, bu = 'MW', lu = 'loss %', ref, lineRange, every, asBars, values = true, bfmt, lfmt }) {
   const L = 46, R = line ? 46 : 12, T = 24, B = 26, iw = w - L - R, ih = h - T - B, n = labels.length;
   const bv = bars.filter(ok), A = nice(Math.min(0, ...bv), Math.max(...bv, 1));
   let lv = (line || []).filter(ok);
   if (lineRange) lv = lv.concat(lineRange);
   const Bx = line ? nice(Math.min(...lv, 0), Math.max(...lv, 0.5), 4) : null;
   const xw = iw / n, y = v => T + ih * (1 - pct(v, A.lo, A.hi)), yr = v => T + ih * (1 - pct(Math.max(Bx.lo, Math.min(Bx.hi, v)), Bx.lo, Bx.hi));
+  const X = i => L + i * xw + xw / 2, y0 = y(Math.max(0, A.lo));
   every = every || Math.max(1, Math.ceil(n / 16));
   let s = `<svg viewBox="0 0 ${w} ${h}" width="100%" class="g">`;
   A.t.forEach(t => { s += `<line x1="${L}" x2="${L + iw}" y1="${y(t)}" y2="${y(t)}" stroke="${C.grid}" stroke-width="1"/>` + tx(L - 6, y(t) + 4, fc(t, A.hi - A.lo < 5 ? 1 : 0), 'text-anchor="end" class="tk"'); });
   if (Bx) Bx.t.forEach(t => { s += tx(L + iw + 6, yr(t) + 4, t.toFixed(Bx.hi - Bx.lo < 2 ? 2 : 1), 'class="tk"'); });
   s += tx(L - 6, 10, bu, 'text-anchor="end" class="ax"') + (Bx ? tx(L + iw + 6, 10, lu, 'class="ax"') : '');
-  bars.forEach((v, i) => { if (!ok(v)) return; const y0 = y(Math.max(0, A.lo)), y1 = y(v); s += `<rect x="${(L + i * xw + xw * 0.16).toFixed(1)}" y="${Math.min(y0, y1).toFixed(1)}" width="${(xw * 0.68).toFixed(1)}" height="${Math.max(0.8, Math.abs(y1 - y0)).toFixed(1)}" rx="2" fill="${barColorOf ? barColorOf(v, i) : barColor}"/>`; });
   (ref || []).forEach(r => { s += `<line x1="${L}" x2="${L + iw}" y1="${y(r.v)}" y2="${y(r.v)}" stroke="${C.ink2}" stroke-dasharray="4 3" stroke-width="1"/>` + tx(L + iw - 4, y(r.v) - 4, r.label, 'text-anchor="end" class="rf"'); });
-  if (line) {
-    let d = '', pen = false;
-    line.forEach((v, i) => { if (!ok(v)) { pen = false; return; } d += `${pen ? 'L' : 'M'}${(L + i * xw + xw / 2).toFixed(1)} ${yr(v).toFixed(1)}`; pen = true; });
-    s += `<path d="${d}" fill="none" stroke="${lineColor}" stroke-width="2" stroke-linejoin="round"/>`;
-    line.forEach((v, i) => { if (ok(v)) s += `<circle cx="${(L + i * xw + xw / 2).toFixed(1)}" cy="${yr(v).toFixed(1)}" r="2.6" fill="#fff" stroke="${lineColor}" stroke-width="1.6"/>`; });
-  }
-  labels.forEach((l, i) => { if (i % every === 0 || (i === n - 1 && (n - 1) % every >= every / 2)) s += tx(L + i * xw + xw / 2, h - 8, l, 'text-anchor="middle" class="tk"'); });
-  return s + `<line x1="${L}" x2="${L + iw}" y1="${y(Math.max(0, A.lo))}" y2="${y(Math.max(0, A.lo))}" stroke="${C.mute}" stroke-width="1"/></svg>`;
+  if (asBars) bars.forEach((v, i) => { if (!ok(v)) return; const y1 = y(v); s += `<rect x="${(L + i * xw + xw * 0.16).toFixed(1)}" y="${Math.min(y0, y1).toFixed(1)}" width="${(xw * 0.68).toFixed(1)}" height="${Math.max(0.8, Math.abs(y1 - y0)).toFixed(1)}" rx="2" fill="${barColorOf ? barColorOf(v, i) : barColor}"/>`; });
+  else s += curveSeries(bars, { X, Y: y, base: y0, color: barColor, dotOf: barColorOf });
+  if (line) s += curveSeries(line, { X, Y: yr, base: T + ih, color: lineColor, area: false });
+  const span = A.hi - A.lo, bf = bfmt || (v => fc(v, span < 5 ? 2 : span < 30 ? 1 : 0)), lf = lfmt || (v => v.toFixed(2));
+  if (values) s += pointLabels([...(asBars ? [] : [{ vals: bars, Y: y, fmt: bf, color: C.ink }]), ...(line ? [{ vals: line, Y: yr, fmt: lf, color: lineColor }] : [])], n, X, xw, T, T + ih);
+  labels.forEach((l, i) => { if (i % every === 0 || (i === n - 1 && (n - 1) % every >= every / 2)) s += tx(X(i), h - 8, l, 'text-anchor="middle" class="tk"'); });
+  return s + `<line x1="${L}" x2="${L + iw}" y1="${y0}" y2="${y0}" stroke="${C.mute}" stroke-width="1"/></svg>`;
 }
 /** Signed horizontal bars: one row per item. */
 function hbars(items, { w = 700, unit = 'MW', cap } = {}) {
@@ -113,7 +157,7 @@ const DOC_CSS = `
 .dd h2{font-family:'Oswald Rep',sans-serif;font-size:14.5px;margin:13px 0 7px;font-weight:500;letter-spacing:.01em;color:${C.ink};display:flex;align-items:center;gap:8px}
 .dd h2::before{content:"";width:4px;height:15px;border-radius:2px;background:${C.blue}}
 .dd .say{background:#F8FAFC;border:1px solid ${C.grid};border-radius:8px;padding:9px 12px;color:${C.ink2};font-size:12.5px}
-.dd .kp{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.dd .kp.k6{grid-template-columns:repeat(6,1fr)}
+.dd .kp{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.dd .kp.k6{grid-template-columns:repeat(6,1fr)}.dd .kp.k5{grid-template-columns:repeat(5,1fr)}.dd .kp.k3{grid-template-columns:repeat(3,1fr)}.dd .kp.k2{grid-template-columns:repeat(2,1fr)}
 .dd .kp div{border:1px solid ${C.grid};border-radius:8px;padding:8px 10px;background:#fff}
 .dd .kp span{display:block;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:${C.ink2};font-weight:600}
 .dd .kp b{font-size:18px;font-weight:700}.dd .kp small{font-size:10.5px;color:${C.ink2};margin-left:2px}.dd .kp em{display:block;font-style:normal;font-size:10.5px;color:${C.ink2}}
@@ -121,6 +165,7 @@ const DOC_CSS = `
 .dd table{width:100%;border-collapse:collapse;font-size:11.5px}
 .dd th{background:#EFF6FF;color:${C.ink};font-weight:700;font-size:10.5px;text-transform:uppercase;letter-spacing:.03em;padding:6px 6px;border-bottom:1.5px solid ${C.blue};text-align:center;vertical-align:middle}
 .dd td{padding:5px 6px;border-bottom:1px dotted #CBD5E1;vertical-align:middle;text-align:center}
+.dd table{border:1px solid #CBD5E1}.dd th,.dd td{border-left:1px solid #CBD5E1;border-right:1px solid #CBD5E1}.dd th{border-left-color:#BFDBFE;border-right-color:#BFDBFE}.dd td:not(.l){white-space:nowrap}.dd th small{white-space:nowrap}
 .dd td.l,.dd th.l{text-align:left}.dd tr.tot td{font-weight:700;border-top:1.5px solid ${C.ink2};background:#F8FAFC}
 .dd tbody tr:nth-child(even) td{background:#FAFBFD}
 .dd td.g{background:${C.goodL}!important;color:${C.good};font-weight:700}.dd td.r{background:${C.badL}!important;color:${C.bad};font-weight:700}
@@ -128,7 +173,7 @@ const DOC_CSS = `
 .dd th.imp{background:${C.blueL}}.dd th.exp{background:${C.vioL};border-bottom-color:${C.vio}}
 .dd .two{display:grid;grid-template-columns:1fr 1fr;gap:14px}.dd .box{border:1px solid ${C.grid};border-radius:8px;padding:8px 10px}
 .dd .g text{font-family:inherit}.dd .g .tk{font-size:10px;fill:${C.ink2}}.dd .g .ax{font-size:9.5px;fill:${C.mute};font-weight:600}
-.dd .g .lb{font-size:11px;fill:${C.ink};font-weight:600}.dd .g .vl{font-size:10.5px;fill:${C.ink2};font-weight:600}.dd .g .rf{font-size:10px;fill:${C.ink2}}
+.dd .g .lb{font-size:11px;fill:${C.ink};font-weight:600}.dd .g .vl{font-size:10.5px;fill:${C.ink2};font-weight:600}.dd .g .pv{font-size:8.5px;font-weight:700}.dd .g .rf{font-size:10px;fill:${C.ink2}}
 .dd .cap{font-size:10px;color:${C.mute};margin-top:2px}.dd .dlg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:10.5px;color:${C.ink2};margin:0 0 4px;line-height:1.3}.dd .dlg span{white-space:nowrap}.dd .dlg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 .dd .dn{display:flex;gap:12px;align-items:center}.dd .dn ul{list-style:none;margin:0;padding:0;font-size:11px;display:grid;gap:3px;flex:1}
 .dd .dn li{display:grid;grid-template-columns:10px 1fr auto;gap:6px;align-items:center}.dd .dn li i{width:10px;height:10px;border-radius:2px}.dd .g .dc,.dd .dn .dc{font-size:15px;font-weight:700;fill:${C.ink}}
@@ -160,6 +205,11 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleShe
 <xf numFmtId="4" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf></cellXfs></styleSheet>`;
 /** sheets: [{ name, widths: [..], rows: [[cell, ...]] }], cell = value | { v, s } */
 function xlsx(sheets) {
+  // Excel sheet names: at most 31 characters, none of \ / ? * [ ] :, and no two alike
+  const seen = new Set();
+  sheets = sheets.map(sh => { let nm = String(sh.name).replace(/[\\/?*[\]:]/g, '-').trim().slice(0, 31).trim(), k = 2;
+    while (seen.has(nm.toLowerCase())) { const t = ` (${k++})`; nm = nm.slice(0, 31 - t.length).trim() + t; }
+    seen.add(nm.toLowerCase()); return { ...sh, name: nm }; });
   const enc = new TextEncoder(), files = [];
   const sx = (r, c, cell) => {
     if (cell == null || cell === '') return '';
@@ -295,7 +345,7 @@ function elemHTML(e, ym) {
   const page3 = `<section class="pg">${header(`${e.grp} · monthly energy report`, e.name, 'Since the first reading', `${ymLabel(lt[0]?.ym || ym)} to ${ymLabel(lt.at(-1)?.ym || ym)}`)}
     <h2>Monthly average load, with the range of daily averages</h2><div class="box">${lt.length ? rangeLine({ labels: ll, lo: lt.map(r => r.lo), hi: lt.map(r => r.hi), mid: lt.map(r => r.avg), color: col, sel }) : ''}<div class="cap">The shaded month is ${ymLabel(ym)}.</div></div>
     ${isBay ? `<h2>Net energy each month (MU)</h2><div class="box"><div class="dlg"><span><i style="background:${C.blue}"></i>Net import (above 0)</span><span><i style="background:${C.vio}"></i>Net export (below 0)</span></div>${combo({ labels: ll, bars: lt.map(r => r.I - r.O), barColorOf: v => v >= 0 ? C.blue : C.vio, bu: 'MU', h: 200 })}</div>`
-      : `<h2>Monthly loss</h2><div class="box">${combo({ labels: ll, bars: lt.map(r => ok(r.loss) && Math.abs(r.loss) < 5 ? r.loss : null), barColorOf: v => Math.abs(v) < 1 ? C.good : Math.abs(v) >= 2 ? C.bad : C.mute, bu: 'loss %', h: 180, ref: usual != null ? [{ v: usual, label: `usual ${f(usual)} %` }] : [] })}</div>`}
+      : `<h2>Monthly loss</h2><div class="box">${combo({ labels: ll, bars: lt.map(r => ok(r.loss) && Math.abs(r.loss) < 5 ? r.loss : null), barColor: C.ink2, barColorOf: v => Math.abs(v) < 1 ? C.good : Math.abs(v) >= 2 ? C.bad : C.mute, bu: 'loss %', h: 180, ref: usual != null ? [{ v: usual, label: `usual ${f(usual)} %` }] : [] })}</div>`}
     <h2>Month by month</h2><table><thead><tr><th class="l">Month</th><th>Days</th><th>${esc(e.inL)}<small style="display:block;font-weight:400">MU</small></th><th>${esc(e.outL)}<small style="display:block;font-weight:400">MU</small></th><th>Average<small style="display:block;font-weight:400">MW</small></th><th>Range<small style="display:block;font-weight:400">MW</small></th>${isBay ? '' : '<th>Loss<small style="display:block;font-weight:400">%</small></th>'}</tr></thead>
     <tbody>${lt.slice().reverse().map(r => `<tr${r.ym === ym ? ' style="font-weight:700"' : ''}><td class="l">${ymLabel(r.ym)}</td><td>${r.n}</td><td>${f(r.I, 3)}</td><td>${f(r.O, 3)}</td><td>${fc(r.avg)}</td><td>${fc(r.lo)} – ${fc(r.hi)}</td>${isBay ? '' : `<td class="${lossCls(r.loss)}">${f(r.loss)}</td>`}</tr>`).join('')}</tbody></table>
     ${foot(`${e.name} · ${ymLabel(ym)}`, 3, 3)}</section>`;
@@ -305,19 +355,29 @@ const prevYm = ym => { const t = new Date(+ym.slice(0, 4), +ym.slice(5) - 2, 1);
 // an ICT or a line: its loading on the rating, the month's maximum from the register, and 12 months of both
 function loadPage(e0, ym, D) {
   const e = MAXEL.find(x => x.id === e0.id); if (!e) return '';
-  const R = rating(e), r = rowAt(e.id, ym), m = monthX(ym), mw = avgMW(e, m), ap = avgPct(e, mw), rp = r ? loadPct(e, r) : null;
+  const V = lv(), R = rating(e), r = rowAt(e.id, ym), m = monthX(ym), mw = avgMW(e, m), ap = avgPct(e, mw), rp = r ? loadPct(e, r) : null;
   const rows = rowsOf(e.id), all = rows.reduce((b, q) => !b || (q.A ?? -1) > (b.A ?? -1) ? q : b, null), tr = trend(e, ym);
   const kp = (l, v, u, ex = '', c = '') => `<div class="${c}"><span>${l}</span><b>${v}</b><small>${u}</small>${ex ? `<em>${ex}</em>` : ''}</div>`;
   const days = D.got.map(x => ({ d: x.d, p: avgPct(e, avgMW(e, x.x)) })).filter(x => ok(x.p)), dHi = days.reduce((b, x) => !b || x.p > b.p ? x : b, null);
-  return `<section class="pg">${header(`${e0.grp} · monthly energy report`, e0.name, ymLabel(ym), 'Loading on the rating and the maximum')}
-    <div class="kp k6">${kp('Rating', R.v, R.u, e.kind === 'ict' ? '' : `${e.kv} kV`)}${kp('Average loading', f(ap, 0), '%', `${fc(mw)} MW over the month`)}
-      ${kp('Busiest day', dHi ? f(dHi.p, 0) : '–', '%', dHi ? fmtDate(dHi.d) : '')}${kp('Maximum', r ? fc(r.A) : '–', 'A', r ? `${fc(r.MW)} MW · ${f(rp, 0)} %` : 'not in the register')}
-      ${kp('Load factor', r && ok(mw) && r.MW > 0 ? f(100 * mw / r.MW, 0) : '–', '%', 'average ÷ maximum MW')}${kp('All-time maximum', all ? fc(all.A) : '–', 'A', all ? `${f(loadPct(e, all), 0)} % · ${all.date ? fmtDate(all.date) : ymLabel(all.ym)}` : '')}</div>
-    <h2>Each day's average loading · ${ymLabel(ym)}</h2><div class="box">${combo({ labels: D.rows.map(x => String(+x.d.slice(8))), bars: D.rows.map(x => x.x ? avgPct(e, avgMW(e, x.x)) : null), barColorOf: v => v > 80 ? C.amb : C.teal, bu: '% rating', h: 170, every: 2, ref: ok(rp) ? [{ v: rp, label: `month maximum ${f(rp, 0)} %` }] : [] })}
-      <div class="cap">A day's average comes from its energy; the maximum is the highest amps of the month from the register, so it sits above every day.</div></div>
-    <h2>The last 12 months</h2><div class="box">${trendSVG(tr, { w: 700, h: 200 })}<div class="dlg"><span><i style="background:${C.blue}"></i>Maximum, % of rating</span><span><i style="background:${C.amb}"></i>above 80 %</span><span><i style="background:${C.teal}"></i>Average, % of rating</span></div></div>
-    <table><thead><tr><th class="l">Month</th><th>Average<small style="display:block;font-weight:400">MW</small></th><th>Average<small style="display:block;font-weight:400">% rating</small></th><th>Maximum<small style="display:block;font-weight:400">A</small></th><th>Maximum<small style="display:block;font-weight:400">MW</small></th><th>Maximum<small style="display:block;font-weight:400">% rating</small></th><th>Date, time</th><th>Load factor</th></tr></thead>
-    <tbody>${tr.slice().reverse().map(t => { const q = rowAt(e.id, t.ym); return `<tr${t.ym === ym ? ' style="font-weight:700"' : ''}><td class="l">${ymLabel(t.ym)}</td><td>${fc(t.mw)}</td><td>${f(t.avg, 0)}</td><td>${q ? fc(q.A) : '–'}</td><td>${q ? fc(q.MW) : '–'}</td><td style="${t.max > 80 ? `color:${C.amb};font-weight:700` : ''}">${f(t.max, 0)}</td><td>${q?.date ? fmtDate(q.date) : '–'} ${q?.time ? esc(q.time) : ''}</td><td>${q && ok(t.mw) && q.MW > 0 ? f(100 * t.mw / q.MW, 0) + ' %' : '–'}</td></tr>`; }).join('')}</tbody></table>
+  const ks = [kp('Rating', R.v, R.u, e.kind === 'ict' ? '' : `${e.kv} kV`)];
+  if (V.avg) ks.push(kp('Average loading', f(ap, 0), '%', `${fc(mw)} MW over the month`), kp('Busiest day', dHi ? f(dHi.p, 0) : '–', '%', dHi ? fmtDate(dHi.d) : ''));
+  if (V.max) ks.push(kp('Maximum', r ? fc(r.A) : '–', 'A', r ? `${fc(r.MW)} MW · ${f(rp, 0)} %` : 'not in the register'));
+  if (V.avg && V.max) ks.push(kp('Load factor', r && ok(mw) && r.MW > 0 ? f(100 * mw / r.MW, 0) : '–', '%', 'average ÷ maximum MW'));
+  if (V.max) ks.push(kp('All-time maximum', all ? fc(all.A) : '–', 'A', all ? `${f(loadPct(e, all), 0)} % · ${all.date ? fmtDate(all.date) : ymLabel(all.ym)}` : ''));
+  const sub = s2 => `<small style="display:block;font-weight:400">${s2}</small>`;
+  const cols = [['l', 'Month', t => ymLabel(t.ym)]];
+  if (V.avg) cols.push(['', 'Average' + sub('MW'), t => fc(t.mw)], ['', 'Average' + sub('% rating'), t => f(t.avg, 0)]);
+  if (V.max) cols.push(['', 'Maximum' + sub('A'), (t, q) => q ? fc(q.A) : '–'], ['', 'Maximum' + sub('MW'), (t, q) => q ? fc(q.MW) : '–'],
+    ['', 'Maximum' + sub('% rating'), t => t.max > 80 ? `<span style="color:${C.amb};font-weight:700">${f(t.max, 0)}</span>` : f(t.max, 0)], ['nw', 'Date, time', (t, q) => `${q?.date ? fmtDate(q.date) : '–'} ${q?.time ? esc(q.time) : ''}`]);
+  if (V.avg && V.max) cols.push(['', 'Load factor', (t, q) => q && ok(t.mw) && q.MW > 0 ? f(100 * t.mw / q.MW, 0) + ' %' : '–']);
+  const lg = [V.max ? `<span><i style="background:${C.blue}"></i>Maximum, % of rating</span><span><i style="background:${C.amb}"></i>above 80 %</span>` : '', V.avg ? `<span><i style="background:${C.teal}"></i>Average, % of rating</span>` : ''].join('');
+  return `<section class="pg">${header(`${e0.grp} · monthly energy report`, e0.name, ymLabel(ym), V.avg && V.max ? 'Loading on the rating and the maximum' : V.avg ? 'Average loading on the rating' : 'Maximum loading on the rating')}
+    <div class="kp k${ks.length}">${ks.join('')}</div>
+    ${V.avg ? `<h2>Each day's average loading · ${ymLabel(ym)}</h2><div class="box">${combo({ labels: D.rows.map(x => String(+x.d.slice(8))), bars: D.rows.map(x => x.x ? avgPct(e, avgMW(e, x.x)) : null), barColor: C.teal, barColorOf: v => v > 80 ? C.amb : C.teal, bu: '% rating', h: 170, every: 2, bfmt: v => v.toFixed(0), ref: ok(rp) && V.max ? [{ v: rp, label: `month maximum ${f(rp, 0)} %` }] : [] })}
+      <div class="cap">A day's average comes from its energy${V.max ? '; the maximum is the highest amps of the month from the register, so it sits above every day' : ''}.</div></div>` : ''}
+    <h2>The last 12 months</h2><div class="box">${trendSVG(tr, { w: 700, h: 200, ...V })}<div class="dlg">${lg}</div></div>
+    <table><thead><tr>${cols.map(c => `<th${c[0] === 'l' ? ' class="l"' : ''}>${c[1]}</th>`).join('')}</tr></thead>
+    <tbody>${tr.slice().reverse().map(t => { const q = rowAt(e.id, t.ym); return `<tr${t.ym === ym ? ' style="font-weight:700"' : ''}>${cols.map(c => `<td${c[0] ? ` class="${c[0]}"` : ''}>${c[2](t, q)}</td>`).join('')}</tr>`; }).join('')}</tbody></table>
     ${foot(`${e0.name} · ${ymLabel(ym)}`, 4, 4)}</section>`;
 }
 function elemSheets(e, ym, named) {
@@ -393,7 +453,7 @@ export function downloadsPage(main, arg) {
        <label class="f">Month<select id="dlm">${months.map(x => `<option value="${x}" ${x === fym ? 'selected' : ''}>${ymLabel(x)}</option>`).join('')}</select></label>`
     : `<label class="f">Element<select id="dle"><optgroup label="Several together">${GROUPS.map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.name)}${x.sub ? ` (${esc(x.sub)})` : ''}</option>`).join('')}</optgroup>${[...new Set(ENT.map(x => x.grp))].map(g => `<optgroup label="${esc(g)}">${ENT.filter(x => x.grp === g).map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
        <label class="f">Month<select id="dlm">${months.map(x => `<option value="${x}" ${x === ym ? 'selected' : ''}>${ymLabel(x)}</option>`).join('')}</select></label>`}
-     <span class="sp"></span><button class="btn pri" id="dlpdf">${icon('print')}<span>PDF</span></button><button class="btn" id="dlx">${icon('report')}<span>Excel</span></button></section>
+     ${kind !== 'daily' ? `<div class="f lvf"><span>Loading shown</span>${lvToggle('Loading shown in the report')}</div>` : ''}<span class="sp"></span><button class="btn pri" id="dlpdf">${icon('print')}<span>PDF</span></button><button class="btn" id="dlx">${icon('report')}<span>Excel</span></button></section>
    <div class="dlwrap"><div class="dlprev"><div class="dd" id="dlpaper"></div></div><aside class="card dlside" id="dlside"></aside></div>`;
   const html = kind === 'daily' ? dailyHTML(d) : kind === 'flow' ? flowHTML(d, fym) : g ? groupHTML(g, ym) : elemHTML(e, ym);
   $('#dlpaper').innerHTML = html || `<div class="card empty">${kind === 'daily' ? 'The previous day must be entered first.' : 'Nothing entered for this month.'}</div>`;
@@ -415,8 +475,11 @@ export function downloadsPage(main, arg) {
   if (kind === 'flow') { const go = () => { const v = $('#dld').value; location.hash = `#/downloads/flow/${a.has(v) ? v : a.dates.filter(x => x <= v).pop() || last}/${$('#dlm').value}`; }; $('#dld').onchange = go; $('#dlm').onchange = go; }
   else if (kind === 'daily') { $('#dld').onchange = ev => { const v = ev.target.value; location.hash = `#/downloads/daily/${a.has(v) ? v : a.dates.filter(x => x <= v).pop() || last}`; }; }
   else { const go = () => { location.hash = `#/downloads/element/${$('#dle').value}/${$('#dlm').value}`; }; $('#dle').onchange = go; $('#dlm').onchange = go; }
+  bindLv(main); DL = [main, arg];
   fitPaper();
 }
+let DL = null;
+document.addEventListener('kea:lv', () => { if (DL && location.hash.startsWith('#/downloads') && document.body.contains(DL[0].querySelector('#dlpaper'))) { const y = scrollY; downloadsPage(...DL); scrollTo(0, y); } });
 // on a phone the A4 page is scaled to the screen width; pinch to zoom
 function fitPaper() {
   const box = $('.dlprev'), p = $('#dlpaper'); if (!box || !p) return;
@@ -427,5 +490,5 @@ function fitPaper() {
 addEventListener('resize', () => { if (location.hash.startsWith('#/downloads')) fitPaper(); });
 
 // shared with the maximum-loading report
-export { C, nice, pct, tx, combo, DOC_CSS, header, foot, xlsx, fitPaper, pdfOf };
+export { C, nice, pct, tx, combo, curve, curveSeries, pointLabels, DOC_CSS, header, foot, xlsx, fitPaper, pdfOf };
 export function docStyle() { if (!STYLE_ON) { const st = document.createElement('style'); st.textContent = DOC_CSS; document.head.append(st); STYLE_ON = true; } }

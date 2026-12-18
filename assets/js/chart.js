@@ -2,6 +2,7 @@
 // (a load that moves in a 1080–1120 MW band shows its daily swing, not a flat line on a 0-based axis),
 // outliers clipped and marked instead of squashing everything else, and a linear loss meter.
 import { esc } from './ui.js';
+import { lv, lvToggle, bindLv } from './lv.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ok = v => v != null && Number.isFinite(v);
@@ -56,6 +57,10 @@ let uid = 0;
  *   band: [lo, hi] good band on the left axis; ref: [{ v, label }] reference lines on the left axis
  *   axis: 'fit' | 'zero' (default: the user's last choice); toggle: show the Fit / From zero switch
  *   h: height in px; pick(i): called when a point is clicked; sel: index to mark
+ *   A 'bar' series is drawn as a smooth curve with a dot at each value (colorOf colours the dot);
+ *   give it bars: true, or the chart bars: true, to keep real bars.
+ *   role: 'avg' | 'max' on a series puts the Average / Maximum switch on the chart (lv.js).
+ *   Values are written at each point when there is room; labels: false on a series turns that off.
  */
 export function chart(el, cfg) {
   el.classList.add('ch');
@@ -68,8 +73,13 @@ export function chart(el, cfg) {
   draw(el);
 }
 
+const curve = (c, sr) => sr.type === 'bar' && !(sr.bars || c.bars);
+document.addEventListener('kea:lv', () => document.querySelectorAll('.ch').forEach(x => x._cfg && x._cfg.series.some(s => s.role) && draw(x)));
+
 function draw(el) {
-  const c = el._cfg, id = el._uid || (el._uid = 'c' + (++uid));
+  const c0 = el._cfg, roles = c0.series.some(s => s.role), vis = lv();
+  const c = roles ? { ...c0, series: c0.series.filter(s => !s.role || vis[s.role]) } : c0;
+  const id = el._uid || (el._uid = 'c' + (++uid));
   const W = Math.max(280, Math.round(el.clientWidth || 640)), H = c.h || 240;
   const mob = W < 520, n = c.labels.length;
   const mode = c.axis || axisPref();
@@ -85,7 +95,7 @@ function draw(el) {
   const Yl = v => P.t + (1 - (v - dl.lo) / (dl.hi - dl.lo)) * ih, Yr = dr ? v => P.t + (1 - (v - dr.lo) / (dr.hi - dr.lo)) * ih : null;
   const cl = (y) => clamp(y, P.t, P.t + ih);
   let s = `<defs><clipPath id="${id}k"><rect x="${P.l}" y="${P.t}" width="${iw}" height="${ih}"/></clipPath>`;
-  c.series.forEach((sr, k) => { s += `<linearGradient id="${id}g${k}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${sr.color}" stop-opacity="${sr.type === 'bar' ? .95 : .30}"/><stop offset="1" stop-color="${sr.color}" stop-opacity="${sr.type === 'bar' ? .55 : 0}"/></linearGradient>`; });
+  c.series.forEach((sr, k) => { s += `<linearGradient id="${id}g${k}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${sr.color}" stop-opacity="${sr.type === 'bar' && !curve(c, sr) ? .95 : .26}"/><stop offset="1" stop-color="${sr.color}" stop-opacity="${sr.type === 'bar' && !curve(c, sr) ? .55 : 0.02}"/></linearGradient>`; });
   s += '</defs>';
   // grid and axes
   for (const t of dl.ticks) if (t >= dl.lo && t <= dl.hi) s += `<line class="gl${Math.abs(t) < 1e-9 ? ' z' : ''}" x1="${P.l}" x2="${W - P.r}" y1="${Yl(t).toFixed(1)}" y2="${Yl(t).toFixed(1)}"/><text class="ax" x="${P.l - 6}" y="${(Yl(t) + 4).toFixed(1)}" text-anchor="end">${esc(fl(t))}</text>`;
@@ -100,7 +110,7 @@ function draw(el) {
   for (const r of c.ref || []) if (r.v >= dl.lo && r.v <= dl.hi) s += `<line class="ref" x1="${P.l}" x2="${W - P.r}" y1="${Yl(r.v)}" y2="${Yl(r.v)}"/><text class="rl" x="${W - P.r - 4}" y="${Yl(r.v) - 5}" text-anchor="end">${esc(r.label)}</text>`;
   s += `<g clip-path="url(#${id}k)">`;
   // bars first
-  const bars = c.series.filter(x => x.type === 'bar'), nb = bars.length;
+  const bars = c.series.filter(x => x.type === 'bar' && !curve(c, x)), nb = bars.length;
   bars.forEach((sr, j) => {
     const Y = sr.axis === 'r' ? Yr : Yl, d = sr.axis === 'r' ? dr : dl, base = Y(clamp(0, d.lo, d.hi)), w = Math.max(2, Math.min(28, bw * 0.72 / nb));
     sr.values.forEach((v, i) => { if (!ok(v)) return; const y = cl(Y(v)), x = X(i) - nb * w / 2 + j * w, top = Math.min(y, base), h = Math.max(1, Math.abs(base - y));
@@ -114,20 +124,24 @@ function draw(el) {
     if (top.length > 1) s += `<path class="rg" d="M${top.map(p => p.join(' ')).join(' L')} L${bot.map(p => p.join(' ')).join(' L')} Z" fill="${sr.color}"/>`;
   }
   c.series.forEach((sr, k) => {
-    if (sr.type === 'bar' || sr.type === 'range') return;
-    const Y = sr.axis === 'r' ? Yr : Yl;
+    if (sr.type === 'range' || sr.type === 'bar' && !curve(c, sr)) return;
+    const Y = sr.axis === 'r' ? Yr : Yl, cv = curve(c, sr), d0 = sr.axis === 'r' ? dr : dl;
+    const base = cv ? Y(clamp(0, d0.lo, d0.hi)) : P.t + ih;
     // split at gaps so a missing day is a gap, not a straight line across it
     const runs = []; let cur = [];
-    sr.values.forEach((v, i) => { if (ok(v)) cur.push([X(i), Y(v)]); else if (cur.length) { runs.push(cur); cur = []; } });
+    sr.values.forEach((v, i) => { if (ok(v)) cur.push([X(i), Y(v), i, v]); else if (cur.length) { runs.push(cur); cur = []; } });
     if (cur.length) runs.push(cur);
     for (const r of runs) {
-      const d = r.length > 2 && sr.smooth !== false && !sr.dots ? smooth(r) : 'M' + r.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' L');
-      if (sr.type === 'area') s += `<path class="ar" d="${d} L${r.at(-1)[0]} ${P.t + ih} L${r[0][0]} ${P.t + ih} Z" fill="url(#${id}g${k})"/>`;
+      const d = r.length > 2 && sr.smooth !== false && (!sr.dots || cv || sr.curve) ? smooth(r) : 'M' + r.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' L');
+      if (sr.type === 'area' || cv) s += `<path class="ar" d="${d} L${r.at(-1)[0]} ${base} L${r[0][0]} ${base} Z" fill="url(#${id}g${k})"/>`;
       s += `<path class="ln${sr.dash ? ' dash' : ''}" d="${d}" stroke="${sr.color}" pathLength="1"/>`;
-      if (r.length === 1 || sr.dots) r.forEach(p => s += `<circle class="dt" cx="${p[0]}" cy="${p[1]}" r="2.6" fill="${sr.color}"/>`);
+      const dot = cv || sr.dots || r.length === 1 || (sr.colorOf && bw >= 7);
+      if (dot) r.forEach(p => { const col = typeof sr.colorOf === 'function' ? sr.colorOf(p[3], p[2]) || sr.color : sr.color;
+        s += `<circle class="dt${c.sel === p[2] ? ' on' : ''}" cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="${c.sel === p[2] ? 4.6 : bw < 9 ? 2.2 : 3.2}" fill="${col}"/>`; });
     }
   });
   s += '</g>';
+  s += valueLabels(c, n, bw, X, Yl, Yr, dl, dr, fl, fr, P, ih, mob);
   // clipped outliers: a small arrow at the edge, the real value is in the tooltip
   c.series.forEach(sr => { if (sr.type === 'range') return; const d = sr.axis === 'r' ? dr : dl;
     sr.values.forEach((v, i) => { if (!ok(v)) return; if (v > d.hi) s += `<path class="ol" d="M${X(i) - 5} ${P.t + 9} l5 -8 l5 8 z" fill="${sr.color}"><title>${esc(c.labels[i])}: ${esc((sr.fmt || fl)(v))} (off the scale)</title></path>`;
@@ -135,10 +149,13 @@ function draw(el) {
   if (c.sel != null && c.sel >= 0 && c.sel < n) s += `<line class="seli" x1="${X(c.sel)}" x2="${X(c.sel)}" y1="${P.t}" y2="${P.t + ih}"/>`;
   s += `<line class="xh" x1="0" x2="0" y1="${P.t}" y2="${P.t + ih}"/>`;
   const legend = c.series.filter(x => x.name).map(x => `<span><i style="background:${x.color}${x.type === 'range' ? ';opacity:.35;height:8px' : ''}"></i>${esc(x.name)}</span>`).join('');
-  const tg = c.toggle === false ? '' : `<div class="ch-tg" role="group" aria-label="Y axis"><button data-ax="fit" aria-pressed="${mode === 'fit'}" title="Scale the axis to the data, so day-to-day changes show">Fit</button><button data-ax="zero" aria-pressed="${mode === 'zero'}" title="Start the axis at zero, to compare sizes">From 0</button></div>`;
-  el.innerHTML = `<div class="ch-hd">${legend ? `<div class="ch-lg">${legend}</div>` : '<span></span>'}${tg}</div><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(c.label || 'Chart')}" tabindex="0">${s}</svg><div class="ch-tip" aria-live="polite"></div>`;
+  const lvt = roles ? lvToggle() : '';
+  const tg = c.toggle === false ? lvt : lvt + `<div class="ch-tg" role="group" aria-label="Y axis"><button data-ax="fit" aria-pressed="${mode === 'fit'}" title="Scale the axis to the data, so day-to-day changes show">Fit</button><button data-ax="zero" aria-pressed="${mode === 'zero'}" title="Start the axis at zero, to compare sizes">From 0</button></div>`;
+  const tgw = lvt && c.toggle !== false ? `<div class="ch-tgs">${tg}</div>` : tg;
+  el.innerHTML = `<div class="ch-hd">${legend ? `<div class="ch-lg">${legend}</div>` : '<span></span>'}${tgw}</div><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(c.label || 'Chart')}" tabindex="0">${s}</svg><div class="ch-tip" aria-live="polite"></div>`;
   const svg = el.querySelector('svg'), xh = el.querySelector('.xh'), tip = el.querySelector('.ch-tip');
-  el.querySelectorAll('.ch-tg button').forEach(b => b.onclick = () => { localStorage.setItem(AXIS_KEY, b.dataset.ax); c.axis = null;
+  bindLv(el);
+  el.querySelectorAll('.ch-tg button[data-ax]').forEach(b => b.onclick = () => { localStorage.setItem(AXIS_KEY, b.dataset.ax); c.axis = null;
     document.querySelectorAll('.ch').forEach(x => x._cfg && !x._cfg.axis && draw(x)); });
   let at = -1;
   const show = i => {
@@ -159,6 +176,33 @@ function draw(el) {
   svg.onclick = e => { const i = idx(e); if (c.pick && i >= 0 && i < n) c.pick(i); };
   svg.onkeydown = e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); show(at < 0 ? n - 1 : at + (e.key === 'ArrowRight' ? 1 : -1)); } if (e.key === 'Enter' && c.pick && at >= 0) c.pick(at); if (e.key === 'Escape') hide(); };
   svg.onblur = hide;
+}
+
+// Values at the points, only when every one fits without touching its neighbour.
+// The number is the start of the series' own format (units are on the axis). Where two series
+// meet at a point, the upper value goes above and the lower below.
+function valueLabels(c, n, bw, X, Yl, Yr, dl, dr, fl, fr, P, ih, mob) {
+  const ser = c.series.filter(sr => sr.type !== 'range' && sr.labels !== false && sr.values.some(ok));
+  if (!ser.length || n > 40) return '';
+  const lab = sr => v => { const t = String((sr.fmt || (sr.axis === 'r' ? fr : fl))(v)); const m = t.match(/^[−+\-]?\d[\d.,]*/); return m ? m[0] : t; };
+  const fmts = ser.map(lab);
+  let wmax = 0; ser.forEach((sr, j) => sr.values.forEach(v => { if (ok(v)) wmax = Math.max(wmax, String(fmts[j](v)).length); }));
+  if (bw < wmax * (mob ? 6.4 : 6.9) + 8) return '';
+  let s = '<g class="vls">';
+  for (let i = 0; i < n; i++) {
+    const pts = ser.map((sr, j) => { const v = sr.values[i], d = sr.axis === 'r' ? dr : dl, Y = sr.axis === 'r' ? Yr : Yl;
+      return ok(v) && v >= d.lo && v <= d.hi ? { y: Y(v), t: fmts[j](v), col: ser.length > 1 ? sr.color : null } : null; }).filter(Boolean).sort((a, b) => a.y - b.y);
+    pts.forEach((p, k) => {
+      let below = k > 0;
+      if (!below && p.y - 9 < P.t + 4) below = true;
+      if (below && k > 0 && p.y - pts[k - 1].y < 18 && k < pts.length - 1) return;
+      if (below && p.y + 16 > P.t + ih) { if (k > 0) return; below = false; }
+      const y = below ? p.y + 16 : p.y - 8;
+      if (k > 0 && !below && y > pts[k - 1].y - 14) return;
+      s += `<text class="vl" x="${X(i).toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle"${p.col ? ` style="fill:${p.col}"` : ''}>${esc(p.t)}</text>`;
+    });
+  }
+  return s + '</g>';
 }
 
 /**

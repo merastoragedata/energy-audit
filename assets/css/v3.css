@@ -518,3 +518,22 @@ a.hc:hover{outline:2px solid var(--a1);outline-offset:1px}
 #tch .chip{cursor:pointer;font:inherit;font-size:13px}
 [hidden]{display:none!important}
 #tch .chip.on{background:color-mix(in srgb,var(--a1) 22%,transparent);border-color:var(--a1);color:var(--ink)}
+/* curves with values, and the Average / Maximum switch */
+.ch .vl{font-size:11.5px;font-weight:600;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round;font-variant-numeric:tabular-nums;pointer-events:none;animation:chfade .5s .35s var(--ease-out) both}
+.ch .dt.on{stroke:var(--ink);stroke-width:1.6}
+.ch-tgs{display:inline-flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.lvt button[aria-pressed=false]{text-decoration:line-through;opacity:.75}
+html.lv-noavg .c-avg,html.lv-nomax .c-max{display:none!important}
+@keyframes chfade{from{opacity:0}to{opacity:1}}
+html[data-motion=off] .ch .vl{animation:none}
+.lvf{display:flex;flex-direction:column;gap:6px}.lvf>span{font-size:13px;color:var(--muted);font-weight:600}
+.lvf .ch-tg button{padding:8px 12px;font-size:13.5px;font-weight:600}
+h3 .lvt{margin-left:8px}
+@media (max-width:860px){.dlbar .lvf{flex:1 1 100%}.lvf .ch-tg{display:flex}.lvf .ch-tg button{flex:1;text-align:center}}
+/* every table: a line between columns; text wraps only when the table cannot fit otherwise */
+.main table:not(.xl) :is(th,td){border-right:1px solid var(--line)}
+.main table:not(.xl) tr> :is(th,td):last-child{border-right:0}
+.main table:not(.xl) thead tr+tr th:last-child{border-right:1px solid var(--line)}
+.main .scroll table:not(.xl):not(.intr) td:not(.l):not(.wrap){white-space:nowrap}
+.main .scroll table:not(.xl):not(.intr) th{white-space:nowrap}
+.main table:not(.xl) :is(td,th).wrap,.main table:not(.xl) td:has(.mlck,.insights,textarea,select,input),.main table:not(.xl) td.why{white-space:normal!important}

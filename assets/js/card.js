@@ -33,8 +33,8 @@ export const ENT = [
   { id: 'ss', grp: 'Substation', name: 'Whole substation', sub: '400/220 kV R.S. Karjat', kind: 'bal', bal: 'SS', inL: 'Import', outL: 'Export', color: 'var(--a1)' },
   { id: 'b4', grp: 'Buses', name: '400 kV bus', sub: 'Lines and ICT HV', kind: 'bal', bal: 'B4', inL: 'Into bus', outL: 'Out of bus', color: 'var(--a2)' },
   { id: 'b2', grp: 'Buses', name: '220 kV bus', sub: 'Feeders and ICT LV', kind: 'bal', bal: 'B2', inL: 'Into bus', outL: 'Out of bus', color: 'var(--a3)' },
-  { id: 'ict1', grp: 'Transformers', name: 'ICT-1', sub: '501 MVA 400/220 kV · HV bay 403, LV bay 204', kind: 'ict', n: 1, inL: 'HV → LV (400 kV side)', outL: 'At 220 kV side', color: 'var(--a4)' },
-  { id: 'ict2', grp: 'Transformers', name: 'ICT-2', sub: '501 MVA 400/220 kV · HV bay 406, LV bay 203', kind: 'ict', n: 2, inL: 'HV → LV (400 kV side)', outL: 'At 220 kV side', color: 'var(--a4)' },
+  { id: 'ict1', grp: 'Transformers', name: '501 MVA 400/220 kV ICT-1', sub: 'HV bay 403, LV bay 204', kind: 'ict', n: 1, inL: 'HV → LV (400 kV side)', outL: 'At 220 kV side', color: 'var(--a4)' },
+  { id: 'ict2', grp: 'Transformers', name: '501 MVA 400/220 kV ICT-2', sub: 'HV bay 406, LV bay 203', kind: 'ict', n: 2, inL: 'HV → LV (400 kV side)', outL: 'At 220 kV side', color: 'var(--a4)' },
   ...['404', '407', '410', '413'].map(b => ({ id: b, grp: '400 kV lines', name: bayName(b), sub: `400 kV line · bay ${b}`, kind: 'bay', bay: b, inL: 'Import', outL: 'Export', color: 'var(--a1)' })),
   ...['205', '206', '209', '210', '211', '212'].map(b => ({ id: b, grp: '220 kV feeders', name: bayName(b), sub: `220 kV feeder · bay ${b}`, kind: 'bay', bay: b, inL: 'Import', outL: 'Export', color: 'var(--a3)' })),
 ];
@@ -232,7 +232,7 @@ function maxSection(e, ym, mwAvg) {
       ${k('Maximum', f(r.A, 0), 'A', `${f(r.MW, 0)} MW · ${f(mvaOf(r), 0)} MVA`)}
       ${k('When', r.date ? fmtDate(r.date) : '–', '', esc(r.time || ''))}
       ${k('Loading at the maximum', f(p, 0), '%', `of ${R.v} ${R.u}${p > 100 ? ' · over the rating' : ''}`, ok(p) && p > 80 ? 'warn' : '')}
-      ${k('Average, energy audit', f(au?.mw ?? mwAvg, 0), 'MW', `${f(avgPct(e, au?.mw ?? mwAvg), 0)} % of rating`)}
+      ${k('Average, energy audit', f(au?.mw ?? mwAvg, 0), 'MW', `${f(avgPct(e, au?.mw ?? mwAvg), 0)} % of rating`, 'c-avg')}
       ${k('Load factor', f(lf, 0), '%', 'average ÷ maximum MW')}
     </div>
     ${cs.length ? `<div class="mlcks">${cs.map(c => `<div class="mlck ${c.lv}">${esc(c.t)}</div>`).join('')}</div>` : '<p class="small muted" style="margin:10px 2px 0">The maximum agrees with the energy audit: no checks raised.</p>'}`
@@ -245,8 +245,8 @@ function maxCharts(e, ym) {
   const sel = rows.findIndex(r => r.ym === ym);
   chart(box, { label: 'Maximum against the average load', labels: rows.map(r => `${MON[+r.ym.slice(5) - 1]} ${r.ym.slice(2, 4)}`), tipLabels: rows.map(r => ymLabel(r.ym)), h: 220, unit: '%', fmt: v => v.toFixed(0), sel,
     pick: i => { location.hash = `#/card/${e.id}/${rows[i].ym}`; }, ref: [{ v: 80, label: '80 %' }],
-    series: [{ name: 'Maximum, % of rating', values: rows.map(r => loadPct(el, r)), color: 'var(--a2)', type: 'bar', colorOf: v => v > 80 ? 'var(--warn)' : 'var(--a2)', fmt: v => v.toFixed(0) + ' %' },
-      { name: 'Average, % of rating', values: rows.map(r => { const a = auditAvg(el, r.ym); return a ? avgPct(e, a.mw) : null; }), color: 'var(--amber)', type: 'line', dots: true, fmt: v => v.toFixed(0) + ' %' }] });
+    series: [{ name: 'Maximum, % of rating', values: rows.map(r => loadPct(el, r)), color: 'var(--a2)', type: 'bar', role: 'max', colorOf: v => v > 80 ? 'var(--warn)' : 'var(--a2)', fmt: v => v.toFixed(0) + ' %' },
+      { name: 'Average, % of rating', values: rows.map(r => { const a = auditAvg(el, r.ym); return a ? avgPct(e, a.mw) : null; }), color: 'var(--amber)', type: 'line', role: 'avg', dots: true, fmt: v => v.toFixed(0) + ' %' }] });
 }
 
 function table(e, rows) {

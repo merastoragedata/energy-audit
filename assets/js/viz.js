@@ -1,5 +1,6 @@
 // Live energy-flow diagram (home page and sign-in).
 import { esc } from './ui.js';
+import { bayFull, split2 } from './channels.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const curve = (x1, y1, x2, y2) => { const m = (x1 + x2) / 2; return `M${x1} ${y1} C${m} ${y1} ${m} ${y2} ${x2} ${y2}`; };
@@ -20,8 +21,9 @@ function link(d, mw, max, color, rev, label) {
 export function flowSVG(mw, bal = {}, opt = {}) {
   const C = { imp: 'var(--a1)', exp: 'var(--a3)', ict: 'var(--a2)', rev: 'var(--amber)' };
   const net = (b, out) => (mw[b + (out ? 'E' : 'I')] || 0) - (mw[b + (out ? 'I' : 'E')] || 0);
-  const L4 = [['404', 'Girawali 1'], ['407', 'Girawali 2'], ['410', 'Lonikand 1'], ['413', 'Lonikand 2']];
-  const F2 = [['205', 'Ahilyanagar'], ['206', 'Bhose'], ['209', 'Shirsuphal'], ['210', 'Bhigwan'], ['211', 'Jeur 1'], ['212', 'Jeur 2']];
+  const L4 = ['404', '407', '410', '413'].map(b => [b, bayFull(b)]);
+  const F2 = ['205', '206', '209', '210', '211', '212'].map(b => [b, bayFull(b)]);
+  const ml = (x, y, n, a) => { const l = split2(n); return `<text x="${x}" y="${y - (l.length - 1) * 14}"${a ? ` text-anchor="${a}"` : ''}>${l.map((t, i) => `<tspan x="${x}" dy="${i ? 14 : 0}">${esc(t)}</tspan>`).join('')}</text>`; };
   const max = Math.max(1, ...L4.map(([b]) => Math.abs(net(b))), ...[1, 2].map(n => mw['H' + n + 'E'] || 0));
   const B4x = 310, ICx = 520, B2x = 720, Lx = 170, Fx = 860;
   const ly = [70, 140, 230, 300], iy = [150, 240], fy = [55, 110, 165, 220, 275, 330];
@@ -31,7 +33,7 @@ export function flowSVG(mw, bal = {}, opt = {}) {
   L4.forEach(([b, n], i) => {
     const v = net(b), into = v >= 0, by = 80 + i * 60;
     s += A(b, n, link(curve(Lx, ly[i], B4x, by), v, max, into ? C.imp : C.exp, !into, n + (into ? ' import' : ' export')) +
-      `<rect class="hit" x="${Lx - 130}" y="${ly[i] - 20}" width="140" height="42" rx="10"/><circle cx="${Lx}" cy="${ly[i]}" r="5" fill="${into ? C.imp : C.exp}" class="halo"/><text x="${Lx - 14}" y="${ly[i] - 3}" text-anchor="end">${esc(n)}</text>
+      `<rect class="hit" x="${Lx - 150}" y="${ly[i] - 34}" width="160" height="56" rx="10"/><circle cx="${Lx}" cy="${ly[i]}" r="5" fill="${into ? C.imp : C.exp}" class="halo"/>${ml(Lx - 14, ly[i] - 3, n, 'end')}
       <text class="v" x="${Lx - 14}" y="${ly[i] + 14}" text-anchor="end">${Math.abs(v).toFixed(0)} MW ${into ? 'in' : 'out'}</text>`);
   });
   // ICTs: 400 kV bus -> ICT -> 220 kV bus
@@ -40,14 +42,14 @@ export function flowSVG(mw, bal = {}, opt = {}) {
     const pct = opt.ictPct ? opt.ictPct[i] : null;
     s += A('ict' + n, 'ICT-' + n, link(curve(B4x + 12, iy[i], ICx - 56, iy[i]), hv, max, C.ict, hv < 0, `ICT-${n} HV`) +
       link(curve(ICx + 56, iy[i], B2x, 120 + i * 90), lv, max, C.ict, lv < 0, `ICT-${n} LV`) + `<rect x="${ICx - 56}" y="${iy[i] - 24}" width="112" height="48" rx="14" fill="var(--glass-2)" stroke="var(--a2)" stroke-opacity=".6"/>
-      <text x="${ICx}" y="${iy[i] - 4}" text-anchor="middle" style="font-weight:600;fill:var(--ink)">ICT-${n}</text>
+      <text x="${ICx}" y="${iy[i] - 4}" text-anchor="middle" style="font-weight:600;fill:var(--ink)">ICT-${n}</text><title>501 MVA 400/220 kV ICT-${n}</title>
       <text class="v" x="${ICx}" y="${iy[i] + 13}" text-anchor="middle">${hv.toFixed(0)} MW${pct != null ? ' · ' + pct.toFixed(0) + '%' : ''}</text>`);
   });
   // 220 kV feeders: export out of the bus; a feeder importing runs backwards in amber
   F2.forEach(([b, n], i) => {
     const v = (mw[b + 'E'] || 0) - (mw[b + 'I'] || 0), out = v >= 0;
     s += A(b, n, link(curve(B2x + 12, 80 + i * 44, Fx, fy[i]), v, max, out ? C.exp : C.rev, !out, n) +
-      `<rect class="hit" x="${Fx - 10}" y="${fy[i] - 20}" width="140" height="42" rx="10"/><circle cx="${Fx}" cy="${fy[i]}" r="4.5" fill="${out ? C.exp : C.rev}" class="halo"/><text x="${Fx + 14}" y="${fy[i] - 2}">${esc(n)}</text>
+      `<rect class="hit" x="${Fx - 10}" y="${fy[i] - 32}" width="146" height="52" rx="10"/><circle cx="${Fx}" cy="${fy[i]}" r="4.5" fill="${out ? C.exp : C.rev}" class="halo"/>${ml(Fx + 14, fy[i] - 2, n)}
       <text class="v" x="${Fx + 14}" y="${fy[i] + 14}">${Math.abs(v).toFixed(0)} MW${out ? '' : ' in'}</text>`);
   });
   // bus bars

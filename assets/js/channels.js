@@ -1,28 +1,28 @@
 // Bay master: one entry per pair of form columns (D..AY). idx = position after column C.
 // Shared by every module (energy audit, interruptions, outage planning).
 export const BAYS = [
-  { bay: '404', name: 'Girawali 1', volt: 400, kind: 'line', twin: '407' },
-  { bay: '407', name: 'Girawali 2', volt: 400, kind: 'line', twin: '404' },
-  { bay: '410', name: 'Lonikand 1', volt: 400, kind: 'line', twin: '413' },
-  { bay: '413', name: 'Lonikand 2', volt: 400, kind: 'line', twin: '410' },
+  { bay: '404', name: '400 kV Girawali–Karjat Ckt-1', volt: 400, kind: 'line', twin: '407' },
+  { bay: '407', name: '400 kV Girawali–Karjat Ckt-2', volt: 400, kind: 'line', twin: '404' },
+  { bay: '410', name: '400 kV Lonikand–Karjat Ckt-1', volt: 400, kind: 'line', twin: '413' },
+  { bay: '413', name: '400 kV Lonikand–Karjat Ckt-2', volt: 400, kind: 'line', twin: '410' },
   { bay: '412', name: 'Spare bay 412', volt: 400, kind: 'spare' },
   { bay: '415', name: 'Spare bay 415', volt: 400, kind: 'spare' },
-  { bay: 'H1', name: 'ICT-1 HV (403)', volt: 400, kind: 'ictHV', twin: 'H2', ict: 1 },
-  { bay: 'H2', name: 'ICT-2 HV (406)', volt: 400, kind: 'ictHV', twin: 'H1', ict: 2 },
+  { bay: 'H1', name: '501 MVA ICT-1 HV (bay 403)', volt: 400, kind: 'ictHV', twin: 'H2', ict: 1 },
+  { bay: 'H2', name: '501 MVA ICT-2 HV (bay 406)', volt: 400, kind: 'ictHV', twin: 'H1', ict: 2 },
   { bay: 'H3', name: 'ICT-3 HV (future)', volt: 400, kind: 'spare' },
   { bay: 'HS', name: 'Spare ICT 167 MVA HV', volt: 400, kind: 'spare' },
   { bay: '201', name: 'Spare bay 201', volt: 220, kind: 'spare' },
   { bay: '202', name: 'Spare bay 202', volt: 220, kind: 'spare' },
-  { bay: 'L1', name: 'ICT-1 LV (204)', volt: 220, kind: 'ictLV', twin: 'L2', ict: 1 },
-  { bay: 'L2', name: 'ICT-2 LV (203)', volt: 220, kind: 'ictLV', twin: 'L1', ict: 2 },
-  { bay: '205', name: 'Ahilyanagar', volt: 220, kind: 'feeder' },
-  { bay: '206', name: 'Bhose (Belwandi)', volt: 220, kind: 'feeder' },
-  { bay: 'BC', name: 'Bus coupler (207)', volt: 220, kind: 'coupler' },
-  { bay: 'TBC', name: 'TBC (208)', volt: 220, kind: 'coupler' },
-  { bay: '209', name: 'Shirsuphal', volt: 220, kind: 'feeder' },
-  { bay: '210', name: 'Bhigwan', volt: 220, kind: 'feeder' },
-  { bay: '211', name: 'Jeur 1', volt: 220, kind: 'feeder', twin: '212' },
-  { bay: '212', name: 'Jeur 2', volt: 220, kind: 'feeder', twin: '211' },
+  { bay: 'L1', name: '501 MVA ICT-1 LV (bay 204)', volt: 220, kind: 'ictLV', twin: 'L2', ict: 1 },
+  { bay: 'L2', name: '501 MVA ICT-2 LV (bay 203)', volt: 220, kind: 'ictLV', twin: 'L1', ict: 2 },
+  { bay: '205', name: '220 kV Karjat–Ahilyanagar', volt: 220, kind: 'feeder' },
+  { bay: '206', name: '220 kV Karjat–Bhose (Belwandi)', volt: 220, kind: 'feeder' },
+  { bay: 'BC', name: '220 kV Bus coupler (bay 207)', volt: 220, kind: 'coupler' },
+  { bay: 'TBC', name: '220 kV Transfer bus coupler (bay 208)', volt: 220, kind: 'coupler' },
+  { bay: '209', name: '220 kV Karjat–Shirsuphal', volt: 220, kind: 'feeder' },
+  { bay: '210', name: '220 kV Karjat–Bhigwan', volt: 220, kind: 'feeder' },
+  { bay: '211', name: '220 kV Karjat–Jeur Ckt-1', volt: 220, kind: 'feeder', twin: '212' },
+  { bay: '212', name: '220 kV Karjat–Jeur Ckt-2', volt: 220, kind: 'feeder', twin: '211' },
   { bay: '213', name: 'Spare bay 213', volt: 220, kind: 'spare' },
   { bay: '214', name: 'Spare bay 214', volt: 220, kind: 'spare' },
 ];
@@ -74,3 +74,19 @@ export const MAXEL = [
   { id: '211', name: '220 kV Karjat–Jeur Ckt-1', short: 'Jeur 1', grp: '220 kV lines', kind: 'l220', kv: 220, avg: ['211I', '211E'], twin: '212', sheet: /^Jeur.*1$/i },
   { id: '212', name: '220 kV Karjat–Jeur Ckt-2', short: 'Jeur 2', grp: '220 kV lines', kind: 'l220', kv: 220, avg: ['212I', '212E'], twin: '211', sheet: /^Jeur.*2$/i },
 ];
+
+// the full name of a bay, and the same split over two lines where a diagram has no room for one
+export const bayFull = b => BAYS.find(x => x.bay === b)?.name || b;
+export function split2(s, max = 16) {
+  s = String(s); if (s.length <= max) return [s];
+  let best = null;
+  for (let i = 1; i < s.length; i++) {
+    let a, b;
+    if (s[i] === ' ') { a = s.slice(0, i); b = s.slice(i + 1); }
+    else if (s[i - 1] === '–') { a = s.slice(0, i); b = s.slice(i); }
+    else continue;
+    const k = Math.max(a.length, b.length);
+    if (!best || k < best.k) best = { k, a, b };
+  }
+  return best ? [best.a, best.b] : [s];
+}

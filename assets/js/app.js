@@ -259,7 +259,7 @@ function bayTable(x, l7) {
   return `<table class="tbl"><thead><tr><th>Bay</th><th class="r">MW</th><th class="r">7-day</th><th class="r">Change</th><th>Loading</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 function twins(x) {
-  const pairs = [['404', '407', 'I', 'Girawali 1 / 2'], ['410', '413', 'E', 'Lonikand 1 / 2'], ['H1', 'H2', 'E', 'ICT-1 / ICT-2'], ['211', '212', 'E', 'Jeur 1 / 2']];
+  const pairs = [['404', '407', 'I', '400 kV Girawali–Karjat Ckt-1 / Ckt-2'], ['410', '413', 'E', '400 kV Lonikand–Karjat Ckt-1 / Ckt-2'], ['H1', 'H2', 'E', '501 MVA ICT-1 / ICT-2 HV'], ['211', '212', 'E', '220 kV Karjat–Jeur Ckt-1 / Ckt-2']];
   return pairs.map(([p, q, d, lab]) => {
     const a = x.mw[p + d] || 0, b = x.mw[q + d] || 0, s = a + b ? 100 * a / (a + b) : 50, off = Math.abs(s - 50) > 3;
     const out = S.audit.intrOf(x.date, p) || S.audit.intrOf(x.date, q);
