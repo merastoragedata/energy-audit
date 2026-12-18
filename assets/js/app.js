@@ -249,8 +249,8 @@ function homePage(main) {
     mw: { label: 'Average loading, MW', series: [{ name: 'Daily energy', values: recent.map(y => y.bal.SS.I), color: 'var(--a3)', type: 'bar', axis: 'r', fmt: v => v.toFixed(2) + ' MU' }, { name: 'Average MW', values: recent.map(y => y.loadMW), color: 'var(--amber)', type: 'line', fmt: v => v.toFixed(0) + ' MW' }],
       fmt: v => v.toFixed(0), unit: 'MW', runit: 'MU', rfmt: v => v.toFixed(1), note: 'Substation import ÷ 24 h. Fit shows the daily swing; From 0 shows its size.' },
   };
-  const show = k => { const t = T[k]; S.homeTrend = k; chart($('#trend'), { labels: labs, tipLabels: recent.map(y => fmtDate(y.date)), h: 260, sel: recent.findIndex(y => y.date === sel), pick: i => { S.sel = recent[i].date; homePage(main); wireTop(); }, fmt: v => +v.toFixed(2) + '', ...t }); $('#trendnote').textContent = t.note; $$('.seg button', main).forEach(b => b.setAttribute('aria-selected', b.dataset.k === k)); };
-  $$('.seg button', main).forEach(b => b.onclick = () => show(b.dataset.k)); show(S.homeTrend || 'ss');
+  const show = k => { const t = T[k]; S.homeTrend = k; chart($('#trend'), { labels: labs, tipLabels: recent.map(y => fmtDate(y.date)), h: 260, sel: recent.findIndex(y => y.date === sel), pick: i => { S.sel = recent[i].date; homePage(main); wireTop(); }, fmt: v => +v.toFixed(2) + '', ...t }); $('#trendnote').textContent = t.note; $$('.seg[aria-label=Trend] button', main).forEach(b => b.setAttribute('aria-selected', b.dataset.k === k)); };
+  $$('.seg[aria-label=Trend] button', main).forEach(b => b.onclick = () => show(b.dataset.k)); show(S.homeTrend || 'ss');
   $$('.kpi[data-k]', main).forEach(c => { const go = () => { S.homeTrend = c.dataset.k; show(c.dataset.k); $('#trend').closest('.card').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'center' }); }; c.onclick = go; c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }; });
 }
 function bayTable(x, l7) {

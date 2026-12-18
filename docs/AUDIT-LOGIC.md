@@ -212,3 +212,8 @@ Finds the smallest set of changes that settles all losses, considering every fac
 - **Monthly view**: month losses (substation, buses, ICT) with 12-month sparklines, the month's balance, the assistant's notes for the month (loss against usual and the month before, days over 2 %, missing days, highest maximum and busiest average element, maximum-loading checks), the days of the month coloured by loss (tap to open the day), the energy flow averaged over the month, a 12-month trend (tap a month), the loading table of ICTs and lines (average from the energy audit, maximum from the register, load factor, all-time maximum, with the Average / Maximum switch), bay loading against the month before, ICT average and maximum loading, and the twin circuits.
 - **Daily view** as before, with "<month> so far" beside the day's notes and the month's maximum on each ICT.
 - On phones the bottom bar is Home, Enter, Reports, Downloads, More; Energy flow is under More.
+
+## 20. Graph axis in thirds
+
+- Every portal graph and sparkline starts its axis at zero and cuts it in thirds of the normal value (the median size of the values shown): ⅓, ⅔, the normal value, then a third more, and so on, ending one third above the highest value (at least ⅓ above normal). A steady reading draws as a steady line near the normal mark; a change shows by how many thirds it moves. Below zero the same thirds run downwards. Far outliers are clipped and marked with an arrow.
+- "Zoom" on each graph switches to the old fitted axis for close inspection; the choice is kept in the browser. Downloaded PDFs already start at zero.

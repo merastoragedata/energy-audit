@@ -7,8 +7,8 @@ import { lv, lvToggle, bindLv } from './lv.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ok = v => v != null && Number.isFinite(v);
 const q = (s, p) => { const i = (s.length - 1) * p, lo = Math.floor(i), hi = Math.ceil(i); return s[lo] + (s[hi] - s[lo]) * (i - lo); };
-const AXIS_KEY = 'kea.axis';
-export const axisPref = () => localStorage.getItem(AXIS_KEY) || 'fit';
+const AXIS_KEY = 'kea.axis3';
+export const axisPref = () => localStorage.getItem(AXIS_KEY) || 'third';
 
 // round tick step: 1, 2, 2.5, 5 × 10^n
 function nice(lo, hi, n = 5) {
@@ -24,9 +24,26 @@ function nice(lo, hi, n = 5) {
  * fit: the middle 90 % of the values (5th–95th percentile once there are 12 or more), padded; values outside are clipped and marked.
  * zero: from zero (or the lowest negative value) to the highest value.
  */
+/**
+ * Thirds: the axis starts at zero and is cut in thirds of the normal value (the median size of the values):
+ * ⅓, ⅔, the normal value, then a third more, and on, one third past the highest value. A steady reading
+ * therefore draws as a steady line near the normal mark, and a real change shows by how many thirds it moves.
+ */
+function thirds(v, extra = []) {
+  const abs = v.map(Math.abs).filter(x => x > 0).sort((a, b) => a - b), n = abs.length ? q(abs, 0.5) : 1, st = n / 3;
+  let hi = v.length >= 12 ? q(v, 0.95) : v.at(-1), lo = v.length >= 12 ? q(v, 0.05) : v[0];
+  if (v.at(-1) <= hi + n * 0.5) hi = v.at(-1);
+  if (v[0] >= lo - n * 0.5) lo = v[0];
+  for (const e of extra) if (ok(e) && e <= hi + st && e >= lo - st) { hi = Math.max(hi, e); lo = Math.min(lo, e); }   // a reference close to the data, not a far band edge
+  const hk = Math.max(4, Math.floor(hi / st + 1e-9) + 1), lk = lo < 0 ? -(Math.floor(-lo / st + 1e-9) + 1) : 0;
+  let ticks = []; for (let k = lk; k <= hk; k++) ticks.push(+(k * st).toPrecision(12));
+  if (ticks.length > 10) ticks = ticks.filter((t, i) => (i + lk) % 3 === 0 || i === ticks.length - 1);
+  return { lo: lk * st, hi: hk * st, step: st, ticks, normal: n };
+}
 function domain(vals, mode, extra = []) {
   const v = vals.filter(ok).sort((a, b) => a - b);
   if (!v.length) return nice(0, 1);
+  if (mode === 'third') return thirds(v, extra);
   if (mode === 'zero') return nice(Math.min(0, v[0], ...extra), Math.max(0, v.at(-1), ...extra));
   let lo = v.length >= 12 ? q(v, 0.05) : v[0], hi = v.length >= 12 ? q(v, 0.95) : v.at(-1);
   // keep a real outlier test: only clip a value that is far from the band (more than half the band width away)
@@ -55,7 +72,7 @@ let uid = 0;
  *   series: [{ name, values, color, type: 'line'|'area'|'bar'|'range', axis: 'l'|'r', fmt, lo, hi (for range) }]
  *   unit / runit: axis units, fmt / rfmt: tick formatters
  *   band: [lo, hi] good band on the left axis; ref: [{ v, label }] reference lines on the left axis
- *   axis: 'fit' | 'zero' (default: the user's last choice); toggle: show the Fit / From zero switch
+ *   axis: 'third' | 'fit' | 'zero' (default: the user's last choice, thirds at first); toggle: show the Thirds / Zoom switch
  *   h: height in px; pick(i): called when a point is clicked; sel: index to mark
  *   A 'bar' series is drawn as a smooth curve with a dot at each value (colorOf colours the dot);
  *   give it bars: true, or the chart bars: true, to keep real bars.
@@ -150,7 +167,7 @@ function draw(el) {
   s += `<line class="xh" x1="0" x2="0" y1="${P.t}" y2="${P.t + ih}"/>`;
   const legend = c.series.filter(x => x.name).map(x => `<span><i style="background:${x.color}${x.type === 'range' ? ';opacity:.35;height:8px' : ''}"></i>${esc(x.name)}</span>`).join('');
   const lvt = roles ? lvToggle() : '';
-  const tg = c.toggle === false ? lvt : lvt + `<div class="ch-tg" role="group" aria-label="Y axis"><button data-ax="fit" aria-pressed="${mode === 'fit'}" title="Scale the axis to the data, so day-to-day changes show">Fit</button><button data-ax="zero" aria-pressed="${mode === 'zero'}" title="Start the axis at zero, to compare sizes">From 0</button></div>`;
+  const tg = c.toggle === false ? lvt : lvt + `<div class="ch-tg" role="group" aria-label="Y axis"><button data-ax="third" aria-pressed="${mode === 'third'}" title="Axis from zero in thirds of the normal value">Thirds</button><button data-ax="fit" aria-pressed="${mode === 'fit'}" title="Zoom in on the data, so the smallest changes show">Zoom</button></div>`;
   const tgw = lvt && c.toggle !== false ? `<div class="ch-tgs">${tg}</div>` : tg;
   el.innerHTML = `<div class="ch-hd">${legend ? `<div class="ch-lg">${legend}</div>` : '<span></span>'}${tgw}</div><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(c.label || 'Chart')}" tabindex="0">${s}</svg><div class="ch-tip" aria-live="polite"></div>`;
   const svg = el.querySelector('svg'), xh = el.querySelector('.xh'), tip = el.querySelector('.ch-tip');
@@ -237,7 +254,7 @@ export function balanceBars(inParts, outParts, { unit = 'MU', dp = 3 } = {}) {
 export function spark(vals, { color = 'var(--a1)', h = 40, band } = {}) {
   const v = vals.map(x => ok(x) ? x : null), s = v.filter(ok);
   if (s.length < 2) return '';
-  const W = 200, srt = [...s].sort((a, b) => a - b), lo = srt.length >= 12 ? q(srt, .03) : srt[0], hi = srt.length >= 12 ? q(srt, .97) : srt.at(-1), r = hi - lo || 1;
+  const W = 200, srt = [...s].sort((a, b) => a - b), dm = thirds(srt), lo = dm.lo, hi = dm.hi, r = hi - lo || 1;
   const Y = x => h - 4 - (clamp(x, lo, hi) - lo) / r * (h - 8), X = i => i * W / (v.length - 1);
   const pts = v.map((x, i) => x == null ? null : [X(i), Y(x)]).filter(Boolean), d = smooth(pts);
   const id = 'sp' + (++uid);
