@@ -114,7 +114,7 @@ export function top(title, sub, extra = '') {
   const dark = document.documentElement.dataset.theme === 'dark';
   return `<header class="top"><button class="btn ghost sm menu-btn" id="menu" aria-label="Menu">${icon('menu')}</button>
     <div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="sp"></div>${extra}
-    <span class="pill" title="Data source"><span class="dot"></span>${store.demo ? 'Demo data' : esc(S.target || 'Live')}</span>
+    <span class="pill" title="${store.demo ? 'Demo data' : `${S.original ? 'Original readings from ' + esc(S.original) : 'Readings from ' + esc(S.target || 'the sheet')}${store.localOnly ? ' · changes are kept in this browser, the sheet is not written' : ''}`}"><span class="dot"></span>${store.demo ? 'Demo data' : `${S.original ? 'Original data' : esc(S.target || 'Live')}${store.localOnly ? ` · this device${S.local ? ` (${S.local})` : ''}` : ''}`}</span>
     <button class="btn sm" id="ask" title="Ask or jump (Ctrl+K)">${icon('search')}<span>Ask</span><span class="kbd">Ctrl K</span></button>
     <button class="btn ghost sm" id="motion" aria-label="Animations on or off" title="Animations ${document.documentElement.dataset.motion === 'off' ? 'off' : 'on'}" aria-pressed="${document.documentElement.dataset.motion !== 'off'}">${icon('spark')}</button>
     <button class="btn ghost sm" id="theme" aria-label="Switch theme">${icon(dark ? 'sun' : 'moon')}</button></header>`;

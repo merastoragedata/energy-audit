@@ -10,6 +10,10 @@
  *   TOKEN_SECRET any long random text (signs session tokens)
  *   TARGET_SHEET optional: tab name to write to (default "Form Responses 2").
  *                Set it to a copy of the tab for the trial period.
+ *   ORIGINAL_SHEET optional: the untouched copy of the tab kept before any correction
+ *                (default: the first tab whose name starts "FR2 backup"). When the portal
+ *                asks for the original data, every row that copy holds is read from it,
+ *                and rows added since come from the live tab. Nothing is written to it.
  */
 var FORM_TAB = 'Form Responses 2';
 var FIRST_COL = 4;          // column D = first reading
@@ -38,7 +42,7 @@ function doPost(e) {
     var user = verify_(req.token);
     if (!user) return json_({ ok: false, error: 'Session expired. Please sign in again.', auth: true });
     switch (a) {
-      case 'data': return json_(data_(user));
+      case 'data': return json_(data_(user, req.original));
       case 'save':
         lock.waitLock(20000);
         return json_(save_(user, req));
@@ -154,9 +158,22 @@ function users_(user, req) {
 }
 
 /* ---------- read ---------- */
-function data_(user) {
+function original_() {
+  var name = prop_('ORIGINAL_SHEET');
+  if (name) return ss_().getSheetByName(name);
+  var all = ss_().getSheets();
+  for (var i = 0; i < all.length; i++) if (/^FR2 backup/i.test(all[i].getName())) return all[i];
+  return null;
+}
+function data_(user, original) {
   var sh = target_(), last = sh.getLastRow();
   var v = sh.getRange(1, 1, last, FIRST_COL - 1 + N_READ).getValues();
+  var org = original ? original_() : null, orgName = '';
+  if (org) {   // the original copy: same rows in the same places; newer rows stay from the live tab
+    var ov = org.getRange(1, 1, Math.min(org.getLastRow(), last), FIRST_COL - 1 + N_READ).getValues();
+    for (var k = 1; k < ov.length; k++) v[k] = ov[k];
+    orgName = org.getName();
+  }
   var rows = [];
   for (var i = 1; i < v.length; i++) {
     var d = v[i][2];
@@ -166,7 +183,7 @@ function data_(user) {
   }
   return { ok: true, user: user, rows: rows, header: v[0].slice(FIRST_COL - 1).map(String),
     settings: readTab_('settings').rows, interruptions: readTab_('intr').rows, flags: readTab_('flags').rows, plan: readTab_('plan').rows, maxload: readMaxLoad_(),
-    target: sh.getName(), form: formInfo_(sh) };
+    target: sh.getName(), original: orgName, form: formInfo_(sh) };
 }
 // Title, description and each question's help text from the Google Form linked to this sheet,
 // so the portal shows users the same guidance the form shows. Cached for six hours.

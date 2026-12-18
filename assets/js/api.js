@@ -9,7 +9,17 @@ export const store = {
   get token() { return sessionStorage.getItem(LS.token) || ''; }, set token(v) { v ? sessionStorage.setItem(LS.token, v) : sessionStorage.removeItem(LS.token); },
   get user() { try { return JSON.parse(sessionStorage.getItem(LS.user)); } catch { return null; } }, set user(v) { v ? sessionStorage.setItem(LS.user, JSON.stringify(v)) : sessionStorage.removeItem(LS.user); },
   get demo() { return sessionStorage.getItem(LS.demo) === '1'; }, set demo(v) { sessionStorage.setItem(LS.demo, v ? '1' : '0'); },
+  // Until the user says otherwise: show the sheet's original readings, and keep every change in this browser only.
+  get localOnly() { return localStorage.getItem('kea.localOnly') !== '0'; }, set localOnly(v) { localStorage.setItem('kea.localOnly', v ? '1' : '0'); },
+  get original() { return localStorage.getItem('kea.original') !== '0'; }, set original(v) { localStorage.setItem('kea.original', v ? '1' : '0'); },
 };
+const JK = 'kea.localJournal';
+export const journal = {
+  get() { try { return JSON.parse(localStorage.getItem(JK)) || []; } catch { return []; } },
+  add(e) { const j = this.get(); j.push(e); localStorage.setItem(JK, JSON.stringify(j)); },
+  clear() { localStorage.removeItem(JK); },
+};
+const WRITES = new Set(['save', 'saveInterruptions', 'resolveFlag', 'saveSettings', 'saveMaxLoad', 'savePlan']);
 
 async function call(action, body = {}) {
   if (!store.url) throw new Error('Data service is not connected.');
@@ -27,10 +37,10 @@ const demo = {
     const saved = sessionStorage.getItem('kea.demoDb');
     this.db = saved ? JSON.parse(saved) : { rows: demoRows(), log: [], flags: [], intr: [], plan: [], settings: [], users: [{ name: 'Admin', role: 'Admin', active: true }, { name: 'Operator', role: 'Operator', active: true }, { name: 'Engineer', role: 'Engineer', active: true }] };
   },
-  persist() { sessionStorage.setItem('kea.demoDb', JSON.stringify(this.db)); },
-  async handle(action, b) {
-    this.init(); await new Promise(r => setTimeout(r, 250));
-    const db = this.db, u = store.user || { name: 'Admin', role: 'Admin' };
+  persist() { if (!this.ext) sessionStorage.setItem('kea.demoDb', JSON.stringify(this.db)); },
+  async handle(action, b, ext, user) {
+    if (ext) this.ext = true; else { this.ext = false; this.init(); await new Promise(r => setTimeout(r, 250)); }
+    const db = ext || this.db, u = user || store.user || { name: 'Admin', role: 'Admin' };
     const stamp = () => new Date().toISOString();
     switch (action) {
       case 'data': if (!db.maxload) { db.maxload = demoMax(db.rows); this.persist(); } return { ok: true, user: u, maxload: db.maxload, rows: db.rows, settings: { rows: db.settings }, interruptions: { rows: db.intr }, flags: { rows: db.flags }, plan: { rows: db.plan }, target: 'Demo data (this browser only)' };
@@ -62,5 +72,30 @@ export const api = {
     const j = await call('login', { name, pin }); store.token = j.token; store.user = j.user; return j.user;
   },
   logout() { store.token = ''; store.user = null; sessionStorage.removeItem('kea.demoDb'); },
-  run(action, body = {}) { return store.demo ? demo.handle(action, body) : call(action, body); },
+  run(action, body = {}) { return store.demo ? demo.handle(action, body) : store.localOnly ? local(action, body) : call(action, body); },
 };
+
+// ----- local mode: the sheet is read, never written; the user's changes live in this browser -----
+let LDB = null;
+const dbOf = j => ({ rows: j.rows || [], settings: [...(j.settings?.rows || j.settings || [])], intr: [...(j.interruptions?.rows || j.interruptions || [])], flags: [...(j.flags?.rows || j.flags || [])],
+  plan: [...(j.plan?.rows || j.plan || [])], maxload: [...(j.maxload || [])], log: [], users: [] });
+async function local(action, body) {
+  if (action === 'data') {
+    const j = await call('data', { original: store.original }), db = dbOf(j), J = journal.get();
+    db.rows = db.rows.map(r => ({ ...r, vals: [...r.vals] }));
+    for (const e of J) await demo.handle(e.action, e.body, db, e.user);
+    demo.ext = false; LDB = db;
+    return { ...j, rows: db.rows, settings: { rows: db.settings }, interruptions: { rows: db.intr }, flags: { rows: db.flags }, plan: { rows: db.plan }, maxload: db.maxload, local: J.length };
+  }
+  if (WRITES.has(action)) {
+    const u = store.user || { name: 'Admin', role: 'Admin' };
+    if (!LDB) await local('data');
+    const res = await demo.handle(action, body, LDB, u); demo.ext = false;
+    if (res.ok) journal.add({ action, body, user: u, t: new Date().toISOString() });
+    return res;
+  }
+  if (action === 'log') { const j = await call('log', body), mine = journal.get().filter(e => e.action === 'save').flatMap(e => Object.entries(e.body.values || {}).map(([i, v]) => ({ Time: e.t, User: e.user.name + ' (this browser)', Action: 'edit', Date: e.body.date, Cell: 'col ' + i, 'Old value': '', 'New value': v, Reason: (e.body.reasons || {})[i] || e.body.note || '' })));
+    return { ...j, rows: [...(j.rows || []), ...mine] }; }
+  if (action === 'users' && body.op !== 'list') return { ok: false, error: 'Changes are kept in this browser for now; user accounts are changed only on the sheet. Turn off "Keep changes in this browser" first.' };
+  return call(action, body);
+}

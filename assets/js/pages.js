@@ -1,5 +1,5 @@
 // Review queue, monthly report, interruptions register, outage planning, admin.
-import { api, store } from './api.js';
+import { api, store, journal } from './api.js';
 import { fmt, fmtDate, addDays, iso, DEFAULTS } from './engine.js';
 import { CHANNELS, BAYS, AUDIT_BAYS, BALANCES, INTERRUPTION_TYPES } from './channels.js';
 import { $, $$, esc, icon, toast, modal, download, sparkline } from './ui.js';
@@ -188,7 +188,16 @@ export async function adminPage(main) {
      <div class="row" style="grid-column:1/-1;justify-content:flex-end"><button class="btn pri">Save settings</button></div></form></section></div>
   <section class="card" style="margin-bottom:16px"><h3>${icon('bolt')} Data service</h3><div class="row"><input id="url" style="flex:1;min-width:260px" value="${esc(store.url)}" placeholder="Apps Script web app URL"><button class="btn" id="su">Save URL</button></div>
     <p class="small muted">Writing to: <b>${store.demo ? 'demo data in this browser' : esc(S.target)}</b>. The URL is kept in this browser only. Set TARGET_SHEET in Script properties to write to a copy during a trial.</p></section>
+  ${store.demo ? '' : `<section class="card" style="margin-bottom:16px"><h3>${icon('lock')} What the portal shows and where changes go</h3>
+    <label class="row" style="gap:10px;margin:6px 0"><input type="checkbox" id="mo" ${store.original ? 'checked' : ''}> <span><b>Original data.</b> Read the readings as they were before the portal's corrections${S.original ? ` (from the untouched copy "${esc(S.original)}")` : ''}. Days added since come from the live tab.</span></label>
+    <label class="row" style="gap:10px;margin:6px 0"><input type="checkbox" id="ml" ${store.localOnly ? 'checked' : ''}> <span><b>Keep changes in this browser.</b> Saves, interruptions, settings and maximum loading stay on this device; the Google Sheet is not written.</span></label>
+    <div class="row" style="margin-top:8px"><span class="small muted">${journal.get().length} change${journal.get().length === 1 ? '' : 's'} kept on this device.</span><span class="sp"></span><button class="btn sm" id="mx" ${journal.get().length ? '' : 'disabled'}>Discard them</button></div></section>`}
   <section class="card"><h3>${icon('clock')} Change log<span class="sp"></span><span class="small muted">last 500 entries</span></h3><div id="log"><div class="skeleton" style="height:160px"></div></div></section>`;
+  if (!store.demo) {
+    $('#mo').onchange = async e => { store.original = e.target.checked; await reload(); route(); };
+    $('#ml').onchange = async e => { if (!e.target.checked && !confirm(`Write to the Google Sheet?\n\nFrom now on, saves from this browser go to the sheet. The ${journal.get().length} change(s) kept on this device are not sent; they stay here until discarded.`)) { e.target.checked = true; return; } store.localOnly = e.target.checked; await reload(); route(); };
+    $('#mx').onclick = async () => { if (!confirm('Discard the changes kept on this device? The portal goes back to the readings in the sheet.')) return; journal.clear(); await reload(); route(); };
+  }
   $('#su').onclick = () => { store.url = $('#url').value.trim(); toast('Saved. Sign in again to use it.', 'good'); };
   $('#fs').onsubmit = async e => { e.preventDefault(); const v = Object.fromEntries([...new FormData(e.target)].map(([k, x]) => [k, +x]));
     if (Object.values(v).some(x => !Number.isFinite(x))) return toast('Every setting must be a number.', 'bad');

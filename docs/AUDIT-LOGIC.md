@@ -198,3 +198,9 @@ Finds the smallest set of changes that settles all losses, considering every fac
 - **Average / Maximum switch.** One preference for the whole portal (kept in the browser). It hides or shows the average loading (from the energy audit) and the maximum loading (from the register) on the Energy flow page (table columns and trend), the report card, the Maximum loading pages, and in the downloads: the flow and loading report, the element report's loading page, the Maximum loading report, and their Excel files. At least one stays on; the load factor needs both.
 - **Full bay names** everywhere, e.g. "400 kV Girawali–Karjat Ckt-1", "220 kV Karjat–Bhose (Belwandi)", "501 MVA 400/220 kV ICT-1". In the flow diagrams a name that does not fit goes on two lines. Excel sheet names are cut to 31 characters without the characters Excel forbids.
 - **Tables** have a line between columns. Inside a scrolling table, numbers and headings do not wrap; text wraps only when a table has no room otherwise.
+
+## 18. Original data and changes kept in the browser
+
+- **Original data (on by default).** The portal asks the data service for the readings as they were before the portal's corrections. The service reads every row that the untouched copy of `Form Responses 2` holds (Script property `ORIGINAL_SHEET`, or the first tab named "FR2 backup …") and takes newer days from the live tab. The copy is only read.
+- **Keep changes in this browser (on by default).** Saves, interruptions, flags, settings, the outage plan and maximum loading are kept on this device and laid over the sheet's data each time it loads; the Google Sheet is not written. User accounts cannot be changed in this mode. The top bar shows "Original data · this device (n)", n being the changes kept here.
+- Admin → "What the portal shows and where changes go" turns either off, or discards the changes on this device. Turning off "keep in this browser" asks first, and the kept changes are not sent to the sheet.
