@@ -192,7 +192,8 @@ html[data-motion=off] .ch .ar{opacity:1}
 .sheet-me{display:flex;align-items:center;gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line);flex-wrap:wrap}
 
 /* ---------- responsive ---------- */
-@media (max-width:1400px){.grid.g5{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:1400px) and (min-width:1201px){.grid.g5{grid-template-columns:repeat(5,minmax(0,1fr))}.grid.g5 .kpi .val{font-size:30px}}
+@media (max-width:1200px){.grid.g5{grid-template-columns:repeat(6,minmax(0,1fr))}.grid.g5>.kpi{grid-column:span 2}.grid.g5>.kpi:nth-child(n+4){grid-column:span 3}}
 @media (max-width:1200px){.rc-hd{grid-template-columns:1fr}
   .ab-tools .btn{min-height:34px}}
 @media (max-width:1200px) and (min-width:861px){.actbar{bottom:12px}}
@@ -215,7 +216,7 @@ html[data-motion=off] .ch .ar{opacity:1}
   .top .sp{display:none}
   .grid{gap:12px}
   .grid.g5,.g4{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .grid.g5>.kpi:last-child{grid-column:1/-1}
+  .grid.g5>.kpi{grid-column:auto!important}.grid.g5>.kpi:last-child{grid-column:1/-1!important}
   .card{padding:14px 15px;border-radius:14px}
   .kpi .val{font-size:24px}
   .kpi .foot{font-size:12.5px}
@@ -537,3 +538,30 @@ h3 .lvt{margin-left:8px}
 .main .scroll table:not(.xl):not(.intr) td:not(.l):not(.wrap){white-space:nowrap}
 .main .scroll table:not(.xl):not(.intr) th{white-space:nowrap}
 .main table:not(.xl) :is(td,th).wrap,.main table:not(.xl) td:has(.mlck,.insights,textarea,select,input),.main table:not(.xl) td.why{white-space:normal!important}
+/* home: the period bar and its pickers */
+.pbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 16px;margin-bottom:12px}
+.pbar .seg button{min-height:40px;padding:0 18px;font-weight:600}
+.pnav{display:flex;align-items:center;gap:6px;flex:1;justify-content:center}
+.pnav .nav{min-width:44px;min-height:44px;font-size:22px;line-height:1}
+.pcur{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:0 18px;font-size:17px}
+.pcur b{font-weight:700;color:var(--ink)}
+.ppick{margin-bottom:14px;animation:rise .35s var(--ease-out) both}
+.mpk .mph{display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:10px;font-size:18px}
+.mpg{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.mpc{all:unset;cursor:pointer;display:grid;gap:2px;justify-items:center;padding:10px 4px;border-radius:12px;border:1px solid var(--line);background:var(--glass-hi);text-align:center}
+.mpc b{font-size:15px;color:var(--ink)}.mpc .num{font-size:13px;font-weight:600}.mpc small{font-size:11.5px;color:var(--muted)}
+.mpc.good{background:color-mix(in srgb,var(--good) 16%,transparent);border-color:color-mix(in srgb,var(--good) 40%,transparent)}
+.mpc.warn{background:color-mix(in srgb,var(--warn) 20%,transparent);border-color:color-mix(in srgb,var(--warn) 45%,transparent)}
+.mpc.bad{background:color-mix(in srgb,var(--bad) 18%,transparent);border-color:var(--bad)}
+.mpc.miss{opacity:.4;cursor:default}
+.mpc.sel{outline:2.5px solid var(--a1);outline-offset:1px}
+.mpc:focus-visible{outline:2.5px solid var(--a3)}
+.msf-g{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.msf-g>div{display:grid;gap:2px;padding:10px 12px;border-radius:12px;background:var(--glass-hi);border:1px solid var(--line)}
+.msf-g .lab{font-size:13px;color:var(--muted);font-weight:600}.msf-g b{font-size:24px}.msf-g b small{font-size:14px}
+.hm-days .hc{all:unset;cursor:pointer;display:grid;place-items:center;height:34px;border-radius:7px;font-size:13px;font-weight:600;border:1px solid var(--line);background:var(--glass-hi)}
+.hm-days .hc.g{background:color-mix(in srgb,var(--good) 22%,transparent)}.hm-days .hc.w{background:color-mix(in srgb,var(--warn) 26%,transparent)}.hm-days .hc.b{background:color-mix(in srgb,var(--bad) 30%,transparent);border-color:var(--bad)}
+.hm-days .hc.na{opacity:.55}.hm-days .hc.fut{opacity:.25;cursor:default;border-style:dotted}
+.hm-days .hc:not(.fut):hover{outline:2px solid var(--a1)}
+.ictl .c-avg .ld,.ictl .c-max .ld{margin:4px 0}
+@media (max-width:860px){.pbar{gap:10px}.pbar .seg{width:100%;display:grid;grid-template-columns:1fr 1fr}.pnav{width:100%}.pcur{flex:1;justify-content:center;font-size:15px;padding:0 10px}.mpg{grid-template-columns:repeat(3,1fr)}}

@@ -13,7 +13,10 @@ import { reviewPage, reportPage, intrPage, planPage, adminPage } from './pages.j
 import { cardsPage, cardPage } from './card.js';
 import { settlePage } from './settle.js';
 import { downloadsPage } from './download.js';
-import { maxloadPage } from './maxload.js';
+import { maxloadPage, rowAt, checks, loadPct } from './maxload.js';
+import { MAXEL } from './channels.js';
+import { monthX, loadingRows, ymShift, avgPct, avgMW } from './flowdata.js';
+import { lvToggle, bindLv } from './lv.js';
 
 const app = $('#app');
 const NAV = [
@@ -98,8 +101,8 @@ function shell() {
   $('#logout').onclick = () => { api.logout(); location.hash = ''; loginPage(); };
   badges();
 }
-const TABS = [{ id: 'home', label: 'Home', ic: 'home' }, { id: 'entry', label: 'Enter', ic: 'edit' }, { id: 'cards', label: 'Reports', ic: 'cards' }, { id: 'sld', label: 'Flow', ic: 'sld' }, { id: 'more', label: 'More', ic: 'menu' }];
-const TAB_OF = { home: 'home', entry: 'entry', cards: 'cards', card: 'cards', report: 'cards', sld: 'sld' };
+const TABS = [{ id: 'home', label: 'Home', ic: 'home' }, { id: 'entry', label: 'Enter', ic: 'edit' }, { id: 'cards', label: 'Reports', ic: 'cards' }, { id: 'downloads', label: 'Downloads', ic: 'download' }, { id: 'more', label: 'More', ic: 'menu' }];
+const TAB_OF = { home: 'home', entry: 'entry', cards: 'cards', card: 'cards', report: 'cards', downloads: 'downloads' };
 function moreSheet() {
   const close = modal(`<div class="sheet"><div class="grab" aria-hidden="true"></div><h3>All pages</h3><div class="sheet-g">${NAV.filter(n => n.id && (!n.admin || isAdmin())).map(n => `<a href="#/${n.id}" data-close>${icon(n.ic)}<span>${n.label}</span>${n.badge && n.badge() ? `<b class="soon">${n.badge()}</b>` : ''}</a>`).join('')}</div>
     <div class="sheet-me"><div class="avatar">${esc(S.user.name[0] || '?')}</div><div style="flex:1"><b>${esc(S.user.name)}</b><div class="muted small">${esc(S.user.role)}</div></div><button class="btn sm" id="sh-theme">${icon('moon')} Theme</button><button class="btn sm" id="sh-out">${icon('out')} Sign out</button></div></div>`, card => {
@@ -156,6 +159,7 @@ export const lossCls = l => l == null ? 'bad' : Math.abs(l) < 1 ? 'good' : Math.
 function homePage(main) {
   const a = S.audit;
   if (!a.dates.length) { main.innerHTML = top('Overview') + `<div class="card empty">No readings yet. <a href="#/entry">Enter the first day</a>.</div>`; return; }
+  if ((S.homeMode || 'month') === 'month') return homeMonth(main);
   const last = a.dates.at(-1), sel = S.sel && a.has(S.sel) ? S.sel : last, x = a.day(sel);
   const miss = a.missingDates(), dups = a.dupDates().filter(d => d >= addDays(last, -60));
   const recent = a.dates.slice(-30).map(d => a.day(d)).filter(Boolean);
@@ -175,6 +179,7 @@ function homePage(main) {
   (miss.length ? `<div class="alert" role="alert">${icon('alert')}<div><b>${miss.length} date${miss.length > 1 ? 's are' : ' is'} not entered.</b> The audit for these days and the day after each cannot be finished until they are entered.
      <div class="chips">${miss.map(d => `<a class="chip" href="#/entry/${d}">${fmtDate(d)}</a>`).join('')}</div></div></div>` : '') +
   (dups.length ? `<div class="banner">${icon('info')}<span>${dups.length} recent date${dups.length > 1 ? 's have' : ' has'} more than one row in the form. The first row is used; correct a reading in the first row. ${dups.slice(-4).map(fmtDate).join(', ')}</span></div>` : '') +
+  periodBar('day', sel) +
   `<div class="hero stagger">
     <section class="card lead ai-card" aria-label="Audit assistant">
       <div class="eyebrow"><span class="orb lg" aria-hidden="true"></span>Audit assistant · ${fmtDate(sel)}</div>
@@ -205,9 +210,8 @@ function homePage(main) {
     ${kpi('Average loading', x.loadMW, ldCh == null ? 'Substation import ÷ 24 h' : `${ldCh >= 0 ? '▲' : '▼'} ${Math.abs(ldCh).toFixed(1)} % on 7-day (${l7.loadMW.toFixed(0)} MW)`, spark(series(y => y.loadMW), { color: 'var(--amber)' }), '', 'MW', 0, 'mw')}
   </div>
   <div class="grid g21 home-pick" style="margin-bottom:18px">
-    <section class="card calcard" aria-label="Pick a day"><h3>${icon('cal')} Daily substation loss<span class="sp"></span><span class="muted small">pick a day</span></h3><div id="cal2"></div>
-      <div class="row small muted calkey"><span class="status good">under 1 %</span><span class="status warn">1–2 %</span><span class="status bad">2 % +</span><span class="status miss">not entered</span></div></section>
     <section class="card"><h3>${icon('spark')} What I noticed<span class="sp"></span><span class="muted small">${fmtDate(sel)}</span></h3><ul class="insights" id="ins"></ul></section>
+    ${monthSoFar(sel)}
   </div>
   <section class="card flow" style="margin-bottom:18px" aria-label="Energy flow">
     <h3>${icon('bolt')} Energy flow · average MW on ${fmtDate(sel)}<span class="sp"></span>
@@ -222,13 +226,14 @@ function homePage(main) {
     <section class="card"><h3>${icon('report')} Bay loading · ${fmtDate(sel)}<span class="sp"></span><span class="muted small">average MW vs 7-day average</span></h3><div class="scroll" style="max-height:460px">${bayTable(x, l7)}</div></section>
     <section class="card"><h3>${icon('bolt')} ICT loading <span class="sp"></span><span class="muted small">${fmtDate(sel)}</span></h3>
       <div class="ictl">${x.ictPct.map((p, i) => `<a class="ictl-r" href="#/card/ict${i + 1}/${sel.slice(0, 7)}"><div class="row" style="justify-content:space-between"><b>ICT-${i + 1}</b><span class="num">${x.ictMW[i].toFixed(0)} MW · <b>${p.toFixed(0)} %</b></span></div>
-        <div class="ld"><i style="width:${Math.max(0, Math.min(100, p))}%" class="${p > 90 ? 'bad' : p > 80 ? 'warn' : ''}"></i><span class="m80" title="80 % of rating"></span></div><div class="small muted">loading on 501 MVA · mark at 80 %</div></a>`).join('')}</div>
+        <div class="ld"><i style="width:${Math.max(0, Math.min(100, p))}%" class="${p > 90 ? 'bad' : p > 80 ? 'warn' : ''}"></i><span class="m80" title="80 % of rating"></span></div><div class="small muted">loading on 501 MVA · mark at 80 %${(() => { const r = rowAt('ict' + (i + 1), sel.slice(0, 7)), q = r ? loadPct(MAXEL[i], r) : null; return q != null ? ` · month maximum <b class="${q > 80 ? 'warn-t' : ''}">${q.toFixed(0)} %</b>${r.date ? ' on ' + fmtDate(r.date) : ''}` : ''; })()}</div></a>`).join('')}</div>
       <div class="small muted" style="margin-top:12px">ICT loss ${x.ict.loss == null ? '–' : x.ict.loss.toFixed(2) + ' %'} · ${x.ict.lossMU.toFixed(3)} MU</div>
       <h3 style="margin-top:18px">${icon('users')} Twin circuits · share of the pair</h3><div class="grid g2t">${twins(x)}</div>
       ${upcoming.length ? `<h3 style="margin-top:16px">${icon('cal')} Planned outages</h3>${upcoming.map(p => `<div class="small" style="padding:4px 0">${esc(BAYS.find(b => b.bay === p.Bay)?.name || p.Bay)} · ${esc(String(p.From).replace('T', ' '))} <span class="status ${p.Status === 'Approved' ? 'good' : 'info'}">${esc(p.Status)}</span></div>`).join('')}` : ''}
     </section>
   </div>`;
-  calendar2(sel);
+  wirePeriod(main, 'day', sel);
+  $('#tomonth').onclick = e => { e.preventDefault(); S.homeMode = 'month'; S.homeYm = sel.slice(0, 7); homePage(main); wireTop(); };
   main.querySelectorAll('[data-count]').forEach(el => countUp(el, el.dataset.count === '' ? null : +el.dataset.count, +el.dataset.dp, 1200));
   typewrite($('#say'), say, 10);
   $('#askh').onclick = palette;
@@ -262,12 +267,198 @@ function twins(x) {
   const pairs = [['404', '407', 'I', '400 kV Girawali–Karjat Ckt-1 / Ckt-2'], ['410', '413', 'E', '400 kV Lonikand–Karjat Ckt-1 / Ckt-2'], ['H1', 'H2', 'E', '501 MVA ICT-1 / ICT-2 HV'], ['211', '212', 'E', '220 kV Karjat–Jeur Ckt-1 / Ckt-2']];
   return pairs.map(([p, q, d, lab]) => {
     const a = x.mw[p + d] || 0, b = x.mw[q + d] || 0, s = a + b ? 100 * a / (a + b) : 50, off = Math.abs(s - 50) > 3;
-    const out = S.audit.intrOf(x.date, p) || S.audit.intrOf(x.date, q);
+    const out = x.date ? S.audit.intrOf(x.date, p) || S.audit.intrOf(x.date, q) : null;
     return `<div><div class="row small" style="justify-content:space-between"><b>${lab}</b>${out ? `<span class="status info">${esc(out.type)}</span>` : off ? '<span class="status warn">uneven</span>' : '<span class="status good">equal</span>'}</div>
       <div class="bar" style="margin:8px 0;height:10px;display:flex"><i style="width:${s}%;border-radius:6px 0 0 6px"></i><i style="width:${100 - s}%;background:linear-gradient(90deg,var(--ai-a),var(--ai-c));border-radius:0 6px 6px 0"></i></div>
       <div class="row small num muted" style="justify-content:space-between"><span>${a.toFixed(0)} MW</span><span>${b.toFixed(0)} MW</span></div></div>`;
   }).join('');
 }
+// ---------- the period bar: Monthly / Daily, earlier and later, and the picker that opens on "change" ----------
+const ymOf = d => d.slice(0, 7);
+const monthsOf = a => [...new Set(a.dates.map(ymOf))];
+const ymLabel = ym => new Date(+ym.slice(0, 4), +ym.slice(5) - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+function periodBar(mode, cur) {
+  const a = S.audit, months = monthsOf(a), list = mode === 'month' ? months : a.dates, i = list.indexOf(cur), last = list.length - 1;
+  const lab = mode === 'month' ? ymLabel(cur) : `${fmtDate(cur)} · ${new Date(cur + 'T00:00').toLocaleDateString('en-GB', { weekday: 'long' })}`;
+  const what = mode === 'month' ? 'month' : 'day';
+  return `<section class="card pbar" aria-label="Period">
+    <div class="seg" role="tablist" aria-label="Show"><button role="tab" data-hm="month" aria-selected="${mode === 'month'}">Monthly</button><button role="tab" data-hm="day" aria-selected="${mode === 'day'}">Daily</button></div>
+    <div class="pnav"><button class="btn ghost nav" id="pp" ${i <= 0 ? 'disabled' : ''} aria-label="Earlier ${what}" title="Earlier ${what}">‹</button>
+      <button class="btn pcur" id="pcur" aria-expanded="false" aria-controls="ppick" title="Choose another ${what}">${icon('cal')}<b>${esc(lab)}</b><span class="small muted">change</span></button>
+      <button class="btn ghost nav" id="pn" ${i >= last ? 'disabled' : ''} aria-label="Later ${what}" title="Later ${what}">›</button></div>
+    ${i < last ? `<button class="btn ghost sm" id="plast">Latest ${what}</button>` : `<span class="small muted">latest ${what}</span>`}
+  </section><div id="ppick" class="card ppick" hidden></div>`;
+}
+function wirePeriod(main, mode, cur) {
+  const a = S.audit, months = monthsOf(a), list = mode === 'month' ? months : a.dates, i = list.indexOf(cur);
+  const go = v => { if (mode === 'month') S.homeYm = v; else S.sel = v; homePage(main); wireTop(); };
+  $$('[data-hm]', main).forEach(b => b.onclick = () => { if (b.dataset.hm === mode) return; S.homeMode = b.dataset.hm;
+    if (b.dataset.hm === 'day') { const ds = a.dates.filter(d => d.startsWith(cur)); if (ds.length && !(S.sel && S.sel.startsWith(cur))) S.sel = ds.at(-1); }
+    else S.homeYm = ymOf(cur);
+    homePage(main); wireTop(); });
+  $('#pp').onclick = () => i > 0 && go(list[i - 1]);
+  $('#pn').onclick = () => i < list.length - 1 && go(list[i + 1]);
+  const pl = $('#plast'); if (pl) pl.onclick = () => go(list.at(-1));
+  $('#pcur').onclick = () => {
+    const pk = $('#ppick'), open = pk.hidden; pk.hidden = !open; $('#pcur').setAttribute('aria-expanded', open);
+    if (!open) return;
+    if (mode === 'day') { pk.innerHTML = '<div id="cal2"></div><div class="row small muted calkey"><span class="status good">under 1 %</span><span class="status warn">1–2 %</span><span class="status bad">2 % +</span><span class="status miss">not entered</span></div>'; calendar2(cur); }
+    else monthPicker(cur, main);
+  };
+}
+// a year of months, each coloured by its substation loss; ‹ › move a year
+function monthPicker(cur, main) {
+  const a = S.audit, months = monthsOf(a), Y = S.pickY || +cur.slice(0, 4), first = +months[0].slice(0, 4), lastY = +months.at(-1).slice(0, 4);
+  const cells = Array.from({ length: 12 }, (_, k) => { const ym = `${Y}-${String(k + 1).padStart(2, '0')}`, m = months.includes(ym) ? monthX(ym) : null, l = m?.bal.SS.loss;
+    return `<button class="mpc ${m ? lossCls(l) : 'miss'} ${ym === cur ? 'sel' : ''}" data-ym="${ym}" ${m ? '' : 'disabled'} aria-pressed="${ym === cur}"><b>${MONS[k]}</b><span class="num">${m && l != null ? l.toFixed(2) + ' %' : m ? '–' : ''}</span>${m ? `<small>${m.days} days</small>` : ''}</button>`; }).join('');
+  const pk = $('#ppick');
+  pk.innerHTML = `<div class="mpk"><div class="mph"><button class="btn ghost nav" data-y="-1" ${Y <= first ? 'disabled' : ''} aria-label="Earlier year">‹</button><b>${Y}</b><button class="btn ghost nav" data-y="1" ${Y >= lastY ? 'disabled' : ''} aria-label="Later year">›</button></div><div class="mpg">${cells}</div>
+    <div class="row small muted calkey"><span class="status good">loss under 1 %</span><span class="status warn">1–2 %</span><span class="status bad">2 % +</span></div></div>`;
+  pk.onclick = e => { const y = e.target.closest('[data-y]'); if (y) { S.pickY = Y + +y.dataset.y; monthPicker(cur, main); return; }
+    const b = e.target.closest('[data-ym]'); if (!b || b.disabled) return; S.homeYm = b.dataset.ym; S.pickY = null; homePage(main); wireTop(); };
+}
+const MONS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// beside the day's notes: the month the day sits in, so far
+function monthSoFar(sel) {
+  const a = S.audit, ym = ymOf(sel), m = monthX(ym), xs = a.dates.filter(d => d.startsWith(ym) && d <= sel).map(d => a.day(d)).filter(Boolean);
+  const over = xs.filter(x => x.bal.SS.loss != null && Math.abs(x.bal.SS.loss) >= 2).length;
+  const R = loadingRows(null, ym).filter(r => r.rp != null).sort((p, q) => q.rp - p.rp)[0];
+  return `<section class="card msf"><h3>${icon('cal')} ${ymLabel(ym)} so far<span class="sp"></span><a class="small" href="#" id="tomonth">Monthly view ›</a></h3>
+    <div class="msf-g"><div><span class="lab">Substation loss</span><b class="num ${lossCls(m?.bal.SS.loss)}-t">${m?.bal.SS.loss != null ? m.bal.SS.loss.toFixed(2) : '–'}<small> %</small></b><span class="small muted">${m ? m.bal.SS.lossMU.toFixed(3) + ' MU' : ''}</span></div>
+      <div><span class="lab">Average loading</span><b class="num">${m ? m.loadMW.toFixed(0) : '–'}<small> MW</small></b><span class="small muted">${m ? m.days + ' days entered' : ''}</span></div>
+      <div><span class="lab">Days over 2 %</span><b class="num ${over ? 'bad-t' : ''}">${over}</b><span class="small muted">of ${xs.length} up to ${fmtDate(sel).replace(/-\d{4}$/, '')}</span></div>
+      <div><span class="lab">Highest maximum</span><b class="num ${R && R.rp > 80 ? 'warn-t' : ''}">${R ? R.rp.toFixed(0) : '–'}<small> %</small></b><span class="small muted">${R ? esc(R.e.name) : 'not in the register'}</span></div></div></section>`;
+}
+
+// ---------- home, the month ----------
+function monthInsights(ym, m, pm, xs, R, ck, miss) {
+  const a = S.audit, nm = a.norms(), out = [], L = m.bal.SS.loss;
+  if (L != null) out.push({ level: Math.abs(L) < 1 ? 'good' : Math.abs(L) < 2 ? 'warn' : 'bad', text: `Substation loss for the month is ${L.toFixed(2)} % (${m.bal.SS.lossMU.toFixed(3)} MU); the usual is about ${nm.avgLoss.SS.toFixed(2)} %.` });
+  if (pm && pm.bal.SS.loss != null && L != null) out.push({ level: 'info', text: `Against ${ymLabel(ymShift(ym, -1))}: loss ${L >= pm.bal.SS.loss ? 'up' : 'down'} by ${Math.abs(L - pm.bal.SS.loss).toFixed(2)} points, average load ${m.loadMW >= pm.loadMW ? 'up' : 'down'} ${Math.abs(100 * (m.loadMW - pm.loadMW) / pm.loadMW).toFixed(1)} %.` });
+  const over = xs.filter(x => x.bal.SS.loss != null && Math.abs(x.bal.SS.loss) >= 2);
+  if (over.length) out.push({ level: 'bad', text: `${over.length} day${over.length > 1 ? 's' : ''} over 2 %: ${over.slice(0, 5).map(x => fmtDate(x.date).replace(/-\d{4}$/, '')).join(', ')}${over.length > 5 ? '…' : ''}.` });
+  for (const k of ['B4', 'B2']) { const l = m.bal[k].loss; if (l != null && Math.abs(l) >= 1) out.push({ level: Math.abs(l) >= 2 ? 'bad' : 'warn', text: `${k === 'B4' ? '400' : '220'} kV bus loss for the month is ${l.toFixed(2)} %.` }); }
+  if (miss.length) out.push({ level: 'warn', text: `${miss.length} date${miss.length > 1 ? 's are' : ' is'} not entered in this month.` });
+  const hi = R.filter(r => r.rp != null).sort((p, q) => q.rp - p.rp);
+  if (hi.length) out.push({ level: hi[0].rp > 80 ? 'warn' : 'good', text: `Highest maximum loading: ${hi[0].e.name} at ${hi[0].rp.toFixed(0)} % of rating${hi[0].r.date ? ' on ' + fmtDate(hi[0].r.date) : ''}.` });
+  else out.push({ level: 'info', text: 'No maximum loading entered for this month yet.' });
+  const ha = R.filter(r => r.mp != null).sort((p, q) => q.mp - p.mp)[0];
+  if (ha) out.push({ level: ha.mp > 80 ? 'warn' : 'info', text: `Busiest on average: ${ha.e.name}, ${ha.mmw.toFixed(0)} MW (${ha.mp.toFixed(0)} % of rating).` });
+  ck.filter(c => c.lv !== 'info').slice(0, 3).forEach(c => out.push({ level: c.lv, text: `${c.e.name}: ${c.t}` }));
+  return out;
+}
+function homeMonth(main) {
+  const a = S.audit, months = monthsOf(a), ym = S.homeYm && months.includes(S.homeYm) ? S.homeYm : months.at(-1), m = monthX(ym), pm = monthX(ymShift(ym, -1));
+  const nDays = new Date(+ym.slice(0, 4), +ym.slice(5), 0).getDate(), last = a.dates.at(-1);
+  const xs = a.dates.filter(d => d.startsWith(ym)).map(d => a.day(d)).filter(Boolean), miss = a.missingDates().filter(d => d.startsWith(ym));
+  const nm = a.norms(), L = m.bal.SS.loss, R = loadingRows(null, ym);
+  const ck = MAXEL.flatMap(e => checks(e, rowAt(e.id, ym), ym).map(c => ({ e, ...c })));
+  const ldCh = pm ? 100 * (m.loadMW - pm.loadMW) / pm.loadMW : null, clean = y => y != null && Math.abs(y) < 5 ? y : null;
+  const hour = new Date().getHours(), greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const twelve = months.filter(z => z <= ym).slice(-12), mx = twelve.map(monthX);
+  const items = monthInsights(ym, m, pm, xs, R, ck, miss), issues = items.filter(i => i.level === 'bad' || i.level === 'warn').length;
+  const hiMax = R.filter(r => r.rp != null).sort((p, q) => q.rp - p.rp)[0];
+  const head = L == null ? `Loss for ${ymLabel(ym)} <em>cannot be worked out</em> yet` : Math.abs(L) < 1 ? `${ymLabel(ym)} is <em>balanced</em> at ${L.toFixed(2)} %` : `Loss of ${L.toFixed(2)} % in ${ymLabel(ym)} <em>needs a look</em>`;
+  const say = `${greet}, ${S.user.name}. In ${ymLabel(ym)} (${xs.length} of ${nDays} days entered) the substation carried ${m.loadMW.toFixed(0)} MW on average${ldCh == null ? '' : `, ${Math.abs(ldCh).toFixed(1)} % ${ldCh >= 0 ? 'above' : 'below'} the month before`}.${hiMax ? ` The highest maximum was ${hiMax.e.name} at ${hiMax.rp.toFixed(0)} % of rating.` : ''} ${issues ? `I found ${issues} point${issues > 1 ? 's' : ''} worth checking.` : 'Everything sits within its usual range.'}`;
+  const kpi = (lab, v, foot, sp, cls, unit = '%', dp = 2, k = '') => `<div class="card kpi ${cls}" ${k ? `data-k="${k}" role="button" tabindex="0" title="Show the 12-month trend"` : ''}><div class="lab">${lab}</div><div class="val"><span data-count="${v ?? ''}" data-dp="${dp}">–</span><small> ${unit}</small></div><div class="foot">${foot}</div>${sp}</div>`;
+  const ser = f => mx.map(z => z ? f(z) : null);
+  const bar = (p, cls = '') => p == null ? '' : `<i class="lb2"><b style="width:${Math.min(100, p).toFixed(0)}%" class="${p > 80 ? 'w' : cls}"></b></i>`;
+  const pc = p => p == null ? '–' : `<span class="${p > 80 ? 'warn-t' : ''}">${p.toFixed(0)} %</span>`;
+  const days = Array.from({ length: nDays }, (_, k) => { const d = `${ym}-${String(k + 1).padStart(2, '0')}`, x = a.has(d) ? a.day(d) : null, l = x?.bal.SS.loss;
+    const c = d > last ? 'fut' : !x ? 'na' : l == null ? 'na' : Math.abs(l) < 1 ? 'g' : Math.abs(l) < 2 ? 'w' : 'b';
+    return `<button class="hc ${c}" data-day="${d}" ${d > last ? 'disabled' : ''} title="${fmtDate(d)} · ${x ? (l == null ? 'no balance' : l.toFixed(2) + ' %') : d > last ? '' : 'not entered'}">${k + 1}</button>`; }).join('');
+  main.innerHTML = top('Overview', `Latest readings: <b>${fmtDate(last)}</b> · showing the month of <b>${ymLabel(ym)}</b>`) +
+  (miss.length ? `<div class="alert" role="alert">${icon('alert')}<div><b>${miss.length} date${miss.length > 1 ? 's are' : ' is'} not entered in ${ymLabel(ym)}.</b><div class="chips">${miss.map(d => `<a class="chip" href="#/entry/${d}">${fmtDate(d)}</a>`).join('')}</div></div></div>` : '') +
+  periodBar('month', ym) +
+  `<div class="hero stagger">
+    <section class="card lead ai-card" aria-label="Audit assistant">
+      <div class="eyebrow"><span class="orb lg" aria-hidden="true"></span>Audit assistant · ${ymLabel(ym)}</div>
+      <h2>${head}</h2><p class="say" id="say"></p>
+      <div class="chips">
+        <a class="btn pri sm" href="#/report">${icon('report')} Monthly audit</a>
+        <a class="btn sm" href="#/card/ss/${ym}">${icon('cards')} Report card</a>
+        <a class="btn sm" href="#/maxload/${ym}">${icon('gauge')} Maximum loading</a>
+        <a class="btn sm" href="#/sld" id="tosld">${icon('sld')} Energy flow</a>
+        <button class="btn ai sm" id="askh">${icon('spark')} Ask anything</button>
+      </div>
+    </section>
+    <section class="card losscard" aria-label="Substation loss">
+      <div class="lc-hd"><span class="lab">Substation loss · ${ymLabel(ym)}</span><a class="small" href="#/card/ss/${ym}">Report card ›</a></div>
+      <div class="lc-v ${lossCls(L)}"><span data-count="${L ?? ''}" data-dp="2">–</span><small>%</small><span class="lc-mu num">${m.bal.SS.lossMU.toFixed(3)} MU</span></div>
+      ${lossMeter(L, { usual: nm.avgLoss.SS, range: p1090(xs.map(y => clean(y.bal.SS.loss))), label: 'Substation loss' })}
+      <div class="lc-legend small muted"><span><i class="k usual"></i>usual ${nm.avgLoss.SS.toFixed(2)} %</span><span><i class="k rng"></i>middle 80 % of the month's days</span></div>
+      ${balanceBars(
+        [{ name: '400 kV lines in', v: sumI(m, L4B), color: 'var(--a1)' }, { name: '220 kV feeders in', v: sumI(m, F2B), color: 'var(--amber)' }],
+        [{ name: '400 kV lines out', v: sumE(m, L4B), color: 'var(--a3)' }, { name: '220 kV feeders out', v: sumE(m, F2B), color: 'var(--a2)' }])}
+    </section>
+  </div>
+  <div class="grid g5 stagger kpis" style="margin-bottom:18px">
+    ${kpi('Substation loss', L, `${m.bal.SS.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.SS.toFixed(2)} %`, spark(ser(y => clean(y.bal.SS.loss)), { band: [0, 1] }), lossCls(L), '%', 2, 'ss')}
+    ${kpi('400 kV bus loss', m.bal.B4.loss, `${m.bal.B4.I.toFixed(3)} in · ${m.bal.B4.E.toFixed(3)} out MU`, spark(ser(y => clean(y.bal.B4.loss)), { color: 'var(--a2)', band: [0, 1] }), lossCls(m.bal.B4.loss), '%', 2, 'b4')}
+    ${kpi('220 kV bus loss', m.bal.B2.loss, `${m.bal.B2.I.toFixed(3)} in · ${m.bal.B2.E.toFixed(3)} out MU`, spark(ser(y => clean(y.bal.B2.loss)), { color: 'var(--a3)', band: [0, 1] }), lossCls(m.bal.B2.loss), '%', 2, 'b2')}
+    ${kpi('ICT loss', m.ict.loss, `${m.ict.lossMU.toFixed(3)} MU · HV ${m.ict.E.toFixed(1)} → LV ${m.ict.I.toFixed(1)}`, spark(ser(y => clean(y.ict.loss)), { color: 'var(--a4)', band: [0, 1] }), lossCls(m.ict.loss), '%', 2, 'ict')}
+    ${kpi('Average loading', m.loadMW, ldCh == null ? `${m.days} days` : `${ldCh >= 0 ? '▲' : '▼'} ${Math.abs(ldCh).toFixed(1)} % on ${ymLabel(ymShift(ym, -1))}`, spark(ser(y => y.loadMW), { color: 'var(--amber)' }), '', 'MW', 0, 'mw')}
+  </div>
+  <div class="grid g21 home-pick" style="margin-bottom:18px">
+    <section class="card"><h3>${icon('spark')} What I noticed<span class="sp"></span><span class="muted small">${ymLabel(ym)}</span></h3><ul class="insights" id="ins"></ul></section>
+    <section class="card"><h3>${icon('cal')} Day by day<span class="sp"></span><span class="muted small">tap a day to open it</span></h3><div class="heat hm-days">${days}</div>
+      <div class="calkey small muted"><span><i class="hc g"></i>under 1 %</span><span><i class="hc w"></i>1–2 %</span><span><i class="hc b"></i>2 % or more</span><span><i class="hc na"></i>not entered</span></div></section>
+  </div>
+  <section class="card flow" style="margin-bottom:18px" aria-label="Energy flow">
+    <h3>${icon('bolt')} Energy flow · average MW over ${ymLabel(ym)}<span class="sp"></span>
+      <span class="legend"><span><i style="background:var(--a1)"></i>import</span><span><i style="background:var(--a3)"></i>export</span><span><i style="background:var(--a2)"></i>transformation</span><span><i style="background:var(--amber)"></i>reverse flow</span></span></h3>
+    <div class="wrap">${flowSVG(m.mw, { B4: m.bal.B4.loss, B2: m.bal.B2.loss }, { ictPct: m.ictPct, href: id => `#/card/${id}/${ym}` })}</div>
+    <div class="small muted" style="margin-top:6px">The month's energy ÷ the hours of its audit days. Click a line, a bus or an ICT to open its report card.</div>
+  </section>
+  <section class="card" style="margin-bottom:18px"><h3>${icon('report')} Month by month<span class="sp"></span>
+    <span class="seg" role="tablist" aria-label="Trend">${[['ss', 'SS loss'], ['b4', '400 kV'], ['b2', '220 kV'], ['ict', 'ICT'], ['mw', 'Loading']].map(([k, t]) => `<button role="tab" data-k="${k}" aria-selected="false">${t}</button>`).join('')}</span></h3>
+    <div id="trend"></div><div class="small muted" id="trendnote" style="margin-top:4px"></div></section>
+  <section class="card" style="margin-bottom:18px"><h3>${icon('gauge')} Loading of ICTs and lines · ${ymLabel(ym)}<span class="sp"></span>${lvToggle()}</h3>
+    <div class="scroll"><table class="tbl ldt"><thead><tr><th class="l">Element</th><th>Rating</th><th class="c-avg">Average<small>MW</small></th><th class="c-avg">Average<small>% rating</small></th><th class="c-max">Maximum<small>A · MW</small></th><th class="c-max">Maximum<small>% rating</small></th><th class="c-max">When</th><th>Load factor</th><th class="c-max">All-time maximum<small>A · %</small></th></tr></thead><tbody>
+    ${R.map(r => `<tr><td class="l"><a href="#/card/${r.e.id}/${ym}"><b>${esc(r.e.name)}</b></a></td><td>${r.R.v} ${r.R.u}</td><td class="c-avg"><b>${r.mmw != null ? r.mmw.toFixed(0) : '–'}</b></td><td class="pc c-avg">${pc(r.mp)}${bar(r.mp)}</td>
+      <td class="c-max">${r.r ? `<b>${r.r.A != null ? r.r.A.toFixed(0) : '–'}</b> · ${r.r.MW != null ? r.r.MW.toFixed(0) : '–'}` : '<span class="muted">not entered</span>'}</td><td class="pc c-max">${pc(r.rp)}${bar(r.rp)}</td><td class="small c-max">${r.r?.date ? fmtDate(r.r.date) : '–'}<small> ${esc(r.r?.time || '')}</small></td>
+      <td>${r.lf != null ? r.lf.toFixed(0) + ' %' : '–'}</td><td class="c-max">${r.all ? `${r.all.A != null ? r.all.A.toFixed(0) : '–'} · ${r.allp != null ? r.allp.toFixed(0) : '–'} %` : '–'}</td></tr>`).join('')}</tbody></table></div>
+    <p class="small muted" style="margin:8px 2px 0">Average from the energy audit; maximum from the maximum loading register. Load factor = average ÷ maximum MW. <a href="#/maxload/${ym}">Maximum loading page ›</a></p></section>
+  <div class="grid g21">
+    <section class="card"><h3>${icon('report')} Bay loading · ${ymLabel(ym)}<span class="sp"></span><span class="muted small">average MW vs ${ymLabel(ymShift(ym, -1))}</span></h3><div class="scroll" style="max-height:460px">${bayTableM(m, pm, ym)}</div></section>
+    <section class="card"><h3>${icon('bolt')} ICT loading <span class="sp"></span><span class="muted small">${ymLabel(ym)}</span></h3>
+      <div class="ictl">${[0, 1].map(i => { const r = R[i], ap = r.mp, mp2 = r.rp; return `<a class="ictl-r" href="#/card/ict${i + 1}/${ym}"><div class="row" style="justify-content:space-between"><b>${esc(r.e.name)}</b></div>
+        <div class="c-avg"><div class="row small" style="justify-content:space-between"><span>Average</span><span class="num">${m.ictMW[i].toFixed(0)} MW · <b>${ap != null ? ap.toFixed(0) : '–'} %</b></span></div><div class="ld"><i style="width:${Math.max(0, Math.min(100, ap || 0))}%" class="${ap > 80 ? 'warn' : ''}"></i><span class="m80"></span></div></div>
+        <div class="c-max" style="margin-top:6px"><div class="row small" style="justify-content:space-between"><span>Maximum</span><span class="num">${r.r ? `${r.rmva != null ? r.rmva.toFixed(0) : '–'} MVA · <b>${mp2.toFixed(0)} %</b>` : 'not entered'}</span></div><div class="ld"><i style="width:${Math.max(0, Math.min(100, mp2 || 0))}%" class="${mp2 > 90 ? 'bad' : mp2 > 80 ? 'warn' : ''}" ></i><span class="m80"></span></div>${r.r?.date ? `<div class="small muted">${fmtDate(r.r.date)} ${esc(r.r.time || '')}</div>` : ''}</div></a>`; }).join('')}</div>
+      <div class="small muted" style="margin-top:12px">ICT loss ${m.ict.loss == null ? '–' : m.ict.loss.toFixed(2) + ' %'} · ${m.ict.lossMU.toFixed(3)} MU · rating 501 MVA, mark at 80 %</div>
+      <h3 style="margin-top:18px">${icon('users')} Twin circuits · share of the pair</h3><div class="grid g2t">${twins(m)}</div>
+    </section>
+  </div>`;
+  wirePeriod(main, 'month', ym); bindLv(main);
+  main.querySelectorAll('[data-count]').forEach(el => countUp(el, el.dataset.count === '' ? null : +el.dataset.count, +el.dataset.dp, 1200));
+  typewrite($('#say'), say, 10);
+  $('#askh').onclick = palette;
+  $('#tosld').onclick = () => { S.sldMode = 'month'; S.sldYm = ym; };
+  $('#ins').innerHTML = items.map((it, i) => `<li style="animation-delay:${300 + i * 110}ms"><span class="k ${it.level}"></span><span>${esc(it.text)}</span></li>`).join('');
+  main.querySelector('.hm-days').onclick = e => { const b = e.target.closest('[data-day]'); if (!b || b.disabled) return; if (!a.has(b.dataset.day)) { location.hash = '#/entry/' + b.dataset.day; return; } S.homeMode = 'day'; S.sel = b.dataset.day; homePage(main); wireTop(); };
+  const labs = twelve.map(z => `${MONS[+z.slice(5) - 1]} ${z.slice(2, 4)}`), tips = twelve.map(ymLabel);
+  const T = {
+    ss: { label: 'Substation loss, %', series: [{ name: 'SS loss', values: ser(y => clean(y.bal.SS.loss)), color: 'var(--a1)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], ref: [{ v: nm.avgLoss.SS, label: 'usual ' + nm.avgLoss.SS.toFixed(2) + ' %' }], unit: '%', note: 'Each month: its energy in against its energy out. Green band: 0 to 1 %. Tap a month to show it.' },
+    b4: { label: '400 kV bus loss, %', series: [{ name: '400 kV bus', values: ser(y => clean(y.bal.B4.loss)), color: 'var(--a2)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], unit: '%', note: '400 kV bus: lines plus ICT HV, month by month.' },
+    b2: { label: '220 kV bus loss, %', series: [{ name: '220 kV bus', values: ser(y => clean(y.bal.B2.loss)), color: 'var(--a3)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], unit: '%', note: '220 kV bus: feeders plus ICT LV, month by month.' },
+    ict: { label: 'ICT loss, %', series: [{ name: 'ICT loss', values: ser(y => clean(y.ict.loss)), color: 'var(--a4)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], unit: '%', note: 'Both ICTs together, month by month.' },
+    mw: { label: 'Average loading, MW', series: [{ name: 'Average MW', values: ser(y => y.loadMW), color: 'var(--amber)', type: 'area', fmt: v => v.toFixed(0) + ' MW' }], fmt: v => v.toFixed(0), unit: 'MW', note: 'Substation import ÷ the hours of the month\'s audit days.' },
+  };
+  const show = k => { const t = T[k]; S.homeTrendM = k; chart($('#trend'), { labels: labs, tipLabels: tips, h: 260, sel: twelve.indexOf(ym), pick: i => { S.homeYm = twelve[i]; homePage(main); wireTop(); }, fmt: v => +v.toFixed(2) + '', ...t }); $('#trendnote').textContent = t.note; $$('.seg[aria-label=Trend] button', main).forEach(b => b.setAttribute('aria-selected', b.dataset.k === k)); };
+  $$('.seg[aria-label=Trend] button', main).forEach(b => b.onclick = () => show(b.dataset.k)); show(S.homeTrendM || 'ss');
+  $$('.kpi[data-k]', main).forEach(c => { const go = () => { show(c.dataset.k); $('#trend').closest('.card').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'center' }); }; c.onclick = go; c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }; });
+}
+function bayTableM(m, pm, ym) {
+  const rows = AUDIT_BAYS.filter(b => b.kind !== 'coupler').map(b => {
+    const ks = [b.bay + 'I', b.bay + 'E'], main = ks.sort((p, q) => (m.mw[q] || 0) - (m.mw[p] || 0))[0];
+    const now = m.mw[main], prev = pm?.mw[main], ch = prev > 1 && now != null ? 100 * (now - prev) / prev : null;
+    const w = Math.min(100, Math.max(2, 100 * (now || 0) / Math.max(prev * 1.6 || now * 1.6 || 1, 1)));
+    return `<tr><td class="l">${['ictHV', 'ictLV'].includes(b.kind) ? esc(b.name) : `<a href="#/card/${b.bay}/${ym}">${esc(b.name)}</a>`}<div class="small muted">${CH[main].dir === 'I' ? 'import' : 'export'}</div></td><td class="r num">${fmt(now, 1)}</td><td class="r num muted">${fmt(prev, 1)}</td>
+      <td class="r num ${ch == null ? '' : Math.abs(ch) > 25 ? 'down' : ''}">${ch == null ? '–' : (ch >= 0 ? '+' : '') + ch.toFixed(0) + ' %'}</td><td style="width:24%"><div class="bar"><i style="width:${w}%"></i></div></td></tr>`;
+  }).join('');
+  return `<table class="tbl"><thead><tr><th class="l">Bay</th><th class="r">MW</th><th class="r">Month before</th><th class="r">Change</th><th>Loading</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
 // two months side by side: the previous month and the present one. The month holding the chosen day is
 // in full colour; the other is greyed until a date in it is picked. ‹ › move the pair a month at a time.
 function calendar2(sel) {
