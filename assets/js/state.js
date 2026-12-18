@@ -2,7 +2,7 @@
 import { api, store } from './api.js';
 import { Audit, iso, DEFAULTS } from './engine.js';
 
-export const S = { user: null, rows: [], audit: null, intr: {}, intrRows: [], flags: [], plan: [], settings: {}, target: '', sel: null };
+export const S = { user: null, form: null, header: [], rows: [], audit: null, intr: {}, intrRows: [], flags: [], plan: [], settings: {}, target: '', sel: null };
 export const rowsOf = x => Array.isArray(x) ? x : (x && x.rows) || [];
 export const today = () => iso(new Date());
 export const isStaff = () => S.user && (S.user.role === 'Admin' || S.user.role === 'Engineer');
@@ -19,7 +19,7 @@ export function intrMap(rows) {
 }
 export async function load() {
   const j = await api.run('data');
-  S.user = j.user || store.user; S.rows = j.rows || []; S.target = j.target || '';
+  S.user = j.user || store.user; S.rows = j.rows || []; S.target = j.target || ''; S.form = j.form && !j.form.error ? j.form : null; S.header = j.header || [];
   S.settings = {};
   for (const r of rowsOf(j.settings)) if (r.Key in DEFAULTS && r.Value !== '' && Number.isFinite(+r.Value)) S.settings[r.Key] = +r.Value;
   S.intrRows = rowsOf(j.interruptions); S.intr = intrMap(S.intrRows);

@@ -1,6 +1,7 @@
 // Data service client. Live mode talks to the Apps Script web app; demo mode keeps
 // everything in this browser. The service URL is entered once and kept in localStorage.
 import { demoRows } from './demo.js';
+import { N_VALS } from './channels.js';
 
 const LS = { url: 'kea.serviceUrl', token: 'kea.token', user: 'kea.user', demo: 'kea.demo' };
 export const store = {
@@ -35,7 +36,7 @@ const demo = {
       case 'data': return { ok: true, user: u, rows: db.rows, settings: { rows: db.settings }, interruptions: { rows: db.intr }, flags: { rows: db.flags }, plan: { rows: db.plan }, target: 'Demo data (this browser only)' };
       case 'save': {
         let r = db.rows.find(x => x.date === b.date), changes = 0;
-        if (!r) { r = { row: db.rows.length + 2, ts: stamp(), by: u.name, date: b.date, vals: Array(46).fill(null) }; db.rows.push(r); db.rows.sort((a, z) => a.date.localeCompare(z.date)); }
+        if (!r) { r = { row: db.rows.length + 2, ts: stamp(), by: u.name, date: b.date, vals: Array(N_VALS).fill(null) }; db.rows.push(r); db.rows.sort((a, z) => a.date.localeCompare(z.date)); }
         for (const [i, v] of Object.entries(b.values)) if (r.vals[i] !== v) { db.log.push({ Time: stamp(), User: u.name, Action: 'edit', Date: b.date, Cell: 'col ' + i, 'Old value': r.vals[i], 'New value': v, Reason: (b.reasons || {})[i] || b.note || '' }); r.vals[i] = v; changes++; }
         (b.flags || []).forEach(f => db.flags.push({ _row: db.flags.length + 2, Time: stamp(), User: u.name, Date: b.date, Channel: f.ch, Value: f.value, Check: f.check, Reason: f.reason, Status: 'Open' }));
         this.persist(); return { ok: true, row: r.row, changes };

@@ -10,6 +10,8 @@ import { entryPage } from './entry.js';
 import { sldPage } from './sld.js';
 import { reviewPage, reportPage, intrPage, planPage, adminPage } from './pages.js';
 import { cardsPage, cardPage } from './card.js';
+import { settlePage } from './settle.js';
+import { downloadsPage } from './download.js';
 
 const app = $('#app');
 const NAV = [
@@ -17,8 +19,10 @@ const NAV = [
   { id: 'home', label: 'Overview', ic: 'home' },
   { id: 'entry', label: 'Enter / edit readings', ic: 'edit' },
   { id: 'review', label: 'Review', ic: 'review', badge: () => S.flags.filter(f => f.Status === 'Open').length },
+  { id: 'settle', label: 'Settlement plan', ic: 'wand' },
   { id: 'cards', label: 'Report cards', ic: 'cards' },
   { id: 'report', label: 'Monthly audit', ic: 'report' },
+  { id: 'downloads', label: 'Downloads', ic: 'download' },
   { id: 'sld', label: 'Energy flow', ic: 'sld' },
   { sec: 'Operations' },
   { id: 'interruptions', label: 'Interruptions', ic: 'flash' },
@@ -26,7 +30,7 @@ const NAV = [
   { sec: 'System', admin: true },
   { id: 'admin', label: 'Admin', ic: 'cog', admin: true },
 ];
-const PAGES = { home: homePage, entry: entryPage, review: reviewPage, report: reportPage, cards: cardsPage, card: cardPage, sld: sldPage, interruptions: intrPage, planning: planPage, admin: adminPage };
+const PAGES = { home: homePage, entry: entryPage, review: reviewPage, report: reportPage, cards: cardsPage, card: cardPage, settle: settlePage, downloads: downloadsPage, sld: sldPage, interruptions: intrPage, planning: planPage, admin: adminPage };
 
 // ---------- boot ----------
 async function boot() {

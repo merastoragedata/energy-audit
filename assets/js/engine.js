@@ -66,7 +66,8 @@ export class Audit {
     const loadMW = bal.SS.I * 1000 / hours;
     const ictMW = [1, 2].map(n => ((inc[`H${n}E`] || 0) - (inc[`H${n}I`] || 0)) / hours);
     const ictPct = ictMW.map(m => 100 * m / (this.s.ictRatingMVA * this.s.pf));
-    return { date: d, prev: p, gap, inc, mw, bal, ict, loadMW, ictMW, ictPct, exportMW: bal.SS.E * 1000 / hours };
+    const ictN = [1, 2].map(n => { const hv = (inc[`H${n}E`] || 0) - (inc[`H${n}I`] || 0), lv = (inc[`L${n}I`] || 0) - (inc[`L${n}E`] || 0); return { hv, lv, loss: hv > 0 ? 100 * (hv - lv) / hv : null }; });
+    return { date: d, prev: p, gap, inc, mw, bal, ict, ictN, loadMW, ictMW, ictPct, exportMW: bal.SS.E * 1000 / hours };
   }
   // learned behaviour from the last 120 entered days
   norms() {
@@ -100,6 +101,46 @@ export class Audit {
   dupDates() { return this.dates.filter(d => this.byDate.get(d).all.length > 1); }
   intrOf(d, bay) { const x = (this.intr[d] || {})[bay]; return x && x.type && x.type !== 'No interruption' ? x : null; }
 
+  // parallel elements of one reading for the same day, with the MU each implies for this register
+  parallels(d, k, ov) {
+    const n = this.norms(), c = CH[k], p = this.prevDate(d), out = [];
+    if (!p) return out;
+    const ictOut = ['H1E', 'H2E'].some(z => this.intrOf(d, CH[z].bay)) || ['L1I', 'L2I'].some(z => this.intrOf(d, CH[z].bay));
+    const selfOut = this.intrOf(d, c.bay);
+    const add = (key, rel, label, r, tolAbs, tolRel, blocked) => {
+      const mu = this.diff(this.val(p, key, ov), this.val(d, key, ov));
+      const outage = this.intrOf(d, CH[key].bay);
+      const usable = !!r && mu != null && mu >= 300 && !blocked && !outage && !selfOut;
+      out.push({ key, rel, label, mu, ratio: r, exp: mu != null && r ? mu * r : null, usable, tolAbs, tolRel,
+        why: !r ? 'no steady ratio learned yet' : outage || selfOut ? 'outage recorded – not compared' : blocked ? 'an ICT has an outage – ICTs not compared' : mu == null ? 'not entered' : mu < 300 ? 'too little flow to compare' : '' });
+    };
+    const own = SAME_ICT[k];
+    if (own) add(own, 'own', `Own ICT, ${own.startsWith('H') ? 'HV' : 'LV'} side`, n.ratio[k + '/' + own], 300, 0.05, false);
+    const sameSide = { H1E: 'H2E', H2E: 'H1E', L1I: 'L2I', L2I: 'L1I' }[k];
+    if (sameSide) add(sameSide, 'ict', `Other ICT, ${k.startsWith('H') ? 'HV to HV' : 'LV to LV'}`, n.share[k] / n.share[sameSide], 500, 0.08, ictOut);
+    if (c.twin) add(c.twin, 'twin', 'Twin circuit', n.ratio[k + '/' + c.twin], 300, 0.05, false);
+    return out;
+  }
+
+  // MSEDCL station-supply meter (kWh, cumulative). Checked on its own: it is not in any balance.
+  auxCheck(d, ov) {
+    const p = this.prevDate(d), v = this.val(d, 'AUX', ov), out = { checks: [], sugs: [], inc: null, typ: null };
+    const incs = this.dates.slice(-121).map(x => { const q = this.prevDate(x); if (!q) return null; const a = this.raw(q, 'AUX'), b = this.raw(x, 'AUX'); const g = Math.round((parse(x) - parse(q)) / DAY); return a != null && b != null && b >= a ? (b - a) / g : null; }).filter(x => x != null && x < 5000);
+    const typ = median(incs); out.typ = typ;
+    if (v == null || !p) return out;
+    const pv = this.val(p, 'AUX', ov); if (pv == null) return out;
+    const gap = Math.round((parse(d) - parse(p)) / DAY), x = v - pv; out.inc = x;
+    if (x < 0) out.checks.push({ level: 'bad', text: `Below the last reading (${fmt(pv)}) by ${fmt(-x)} kWh` });
+    else if (typ && x > Math.max(4 * typ * gap, typ * gap + 600)) out.checks.push({ level: 'bad', text: `${fmt(x)} kWh in ${gap} day${gap > 1 ? 's' : ''}; normal is about ${fmt(typ * gap, 0)} kWh` });
+    if (out.checks.length && typ) {
+      const est = pv + typ * gap;
+      variants(v).filter(z => z.v >= pv && Math.abs(z.v - est) < Math.max(150, typ * gap)).sort((a, b) => Math.abs(a.v - est) - Math.abs(b.v - est)).slice(0, 2)
+        .forEach(z => out.sugs.push({ v: z.v, how: `Typing error (${z.kind}) – close to the normal ${fmt(typ, 0)} kWh/day`, exact: true }));
+      out.sugs.push({ v: Math.round(est), how: `Previous reading + normal use ${fmt(typ, 0)} kWh/day` });
+    }
+    return out;
+  }
+
   // ---------- checks for one reading ----------
   checkReading(d, k, ov) {
     const n = this.norms(), c = CH[k], out = [];
@@ -114,16 +155,13 @@ export class Audit {
     else if (t < 50 && x > 50) out.push({ level: 'bad', code: 'idle', text: `Register is normally idle but moved ${fmt(x)} MWh` });
     else if (t > 500 && x > Math.max(3 * t, t + 15000)) out.push({ level: 'bad', code: 'high', text: `${(x / 1000).toFixed(2)} MU is far above normal ${(t / 1000).toFixed(2)} MU` });
     else if (t > 500 && x < 5 && !this.intrOf(d, c.bay)) out.push({ level: 'warn', code: 'stuck', text: 'Same as previous reading, but this register normally moves' });
-    const twin = c.twin || SAME_ICT[k];
-    for (const tw of [c.twin, SAME_ICT[k]].filter(Boolean)) {
-      const r = n.ratio[k + '/' + tw]; if (!r) continue;
-      const ti = this.diff(this.val(p, tw, ov), this.val(d, tw, ov));
-      if (ti == null || ti < 300 || x < 0) continue;
-      if (this.intrOf(d, c.bay) || this.intrOf(d, CH[tw].bay)) continue;
-      const exp = ti * r, dev = x - exp;
-      if (Math.abs(dev) > Math.max(300, 0.05 * exp)) out.push({ level: 'warn', code: 'twin', text: `${CH[tw].name} gives ${(exp / 1000).toFixed(3)} MU; this reading gives ${(x / 1000).toFixed(3)} MU (${dev > 0 ? '+' : ''}${(dev / 1000).toFixed(3)})` });
+    // parallel elements, in order: own ICT other side, then other ICT same side (no cross-ICT check
+    // if either ICT has an outage), then the twin circuit (skipped if either circuit has an outage)
+    for (const pe of this.parallels(d, k, ov)) {
+      if (!pe.usable || pe.exp == null || x < 0) continue;
+      const dev = x - pe.exp;
+      if (Math.abs(dev) > Math.max(pe.tolAbs, pe.tolRel * pe.exp)) out.push({ level: 'warn', code: 'twin', rel: pe.rel, text: `${pe.label}: ${CH[pe.key].name} gives ${(pe.exp / 1000).toFixed(3)} MU; this reading gives ${(x / 1000).toFixed(3)} MU (${dev > 0 ? '+' : ''}${(dev / 1000).toFixed(3)})` });
     }
-    void twin;
     const tw = out.filter(z => z.code === 'twin');
     if (tw.length >= 2) tw.forEach(z => { z.level = 'bad'; });
     return out;
@@ -140,6 +178,12 @@ export class Audit {
     if (ictP && n.ratio[k + '/' + ictP]) {
       const pi = this.diff(this.val(p, ictP, ov), this.val(d, ictP, ov));
       if (pi != null && pi > 0.3 * n.typ[ictP] * gap) out.push({ v: pv + pi * n.ratio[k + '/' + ictP], how: `Same day, same ICT: ${CH[ictP].name} × normal ratio ${n.ratio[k + '/' + ictP].toFixed(4)}`, rank: 2 });
+    }
+    const sameSide = { H1E: 'H2E', H2E: 'H1E', L1I: 'L2I', L2I: 'L1I' }[k];
+    if (sameSide) {
+      const anyIctOut = ['H1E', 'H2E', 'L1I', 'L2I'].some(z => this.intrOf(d, CH[z].bay));
+      const oi = this.diff(this.val(p, sameSide, ov), this.val(d, sameSide, ov)), r = n.share[k] / n.share[sameSide];
+      if (!anyIctOut && oi != null && oi > 0.3 * n.typ[sameSide] * gap) out.push({ v: pv + oi * r, how: `Same day, other ICT ${k.startsWith('H') ? 'HV to HV' : 'LV to LV'}: ${CH[sameSide].name} × normal sharing ${r.toFixed(3)} (both ICTs in service)`, rank: 2.2 });
     }
     const ictBus = { H1E: ['B4', 'H2E', 1], H2E: ['B4', 'H1E', 2], L1I: ['B2', 'L2I', 1], L2I: ['B2', 'L1I', 2] }[k];
     if (ictBus) {
@@ -268,6 +312,7 @@ export class Audit {
       const a = this.day(day, ov), b = this.day(day, after); if (!a && !b) continue;
       const rows = [];
       for (const c of changes) {
+        if (c.k === 'AUX') continue;
         rows.push({ lab: `${CH[c.k].name}`, u: 'MU', dp: 3, a: a && a.inc[c.k] / 1000, b: b && b.inc[c.k] / 1000 });
         rows.push({ lab: `${CH[c.k].bayName} average`, u: 'MW', dp: 0, a: a && a.mw[c.k], b: b && b.mw[c.k], ref: this.loading7(day).mw[c.k] });
       }
@@ -276,12 +321,60 @@ export class Audit {
         rows.push({ lab: `${lab} loss`, u: 'MU', dp: 3, a: a?.bal[k].lossMU, b: b?.bal[k].lossMU });
       }
       rows.push({ lab: 'ICT loss', u: '%', dp: 2, a: a?.ict.loss, b: b?.ict.loss, loss: true });
+      [0, 1].forEach(i => rows.push({ lab: `ICT-${i + 1} own loss`, u: '%', dp: 2, a: a?.ictN[i].loss, b: b?.ictN[i].loss, loss: true }));
       rows.push({ lab: 'Average loading', u: 'MW', dp: 0, a: a?.loadMW, b: b?.loadMW });
       [0, 1].forEach(i => rows.push({ lab: `ICT-${i + 1} loading`, u: 'MW', dp: 0, a: a?.ictMW[i], b: b?.ictMW[i] }));
       rows.forEach(r => { r.moved = r.a == null || r.b == null ? r.a !== r.b : Math.abs(r.b - r.a) >= (r.u === 'MW' ? 0.5 : r.u === '%' ? 0.005 : 0.0005); });
       out.days.push({ date: day, next: day !== d, rows });
     }
     return out;
+  }
+
+  // ---------- settlement plan ----------
+  // Walks the days in order. Where a balance is outside the band, it tries the flagged readings'
+  // suggestions (typing errors first, then same-day evidence) and keeps the one that brings the day
+  // and the next day closest to normal. Changes are carried forward. Nothing is saved: the operator
+  // reviews each day and chooses.
+  settlePlan(from, to) {
+    const n = this.norms(), band = this.s.alertAbove, ign = this.s.ignoreBelow;
+    const avgICT = median(this.dates.slice(-121).map(d => this.day(d)).filter(x => x && Math.abs(x.bal.SS.loss ?? 9) < 1).map(x => x.ict.loss).filter(v => v != null)) ?? 0.3;
+    const ref = { SS: n.avgLoss.SS, B4: n.avgLoss.B4, B2: n.avgLoss.B2 };
+    const devs = x => x ? ['SS', 'B4', 'B2'].map(b => Math.min(50, Math.abs((x.bal[b].loss ?? 50) - ref[b]))).concat(Math.min(50, Math.abs((x.ict.loss ?? 50) - avgICT))) : [0, 0, 0, 0];
+    const cost = (d, ov) => { const nx = this.nextDate(d); return [...devs(this.day(d, ov)), ...devs(nx && this.day(nx, ov))].reduce((a, v) => a + v, 0); };
+    const off = x => x && (['SS', 'B4', 'B2'].some(b => x.bal[b].loss == null || Math.abs(x.bal[b].loss) > band) || x.ict.loss == null || Math.abs(x.ict.loss) > band);
+    const snap = x => x && { SS: x.bal.SS.loss, B4: x.bal.B4.loss, B2: x.bal.B2.loss, ICT: x.ict.loss, load: x.loadMW };
+    const ov = {}, plan = [];
+    for (const d of this.dates.filter(x => (!from || x >= from) && (!to || x <= to))) {
+      const before = this.day(d, ov); if (!before || !off(before)) continue;
+      const changes = [];
+      for (let step = 0; step < 4; step++) {
+        const x = this.day(d, ov); if (!off(x)) break;
+        const base = cost(d, ov);
+        const flagged = CHANNELS.filter(c => c.kind !== 'spare' && this.checkReading(d, c.key, ov).length);
+        const pool = flagged.length ? flagged : CHANNELS.filter(c => c.kind !== 'spare');
+        let best = null, bestExact = null;
+        for (const c of pool) {
+          if (changes.some(z => z.k === c.key)) continue;
+          for (const sg of this.suggestions(d, c.key, ov)) {
+            if (sg.rank >= 9) continue;
+            const t = { ...ov, [d]: { ...(ov[d] || {}), [c.key]: sg.v } }, cc = cost(d, t);
+            const cand = { k: c.key, v: sg.v, how: sg.how, rank: sg.rank, cost: cc };
+            if (!best || cc < best.cost) best = cand;
+            if (sg.exact && (!bestExact || cc < bestExact.cost)) bestExact = cand;
+          }
+        }
+        // the operator's own digits with one slip corrected beat a derived value that settles only a little better
+        if (bestExact && best && bestExact.cost <= best.cost + 0.5) best = bestExact;
+        if (!best || best.cost > base - 0.3) break;
+        changes.push({ k: best.k, name: CH[best.k].name, from: this.val(d, best.k, ov), v: best.v, how: best.how, rank: best.rank });
+        ov[d] = { ...(ov[d] || {}), [best.k]: best.v };
+      }
+      const after = this.day(d, ov), nx = this.nextDate(d);
+      const twoDay = !changes.length && this.explain(d).startsWith('400 kV side balances');
+      plan.push({ date: d, next: nx, before: snap(before), after: snap(after), nextBefore: snap(nx && this.day(nx)), nextAfter: snap(nx && this.day(nx, ov)),
+        changes, settled: !off(after), note: changes.length ? '' : twoDay ? this.explain(d) : `No reading change settles it. ${this.explain(d)}` });
+    }
+    return { plan, ov, band, ign };
   }
 
   explain(d) {

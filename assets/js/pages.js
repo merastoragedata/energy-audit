@@ -5,7 +5,8 @@ import { CHANNELS, BAYS, AUDIT_BAYS, BALANCES, INTERRUPTION_TYPES } from './chan
 import { $, $$, esc, icon, toast, modal, download, sparkline } from './ui.js';
 import { S, isStaff, isAdmin, today } from './state.js';
 import { top, reload, route } from './app.js';
-import { loadReport, fillReport, sheetHTML, reportXLSX, printSheets, TAB_ORDER, TAB_LABEL, monthName } from './report.js';
+import { loadReport, fillReport, sheetHTML, reportXLSX, sheetsPDF, TAB_ORDER, TAB_LABEL, monthName } from './report.js';
+import { saveFile } from './pdf.js';
 
 const bayName = b => BAYS.find(x => x.bay === b)?.name || b;
 const status = s => `<span class="status ${s === 'Open' || s === 'Requested' ? 'warn' : s === 'Accepted' || s === 'Approved' || s === 'Completed' ? 'good' : s === 'Rejected' ? 'bad' : 'info'}">${esc(s)}</span>`;
@@ -31,6 +32,7 @@ export function reviewPage(main) {
   };
 }
 
+const PHONE = () => matchMedia('(max-width: 760px)').matches;
 // ---------- monthly report: the workbook's five report tabs ----------
 export async function reportPage(main, ym, tab) {
   const a = S.audit, months = [];
@@ -50,10 +52,11 @@ export async function reportPage(main, ym, tab) {
   `<section class="card rep-head"><div class="rchips">${lossChip('Substation', r.bal.SS.loss)}${lossChip('400 kV bus', r.bal.B4.loss)}${lossChip('220 kV bus', r.bal.B2.loss)}${lossChip('ICT', r.ict.loss)}<span class="rchip"><small>Average loading</small><b class="num">${r.loadMW.toFixed(0)} MW</b></span></div>
     ${F.notes.length ? `<div class="small muted" style="margin-top:10px">${F.notes.map(esc).join('<br>')}</div>` : ''}</section>
   <div class="rep-tabs" role="tablist">${TAB_ORDER.map(n => `<button role="tab" aria-selected="${n === T}" data-t="${esc(n)}">${esc(TAB_LABEL[n] || n)}</button>`).join('')}<span class="sp"></span>
-    <div class="seg" aria-label="Zoom"><button data-z="fit" aria-selected="true">Fit</button><button data-z="1" aria-selected="false">100 %</button></div><button class="btn ghost sm" id="pone">${icon('print')} This tab</button></div>
+    <div class="seg" aria-label="Zoom"><button data-z="fit" aria-selected="${!PHONE()}">Fit</button><button data-z="1" aria-selected="${PHONE()}">100 %</button></div><button class="btn ghost sm" id="pone">${icon('print')} This tab</button></div>
   <section class="paper-wrap"><div class="paper" id="paper"></div></section>
   `;
-  let zoom = 'fit', cur = T;
+  // on a phone the sheet opens at full size and scrolls sideways; fitting a whole A4 sheet makes it unreadable
+  let zoom = PHONE() ? '1' : 'fit', cur = T;
   // the sheet is scaled with a transform (not CSS zoom), so thin and dotted lines stay as fine as in the PDF
   const fit = () => { const p = $('#paper'), t = p && p.firstElementChild; if (!t) return;
     const w = t.offsetWidth, h = t.offsetHeight, avail = p.parentElement.clientWidth - 32, z = zoom === 'fit' ? Math.min(1.6, avail / (w + 40)) : 1;
@@ -65,7 +68,12 @@ export async function reportPage(main, ym, tab) {
     p.innerHTML = s.html; p.dataset.w = s.width; p.classList.remove('in'); void p.offsetWidth; p.classList.add('in');
     fit();
   };
-  const printSet = names => printSheets(rep.layout, names, F.vals, `Energy Audit ${F.label} - 400kV Karjat`);
+  const printSet = async names => {
+    const b = names.length > 1 ? $('#pdf') : $('#pone'), lab = b.innerHTML; b.disabled = true; b.innerHTML = '<span>Making PDF…</span>';
+    try { const blob = await sheetsPDF(rep.layout, names, F.vals, `Energy Audit ${F.label} - 400kV Karjat`); saveFile(blob, `Energy Audit ${monthName(y, m)}${names.length > 1 ? '' : ' - ' + (TAB_LABEL[names[0]] || names[0])} - 400kV Karjat.pdf`); toast(`PDF saved: ${names.length} page${names.length > 1 ? 's' : ''}, one tab per page.`, 'good'); }
+    catch (err) { toast('Could not make the PDF: ' + err.message, 'bad', 6000); }
+    finally { b.disabled = false; b.innerHTML = lab; }
+  };
   show(T);
   window.onresize = fit;
   main.onclick = e => {

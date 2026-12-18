@@ -13,7 +13,7 @@
  */
 var FORM_TAB = 'Form Responses 2';
 var FIRST_COL = 4;          // column D = first reading
-var N_READ = 46;            // D..AW
+var N_READ = 49;            // D..AZ (48 bay registers + MSEDCL kWh)
 var TOKEN_HOURS = 12;
 var TABS = {
   users: ['Portal_Users', ['Name', 'Role', 'Salt', 'PinHash', 'Active', 'Created', 'FailCount', 'LockedUntil']],
@@ -162,7 +162,24 @@ function data_(user) {
   }
   return { ok: true, user: user, rows: rows, header: v[0].slice(FIRST_COL - 1).map(String),
     settings: readTab_('settings').rows, interruptions: readTab_('intr').rows, flags: readTab_('flags').rows, plan: readTab_('plan').rows,
-    target: sh.getName() };
+    target: sh.getName(), form: formInfo_(sh) };
+}
+// Title, description and each question's help text from the Google Form linked to this sheet,
+// so the portal shows users the same guidance the form shows. Cached for six hours.
+function formInfo_(sh) {
+  var cache = CacheService.getScriptCache(), hit = cache.get('formInfo');
+  if (hit) return JSON.parse(hit);
+  try {
+    var url = sh.getFormUrl() || ss_().getFormUrl(); if (!url) return null;
+    var f = FormApp.openByUrl(url), items = [];
+    f.getItems().forEach(function (it) {
+      items.push({ title: it.getTitle(), help: it.getHelpText(), type: String(it.getType()),
+        required: it.getType() == FormApp.ItemType.TEXT ? it.asTextItem().isRequired() : null });
+    });
+    var out = { title: f.getTitle(), description: f.getDescription(), confirmation: f.getConfirmationMessage(), items: items };
+    cache.put('formInfo', JSON.stringify(out), 21600);
+    return out;
+  } catch (err) { return { error: String(err && err.message || err) }; }
 }
 function readTab_(key, limit) {
   var sh = tab_(key), v = sh.getDataRange().getValues(), h = v[0], out = [];

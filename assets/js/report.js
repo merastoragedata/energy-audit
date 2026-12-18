@@ -33,7 +33,7 @@ export function fillReport(layout, a, y, m, opt = {}) {
   const r = a.month(y, m); if (!r) return null;
   const by = Object.fromEntries(r.rows.map(x => [x.key, x]));
   const curOf = x => x.mwh != null && Math.abs(x.start + x.mwh - x.end) > 1e-6 ? x.start + x.mwh : x.end;
-  const days = new Date(y, m, 0).getDate(), MU = k => (by[k]?.mwh || 0) / 1000;
+  const days = new Date(y, m, 0).getDate(); MONTH_DAYS = days; const MU = k => (by[k]?.mwh || 0) / 1000;
   const bayMU = b => /^H\d/.test(b) ? MU(b + 'E') : /^L\d/.test(b) ? MU(b + 'I') : Math.abs(MU(b + 'I') - MU(b + 'E'));
   const slot = key => {
     const [h, t] = key.split('.');
@@ -120,6 +120,7 @@ function calc(f, get) {
   return expr();
 }
 
+let MONTH_DAYS = 30;
 // ---------- number formats ----------
 export function fmtCell(v, nf) {
   if (v == null || v === '') return '';
@@ -133,15 +134,19 @@ export function fmtCell(v, nf) {
   if (Number.isInteger(v)) return String(v);
   return String(+v.toPrecision(Math.abs(v) >= 1 ? 11 : 9));
 }
+// a data bar: the full cell is the bay's capacity (MW, or the month's energy at full capacity in MU);
+// a rule without a capacity scales to the largest value in its cells. Returned as [percent, colour].
 function barFill(sh, r, c, v, vals) {
   for (const rule of sh.cf) {
     if (!rule.bar || !inRef(rule.ref, r, c) || typeof v !== 'number' || !isFinite(v)) continue;
-    if (!rule._max || rule._vals !== vals) {   // the longest bar is the largest value in the rule's cells
-      let mx = 0; for (const k of Object.keys(sh.cells)) { const [rr, cc] = k.split(',').map(Number); if (inRef(rule.ref, rr, cc)) { const x = vals ? vals[k] : null; if (typeof x === 'number' && isFinite(x)) mx = Math.max(mx, Math.abs(x)); } }
-      rule._max = mx || 1; rule._vals = vals;
+    let mx;
+    if (rule.cap) mx = rule.unit === 'MU' ? rule.cap * 24 * MONTH_DAYS / 1000 : rule.cap;
+    else {
+      if (!rule._max || rule._vals !== vals) { let m = 0; for (const k of Object.keys(sh.cells)) { const [rr, cc] = k.split(',').map(Number); if (inRef(rule.ref, rr, cc)) { const x = vals ? vals[k] : null; if (typeof x === 'number' && isFinite(x)) m = Math.max(m, Math.abs(x)); } } rule._max = m || 1; rule._vals = vals; }
+      mx = rule._max;
     }
-    const pc = Math.max(0, Math.min(100, 100 * Math.abs(v) / rule._max)).toFixed(1); if (+pc < 0.5) return null;
-    return `linear-gradient(90deg,${rule.bar} 0,${rule.bar} ${pc}%,transparent ${pc}%) no-repeat`;
+    const pc = Math.max(0, Math.min(100, 100 * Math.abs(v) / mx)); if (pc < 0.5) return null;
+    return [pc, rule.bar];
   }
   return null;
 }
@@ -218,23 +223,12 @@ function cfFill(sh, r, c, v) {
 const inRef = (ref, r, c) => ref.split(' ').some(p => { const [a, b = a] = p.split(':'); const x = a.match(/([A-Z]+)(\d+)/), y = b.match(/([A-Z]+)(\d+)/); return r >= +x[2] && r <= +y[2] && c >= colN(x[1]) && c <= colN(y[1]); });
 
 // ---------- on screen and print: the sheet as a table, same widths, borders, fills ----------
-// pages 1 and 2 use Segoe UI in Excel; on screen and in the PDF they use Fira Sans, served with the portal
-export const REPORT_FONT = `'Fira Sans Rep','Segoe UI',system-ui,sans-serif`;
+// the report fonts, as the Belwandi audit: Arial for text (Arimo, the same metrics) and Oswald for headings.
+// Served with the portal, so screen, PDF and print look the same everywhere.
+export const REPORT_FONT = `'Arimo Rep',Arial,Helvetica,sans-serif`;
+export const HEAD_FONT = `'Oswald Rep','Oswald',Impact,sans-serif`;
 const bw = (st, color) => { const x = BW[st] || BW.thin; return color ? x.replace(/#[0-9a-f]+$/i, color) : x; };
-const FONT_FILES = [[400, 'fira-400'], [600, 'fira-600'], [700, 'fira-700']];
-let fontCSS = null;   // @font-face rules with the font files inlined: an SVG image cannot load fonts itself
-async function embeddedFonts() {
-  if (fontCSS != null) return fontCSS;
-  try {
-    const parts = await Promise.all(FONT_FILES.map(async ([w, f]) => {
-      const b = new Uint8Array(await (await fetch(new URL(`../fonts/${f}.woff2`, import.meta.url))).arrayBuffer());
-      let bin = ''; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
-      return `@font-face{font-family:'Fira Sans Rep';font-weight:${w};src:url(data:font/woff2;base64,${btoa(bin)}) format('woff2')}`;
-    }));
-    fontCSS = parts.join('');
-  } catch { fontCSS = ''; }
-  return fontCSS;
-}
+const fontOf = s => s.f === 'Oswald' ? `${s.i ? 'italic ' : ''}${s.b ? 600 : 500} ${s.sz || 10}pt ${HEAD_FONT}` : `${s.i ? 'italic ' : ''}${s.b ? 700 : 400} ${s.sz || 10}pt ${REPORT_FONT}`;
 const BW = { thin: '1px solid #000', medium: '2px solid #000', thick: '3px solid #000', hair: '1px solid #888', dotted: '1px dotted #000', dashed: '1px dashed #000', double: '3px double #000' };
 export function sheetHTML(layout, name, vals) {
   const sh = layout.sheets.find(s => s.name === name), st = layout.styles;
@@ -264,9 +258,9 @@ export function sheetHTML(layout, name, vals) {
       const bt = s.bt, bl = s.bl, eb = sp ? edge(sp[2], c) : s, er = sp ? edge(r, sp[3]) : s;
       const bb = eb.bb || s.bb, br = er.br || s.br, bbc = eb.bb ? eb.bbc : s.bbc, brc = er.br ? er.brc : s.brc;
       const bg = cfFill(sh, r, c, v) || s.bg, bar = barFill(sh, r, c, v, vals);
-      const modern = s.f === 'Segoe UI', ind = s.in ? `padding-${s.h === 'right' ? 'right' : 'left'}:${3 + s.in * 9}px` : '';
-      const css = [modern ? `font:${s.i ? 'italic ' : ''}${s.b ? '600 ' : ''}${s.sz || 10}pt ${REPORT_FONT};font-variant-numeric:tabular-nums` : `font:${s.i ? 'italic ' : ''}${s.b ? '700 ' : ''}${s.sz || 10}pt ${s.f || 'Arial'},Arial,sans-serif`, ind,
-        s.c && s.c !== '#000000' ? `color:${s.c}` : '', s.u ? 'text-decoration:underline' : '', bar ? `background:${bar}${bg ? ` ${bg}` : ''}` : bg && bg !== '#FFFFFF' ? `background:${bg}` : '',
+      const ind = s.in ? `padding-${s.h === 'right' ? 'right' : 'left'}:${3 + s.in * 9}px` : '';
+      const css = [`font:${fontOf(s)};font-variant-numeric:tabular-nums`, ind, bar ? 'position:relative' : '',
+        s.c && s.c !== '#000000' ? `color:${s.c}` : '', s.u ? 'text-decoration:underline' : '', bg && bg !== '#FFFFFF' ? `background:${bg}` : '',
         bt ? `border-top:${bw(bt, s.btc)}` : '', bb ? `border-bottom:${bw(bb, bbc)}` : '', bl ? `border-left:${bw(bl, s.blc)}` : '', br ? `border-right:${bw(br, brc)}` : '',
         `text-align:${s.h === 'centerContinuous' ? 'center' : s.h || (typeof v === 'number' ? 'right' : 'left')}`,
         `vertical-align:${s.v === 'top' ? 'top' : s.v === 'center' ? 'middle' : 'bottom'}`, s.w ? 'white-space:normal' : ''].filter(Boolean).join(';');
@@ -283,7 +277,9 @@ export function sheetHTML(layout, name, vals) {
         const px = (s.sz || 10) * 4 / 3, need = (typeof v === 'number' || !s.w ? txt : txt.split(/\s+/).reduce((a, b) => b.length > a.length ? b : a, '')).length * px * (s.b ? 0.6 : 0.56) + 6;
         if (typeof v !== 'number' && !s.w) { fit = ''; } else
         if (need > cw) fit = `;font-size:${Math.max(6, (s.sz || 10) * cw / need).toFixed(1)}pt`; }
-      h += `<td${sp ? `${sp[0] > 1 ? ` rowspan="${sp[0]}"` : ''}${sp[1] > 1 ? ` colspan="${sp[1]}"` : ''}` : ''} style="${css}${fit}">${txt.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/ {2,}/g, m => '&nbsp;'.repeat(m.length))}</td>`;
+      const body = txt.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/ {2,}/g, m => '&nbsp;'.repeat(m.length));
+      // a data bar is a plain box behind the number (no gradient: gradients print as black blocks on some phones)
+      h += `<td${sp ? `${sp[0] > 1 ? ` rowspan="${sp[0]}"` : ''}${sp[1] > 1 ? ` colspan="${sp[1]}"` : ''}` : ''} style="${css}${fit}">${bar ? `<i class="dbar" style="position:absolute;left:1px;top:3px;bottom:3px;width:calc(${bar[0].toFixed(1)}% - 2px);background:${bar[1]};border-radius:2px"></i><span style="position:relative">${body}</span>` : body}</td>`;
     }
     h += '</tr>';
   }
@@ -306,7 +302,7 @@ async function unzip(buf) {
   }
   return files;
 }
-function zip(files) {
+export function zip(files) {
   const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
   for (const f of files) {
     const name = enc.encode(f.name), crc = crc32(f.data), h = new DataView(new ArrayBuffer(30));
@@ -349,34 +345,16 @@ export async function reportXLSX(rep, filled) {
   return zip(files);
 }
 
-// ---------- PDF: a separate clean document, one A4 landscape page per tab ----------
-export async function printSheets(layout, names, vals, title) {
-  const fonts = await embeddedFonts();
-  try { await Promise.all(FONT_FILES.map(([w]) => document.fonts.load(`${w} 10pt 'Fira Sans Rep'`))); } catch {}
-  const PW = 1090, PH = 736;   // printable area of A4 landscape at 96 dpi, 8 mm margins
-  const tcss = `table.xl{border-collapse:collapse;table-layout:fixed;color:#000;background:#fff;font-family:Arial,Helvetica,sans-serif}table.xl td{padding:0 3px;overflow:hidden;white-space:nowrap;line-height:1.12}*{box-sizing:border-box}`;
-  // measure each sheet in a hidden host, then print it as one SVG image: an image is never split across pages
+// ---------- PDF: one A4 landscape page per tab, written as a file (no print dialog, no browser header or footer) ----------
+export async function sheetsPDF(layout, names, vals, title) {
+  const { domToPDF } = await import('./pdf.js');
+  try { await Promise.all(['400', '700'].map(w => document.fonts.load(`${w} 10pt 'Arimo Rep'`)).concat(['500', '600'].map(w => document.fonts.load(`${w} 10pt 'Oswald Rep'`)))); } catch { }
   const host = document.createElement('div');
-  host.style.cssText = 'position:absolute;left:-99999px;top:0;visibility:hidden';
-  host.innerHTML = `<style>${tcss}</style>`;
+  host.style.cssText = 'position:absolute;left:0;top:0;transform:translateX(-200vw);pointer-events:none';
+  host.innerHTML = `<style>table.xl{border-collapse:collapse;table-layout:fixed;color:#000;background:#fff;font-variant-ligatures:none}table.xl td{padding:0 3px;overflow:hidden;white-space:nowrap;line-height:1.15}</style>`;
   document.body.appendChild(host);
-  const pages = names.map(n => {
-    const s = sheetHTML(layout, n, vals[n]);
-    const box = document.createElement('div'); box.style.cssText = 'display:inline-block'; box.innerHTML = s.html; host.appendChild(box);
-    const w = Math.ceil(box.offsetWidth) + 2, h = Math.ceil(box.offsetHeight) + 2;
-    const x = new XMLSerializer().serializeToString(box);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><foreignObject x="0" y="0" width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml"><style>${fonts}${tcss}</style>${x}</div></foreignObject></svg>`;
-    const z = Math.min(1, PW / w, PH / h);
-    return `<section class="pg"><img alt="${n}" width="${Math.floor(w * z)}" height="${Math.floor(h * z)}" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}"></section>`;
-  }).join('');
-  host.remove();
-  const css = `@page{size:A4 landscape;margin:8mm}html,body{margin:0;background:#fff}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-    .pg{width:${PW}px;height:${PH}px;text-align:center;break-after:page;page-break-after:always;overflow:hidden}.pg:last-child{break-after:auto;page-break-after:auto}.pg img{display:inline-block}`;
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title><style>${css}</style></head><body>${pages}</body></html>`;
-  const f = document.createElement('iframe');
-  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
-  document.body.appendChild(f);
-  const d = f.contentDocument; d.open(); d.write(html); d.close();
-  const go = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch { const w = window.open('', '_blank'); if (w) { w.document.write(html); w.document.close(); setTimeout(() => w.print(), 500); } } setTimeout(() => f.remove(), 60000); };
-  Promise.all([...d.images].map(i => i.decode ? i.decode().catch(() => {}) : null)).then(() => setTimeout(go, 150));
+  try {
+    const els = names.map(n => { const box = document.createElement('div'); box.style.cssText = 'display:inline-block;background:#fff;padding:2px'; box.innerHTML = sheetHTML(layout, n, vals[n]).html; host.appendChild(box); return box; });
+    return await domToPDF(els, { size: [841.89, 595.28], margin: 16, title });
+  } finally { host.remove(); }
 }

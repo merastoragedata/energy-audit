@@ -423,7 +423,7 @@ html[data-motion=off] *,html[data-motion=off] *::before,html[data-motion=off] *:
 .paper{background:#fff;color:#000;width:max-content;overflow:hidden;margin:0 auto;padding:18px 20px;box-shadow:0 18px 50px -18px rgba(0,0,0,.45),0 2px 6px rgba(0,0,0,.12);border-radius:4px}
 .paper.in{animation:paperIn var(--t-slow) var(--ease-out)}
 @keyframes paperIn{from{opacity:0;transform:translateY(10px) scale(.99);filter:blur(3px)}}
-table.xl{-webkit-print-color-adjust:exact;print-color-adjust:exact;border-collapse:collapse;table-layout:fixed;color:#000;background:#fff}
+table.xl{-webkit-print-color-adjust:exact;print-color-adjust:exact;border-collapse:collapse;table-layout:fixed;color:#000;background:#fff;font-variant-ligatures:none}
 table.xl td{padding:0 3px;overflow:visible;white-space:nowrap;line-height:1.15}
 #print-all{display:none}
 @media print{

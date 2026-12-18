@@ -1,6 +1,9 @@
-@font-face{font-family:'Fira Sans Rep';font-weight:400;font-display:swap;src:url(../fonts/fira-400.woff2) format('woff2')}
-@font-face{font-family:'Fira Sans Rep';font-weight:600;font-display:swap;src:url(../fonts/fira-600.woff2) format('woff2')}
-@font-face{font-family:'Fira Sans Rep';font-weight:700;font-display:swap;src:url(../fonts/fira-700.woff2) format('woff2')}
+@font-face{font-family:'Arimo Rep';font-weight:400;font-display:swap;src:url(../fonts/Arimo_400Regular.ttf) format('truetype')}
+@font-face{font-family:'Arimo Rep';font-weight:600;font-display:swap;src:url(../fonts/Arimo_600SemiBold.ttf) format('truetype')}
+@font-face{font-family:'Arimo Rep';font-weight:700;font-display:swap;src:url(../fonts/Arimo_700Bold.ttf) format('truetype')}
+@font-face{font-family:'Oswald Rep';font-weight:500;font-display:swap;src:url(../fonts/Oswald_500Medium.ttf) format('truetype')}
+@font-face{font-family:'Oswald Rep';font-weight:600;font-display:swap;src:url(../fonts/Oswald_600SemiBold.ttf) format('truetype')}
+@font-face{font-family:'Oswald Rep';font-weight:700;font-display:swap;src:url(../fonts/Oswald_700Bold.ttf) format('truetype')}
 /* Karjat Energy Audit · design layer v3
    Control-room calm: solid surfaces over a quiet background, one accent per meaning,
    numbers in tabular mono, linear meters for signed quantities, phone-first navigation. */
@@ -294,3 +297,67 @@ html[data-motion=off] .ch .ar{opacity:1}
   body.print-card .top{margin-bottom:6px}
 }
 @media print{body.print-card .tbl.ct tfoot{display:table-row-group}}
+
+/* daily table on report cards: newest first */
+.tbl.ct thead th small{display:block;font-weight:500;opacity:.7;font-size:11px;text-transform:none;letter-spacing:0}
+.tbl.ct thead tr.tot th{background:var(--glass-2);color:var(--ink);font-size:14px;text-transform:none;letter-spacing:0;border-bottom:1px solid var(--line-2)}
+.tbl.ct tbody tr:nth-child(even) td{background:color-mix(in srgb,var(--ink) 3%,transparent)}
+.tbl.ct td.dt{white-space:nowrap}.tbl.ct td.dt a{color:var(--ink);text-decoration:none}.tbl.ct td.dt a span{color:var(--ink-2)}
+.tbl.ct td.dt small{display:block;color:var(--muted);font-size:11.5px;line-height:1.1}
+.tbl.ct td.mwc{position:relative;min-width:84px}.tbl.ct td.mwc i{position:absolute;right:10px;bottom:7px;height:3px;border-radius:3px;background:color-mix(in srgb,var(--c,var(--a1)) 28%,transparent);max-width:calc(100% - 12px)}
+.tbl.ct td.mwc span{position:relative}
+.lp{display:inline-block;padding:2px 8px;border-radius:99px;font:600 13px var(--mono);font-variant-numeric:tabular-nums}
+.lp.good{background:var(--good-soft,rgba(16,185,129,.14));color:var(--good)}.lp.warn{background:var(--warn-soft,rgba(245,158,11,.16));color:var(--warn)}.lp.bad{background:var(--bad-soft);color:var(--bad)}
+.net.in{color:var(--a1)}.net.out{color:var(--a3)}.tbl.ct small.nt{display:block;color:var(--muted);font-size:11px;white-space:normal}
+.tbl.ct tr.miss td{opacity:1}.tbl.ct tr.miss td.dt{opacity:.7}
+
+/* entry: live effect while typing, parallel elements, suggestion reasons */
+.field .live{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}.field .live:empty{display:none}
+.lv{display:inline-flex;gap:4px;align-items:baseline;padding:3px 9px;border-radius:99px;border:1px solid var(--line-2);background:var(--glass-2);font-size:13px;color:var(--ink-2);white-space:normal}
+.lv i{font-style:normal;color:var(--muted);font-size:11.5px}.lv b{color:var(--ink)}
+.lv.good{border-color:color-mix(in srgb,var(--good) 40%,transparent)}.lv.good b{color:var(--good)}
+.lv.warn{border-color:color-mix(in srgb,var(--warn) 45%,transparent)}.lv.warn b{color:var(--warn)}
+.lv.bad{border-color:color-mix(in srgb,var(--bad) 45%,transparent)}.lv.bad b{color:var(--bad)}
+.par{border:1px dashed var(--line-2);border-radius:12px;padding:8px 10px;display:grid;gap:6px}
+.par-h{font-size:12.5px;font-weight:600;color:var(--ink-2)}
+.par-r{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:8px;align-items:center;font-size:13.5px}
+.par-l small{display:block;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.sug{flex-wrap:wrap;max-width:100%}.sug .how{flex-basis:100%;font-size:12px;color:var(--ink-2);line-height:1.35;white-space:normal}
+.sugs{display:flex;flex-wrap:wrap;gap:8px}
+.banner.ai{flex-wrap:wrap}
+/* mobile: every message wraps, nothing is cut */
+.field .msgs .m,.field .msgs .m span,.status,.alert,.banner,.ins li,.cs-r span{white-space:normal;overflow-wrap:anywhere;min-width:0}
+@media (max-width:760px){
+  .par-r{grid-template-columns:minmax(0,1fr) auto;row-gap:4px}.par-r .btn{grid-column:1/-1;justify-self:start}
+  .field .msgs .m{display:grid;grid-template-columns:auto minmax(0,1fr)}
+  .cs-r{flex-wrap:wrap}.lv{font-size:12.5px}
+}
+.field .nm small.fh{color:var(--ink-2);font-size:12.5px;line-height:1.35;margin-top:3px;white-space:pre-line;overflow-wrap:anywhere}
+.banner.formnote{display:block}.banner.formnote summary{display:flex;gap:8px;align-items:center;cursor:pointer;list-style:none}
+.banner.formnote .fn-b{margin-top:8px;line-height:1.5;overflow-wrap:anywhere;color:var(--ink-2)}
+/* settlement plan */
+.st-k{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:14px 0}
+.st-k .kpi{padding:14px 16px;border:1px solid var(--line);border-radius:16px;background:var(--glass);display:grid;gap:4px}
+.st-k .kpi span{font-size:13px;color:var(--ink-2)}.st-k .kpi b{font-size:26px}
+.st-m{display:flex;flex-wrap:wrap;gap:10px}.st-mi,.st-c{display:inline-flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:12px;background:var(--glass-2);font-size:14px}
+.st-mi>span:first-child,.st-c>span:first-child{color:var(--ink-2);font-weight:600}
+.st-d{margin-top:12px;border-left:4px solid var(--warn)}.st-d.ok{border-left-color:var(--good)}
+.st-h{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap;margin-bottom:10px}.st-h b{font-size:17px}
+.st-cs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.st-t td small{display:block;color:var(--muted);font-size:11.5px}.st-t td.why{white-space:normal;overflow-wrap:anywhere;color:var(--ink-2);font-size:13.5px;min-width:180px}
+.st-n{color:var(--ink-2);margin:8px 0 0;overflow-wrap:anywhere}
+@media (max-width:760px){.st-k{grid-template-columns:repeat(2,minmax(0,1fr))}.st-t{display:block;overflow-x:auto}}
+/* downloads */
+.dlseg{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 12px}.dlseg a{display:inline-flex;gap:8px;align-items:center;padding:9px 14px;border-radius:12px;border:1px solid var(--line);background:var(--glass);color:var(--ink);text-decoration:none;font-weight:500}
+.dlseg a[aria-selected=true]{border-color:var(--a1);background:color-mix(in srgb,var(--a1) 14%,transparent)}
+.dlbar{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-bottom:14px}.dlbar .sp{flex:1}
+.dlprev{overflow:hidden;padding:4px 0}.dlprev .dd{width:794px}
+@media (min-width:900px){.dlprev .dd{margin:0 auto}}
+
+/* ---------- light theme: hand-drawn sketches behind the home page ---------- */
+:root:not([data-theme=dark]) body[data-page=home]::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:url(../img/doodles.svg) center bottom/cover no-repeat;opacity:.9;animation:doodleIn 1.2s ease-out both}
+:root:not([data-theme=dark]) body[data-page=home] .main{position:relative;z-index:1}
+@keyframes doodleIn{from{opacity:0;transform:translateY(8px)}to{opacity:.9;transform:none}}
+@media (prefers-reduced-motion:reduce){:root:not([data-theme=dark]) body[data-page=home]::before{animation:none}}
+@media (max-width:760px){:root:not([data-theme=dark]) body[data-page=home]::before{background-size:180% auto;background-position:30% bottom}}

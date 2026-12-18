@@ -1,13 +1,13 @@
 // Synthetic demonstration data. Not real meter readings: shapes only, so the portal
 // can be tried before the data service is connected.
-import { CHANNELS } from './channels.js';
+import { CHANNELS, AUX } from './channels.js';
 import { iso, addDays } from './engine.js';
 
 function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
 export function demoRows(days = 150) {
   const r = rng(7), today = iso(new Date()), start = addDays(today, -days);
   const reg = Object.fromEntries(CHANNELS.map((c, i) => [c.key, 100000 + i * 37111 + Math.round(r() * 5000) + 0.37 * (i % 3)]));
-  const rows = []; let rowNo = 2;
+  const rows = []; let rowNo = 2, aux = 347000;
   for (let n = 0; n < days; n++) {
     const date = addDays(start, n);
     const season = 1 + 0.12 * Math.sin(n / 18), lp = season * (0.93 + 0.14 * r());
@@ -27,6 +27,7 @@ export function demoRows(days = 150) {
     if (n === days - 12) continue;                       // one date not entered
     if (n === days - 20) vals[CHANNELS.find(c => c.key === '212E').idx] = Math.round(vals[CHANNELS.find(c => c.key === '212E').idx] / 10); // missing digit
     if (n === days - 6) { const i = CHANNELS.find(c => c.key === 'L2I').idx; vals[i] = +(vals[i] + 3000).toFixed(2); } // one digit wrong
+    aux += 120 + Math.round(r() * 80); vals[AUX.idx] = aux;
     rows.push({ row: rowNo++, ts: date + 'T08:30:00Z', by: 'demo', date, vals });
   }
   return rows;

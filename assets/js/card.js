@@ -29,7 +29,7 @@ export const ENT = [
 const byId = Object.fromEntries(ENT.map(e => [e.id, e]));
 
 /** One day of one card: energy in / out (MU), loss % (balances and ICTs), average MW, signed net MW for bays. */
-function metric(e, x) {
+export function metric(e, x) {
   if (!x) return null;
   const h = 24 * x.gap, I = k => x.inc[k] || 0;
   if (e.kind === 'bal') { const b = x.bal[e.bal]; return { inMU: b.I, outMU: b.E, loss: b.loss, lossMU: b.lossMU, mw: b.I * 1000 / h }; }
@@ -43,17 +43,17 @@ function metric(e, x) {
 const lossOK = l => ok(l) && Math.abs(l) < 5;
 
 // every reading day, cached per audit
-function days() {
+export function days() {
   const a = S.audit;
   if (a._cardDays) return a._cardDays;
   return (a._cardDays = a.dates.map(d => a.day(d)).filter(Boolean));
 }
-function monthDays(ym) {
+export function monthDays(ym) {
   const [y, m] = ym.split('-').map(Number), n = new Date(y, m, 0).getDate(), a = S.audit, out = [];
   for (let i = 1; i <= n; i++) { const d = `${ym}-${String(i).padStart(2, '0')}`; out.push({ d, x: a.has(d) ? a.day(d) : null }); }
   return out;
 }
-function lifetime(e) {
+export function lifetime(e) {
   const g = new Map();
   for (const x of days()) { const k = x.date.slice(0, 7), m = metric(e, x); if (!m) continue; (g.get(k) || g.set(k, []).get(k)).push(m); }
   return [...g.entries()].map(([ym, ms]) => {
@@ -63,12 +63,19 @@ function lifetime(e) {
 }
 
 // ---------- hub ----------
-export function cardsPage(main) {
+export function cardsPage(main, arg) {
   const a = S.audit, last = a.dates.at(-1);
   if (!last) { main.innerHTML = top('Report cards') + '<div class="card empty">No readings yet.</div>'; return; }
-  const ym = last.slice(0, 7), recent = days().slice(-60);
+  const first = a.dates[0].slice(0, 7), lastYm = last.slice(0, 7);
+  const ym = /^\d{4}-\d{2}$/.test(arg || '') && arg >= first && arg <= lastYm ? arg : lastYm;
+  const end = ym === lastYm ? last : `${ym}-31`, recent = days().filter(x => x.date <= end).slice(-60);
+  const months = []; for (let x = lastYm; x >= first; x = ymShift(x, -1)) months.push(x);
   const grp = [...new Set(ENT.map(e => e.grp))];
-  main.innerHTML = top('Report cards', `Every bay, bus and transformer · ${ymLabel(ym)} so far`, `<a class="btn sm" href="#/report">${icon('report')} Monthly audit (workbook)</a>`) +
+  main.innerHTML = top('Report cards', `Every bay, bus and transformer · ${ymLabel(ym)}${ym === lastYm ? ' so far' : ''}`,
+    `<div class="row mpick"><a class="btn sm" ${ym > first ? `href="#/cards/${ymShift(ym, -1)}"` : 'aria-disabled="true"'} aria-label="Previous month">‹</a>
+      <select id="hmon" aria-label="Month">${months.map(x => `<option value="${x}" ${x === ym ? 'selected' : ''}>${ymLabel(x)}</option>`).join('')}</select>
+      <a class="btn sm" ${ym < lastYm ? `href="#/cards/${ymShift(ym, 1)}"` : 'aria-disabled="true"'} aria-label="Next month">›</a>
+      <a class="btn sm" href="#/report/${ym}">${icon('report')}<span>Monthly audit</span></a></div>`) +
     grp.map(g => `<section class="hub-g"><h2 class="hub-h">${esc(g)}</h2><div class="hub">${ENT.filter(e => e.grp === g).map(e => {
       const ms = monthDays(ym).map(o => metric(e, o.x)).filter(Boolean), mw = avg(ms.map(m => m.mw)), I = ms.reduce((p, m) => p + m.inMU, 0), O = ms.reduce((p, m) => p + m.outMU, 0);
       const loss = e.kind === 'bay' ? null : I > 0 ? 100 * (I - O) / I : null, net = I - O;
@@ -77,6 +84,7 @@ export function cardsPage(main) {
         <div class="t-v"><b class="num">${f(mw, 0)}</b><small>MW avg</small>${loss != null ? `<span class="status ${Math.abs(loss) < 1 ? 'good' : Math.abs(loss) < 2 ? 'warn' : 'bad'}">${f(loss)} %</span>` : `<span class="status info">${net >= 0 ? 'net import' : 'net export'}</span>`}</div>
         ${spark(sv, { color: e.color, h: 36 })}<div class="t-f small muted">${e.kind === 'bay' ? `${f(I, 3)} in · ${f(O, 3)} out MU` : `${f(I, 3)} → ${f(O, 3)} MU`}</div></a>`;
     }).join('')}</div></section>`).join('');
+  $('#hmon').onchange = ev => { location.hash = '#/cards/' + ev.target.value; };
 }
 
 // ---------- one card ----------
@@ -161,16 +169,22 @@ export function cardPage(main, arg) {
 }
 
 function table(e, rows) {
-  const isBay = e.kind === 'bay';
-  let tI = 0, tO = 0;
-  const body = rows.map(r => {
-    if (!r.m) return `<tr class="miss"><td><a href="#/entry/${r.d}">${fmtDate(r.d)}</a></td><td colspan="${isBay ? 5 : 5}" class="muted small">${r.d > S.audit.dates.at(-1) ? '' : 'not entered'}</td></tr>`;
-    tI += r.m.inMU; tO += r.m.outMU;
-    const st = isBay ? (r.m.intr ? `<span class="status info">${esc(r.m.intr.type)}</span>` : '') : ok(r.m.loss) ? `<span class="dotk ${Math.abs(r.m.loss) < 1 ? 'good' : Math.abs(r.m.loss) < 2 ? 'warn' : 'bad'}"></span>` : '';
-    return `<tr><td><a href="#/entry/${r.d}">${fmtDate(r.d)}</a></td><td class="r num">${f(r.m.inMU, 3)}</td><td class="r num">${f(r.m.outMU, 3)}</td><td class="r num">${f(r.m.mw, 0)}</td>
-      <td class="r num">${isBay ? (r.m.net >= 0 ? '+' : '−') + f(Math.abs(r.m.net), 3) : f(r.m.loss) + ' %'}</td><td>${st}</td></tr>`;
+  const isBay = e.kind === 'bay', last = S.audit.dates.at(-1);
+  const got = rows.filter(r => r.m), mx = Math.max(1, ...got.map(r => r.m.mw || 0));
+  let tI = 0, tO = 0; got.forEach(r => { tI += r.m.inMU; tO += r.m.outMU; });
+  const wd = d => new Date(d + 'T00:00').toLocaleDateString('en-GB', { weekday: 'short' });
+  const lossCls = l => Math.abs(l) < 1 ? 'good' : Math.abs(l) < 2 ? 'warn' : 'bad';
+  // newest day first; days after the last entry are left out
+  const body = rows.filter(r => r.d <= last).reverse().map(r => {
+    const dc = `<td class="dt"><a href="#/entry/${r.d}"><b>${+r.d.slice(8)}</b> <span>${MON[+r.d.slice(5, 7) - 1]}</span></a><small>${wd(r.d)}</small></td>`;
+    if (!r.m) return `<tr class="miss">${dc}<td colspan="4"><span class="status bad">not entered</span></td></tr>`;
+    const lc = isBay ? `<td class="r num"><span class="net ${r.m.net >= 0 ? 'in' : 'out'}">${r.m.net >= 0 ? '+' : '−'}${f(Math.abs(r.m.net), 3)}</span>${r.m.intr ? `<small class="nt">${esc(r.m.intr.type)}</small>` : ''}</td>`
+      : `<td class="r">${ok(r.m.loss) ? `<span class="lp ${lossCls(r.m.loss)}">${f(r.m.loss)} %</span>` : '–'}</td>`;
+    return `<tr>${dc}<td class="r num">${f(r.m.inMU, 3)}</td><td class="r num">${f(r.m.outMU, 3)}</td>
+      <td class="r num mwc"><i style="width:${(100 * (r.m.mw || 0) / mx).toFixed(1)}%"></i><span>${f(r.m.mw, 0)}</span></td>${lc}</tr>`;
   }).join('');
-  const tl = isBay ? `${tI - tO >= 0 ? '+' : '−'}${f(Math.abs(tI - tO), 3)}` : tI > 0 ? f(100 * (tI - tO) / tI) + ' %' : '–';
-  return `<table class="tbl ct"><thead><tr><th>Date</th><th class="r">${isBay ? 'Import' : 'In'} MU</th><th class="r">${isBay ? 'Export' : 'Out'} MU</th><th class="r">Avg MW</th><th class="r">${isBay ? 'Net MU' : 'Loss'}</th><th></th></tr></thead>
-    <tbody>${body}</tbody><tfoot><tr><th>Month</th><th class="r num">${f(tI, 3)}</th><th class="r num">${f(tO, 3)}</th><th></th><th class="r num">${tl}</th><th></th></tr></tfoot></table>`;
+  const tl = isBay ? `${tI - tO >= 0 ? '+' : '−'}${f(Math.abs(tI - tO), 3)}` : tI > 0 ? `<span class="lp ${lossCls(100 * (tI - tO) / tI)}">${f(100 * (tI - tO) / tI)} %</span>` : '–';
+  return `<table class="tbl ct"><thead><tr><th>Date</th><th class="r">${isBay ? 'Import' : 'In'}<small>MU</small></th><th class="r">${isBay ? 'Export' : 'Out'}<small>MU</small></th><th class="r">Avg load<small>MW</small></th><th class="r">${isBay ? 'Net' : 'Loss'}<small>${isBay ? 'MU' : '%'}</small></th></tr>
+    <tr class="tot"><th>Month · ${got.length} days</th><th class="r num">${f(tI, 3)}</th><th class="r num">${f(tO, 3)}</th><th class="r num">${f(avg(got.map(r => r.m.mw)), 0)}</th><th class="r num">${tl}</th></tr></thead>
+    <tbody>${body}</tbody></table>`;
 }

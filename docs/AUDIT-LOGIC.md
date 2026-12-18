@@ -1,0 +1,160 @@
+# Energy audit logic — 400 kV R.S. Karjat
+
+This file records every rule the portal uses. Keep it up to date when a rule changes.
+The code is in `assets/js/engine.js` (rules), `assets/js/channels.js` (meters and balances)
+and `assets/js/entry.js` (what the operator sees while typing).
+
+No value is ever changed automatically. Every check and suggestion only advises; the operator chooses.
+
+---
+
+## 1. Readings
+
+- One row per day in the Google Form responses. Each row holds 48 cumulative meter registers
+  (import and export for each bay, MWh) and the MSEDCL station-supply meter (kWh) — 49 values, columns D..AZ.
+- If a date has more than one row, **the first row counts**. A typing error is corrected in the single
+  cell of that first row in `Form Responses 2`. The row is never deleted. `MWh Data` holds formulas and is not edited.
+- Interruptions are recorded per bay. The default is "No interruption".
+
+## 2. Energy for a day
+
+- Energy of a register = today's reading − previous entered day's reading (MWh).
+- **Meter rollover:** if the difference is negative, the previous reading is above 3,500,000 and today's is below
+  1,500,000, the meter has rolled over: add **4,294,969**.
+- If days are missing, the energy covers the whole gap; average MW = MWh ÷ (24 × days in the gap).
+
+## 3. Balances and loss
+
+| Balance | Import side | Export side |
+|---|---|---|
+| Substation (SS) | 400 kV lines 404, 407, 410, 413 and 220 kV feeders 205, 206, 209, 210, 211, 212 — import | the same bays — export |
+| 400 kV bus (B4) | 400 kV lines import + ICT-1/2 HV import | 400 kV lines export + ICT-1/2 HV export |
+| 220 kV bus (B2) | 220 kV feeders import + ICT-1/2 LV import | 220 kV feeders export + ICT-1/2 LV export |
+| ICTs together | HV export (H1E, H2E) + LV export | HV import + LV import |
+
+- Loss % = (Import − Export) ÷ Import × 100. For ICTs: (HV-side energy in − LV-side energy out) ÷ energy in.
+- **Each ICT's own loss:** HV = H*n*E − H*n*I, LV = L*n*I − L*n*E, loss = (HV − LV) ÷ HV × 100.
+- The bus coupler and spare bays are not in any balance.
+
+### Loss bands
+
+| Substation loss | Meaning |
+|---|---|
+| under ±1 % | normal — ignored, no correction is looked for |
+| 1 % to 2 % | watch (amber) |
+| over ±2 % or not computable | correct (red); the settlement plan works on these days |
+
+- Normal (average) losses: SS **0.31 %**. 400 kV bus and 220 kV bus: the median of good days
+  (SS loss under 1 %), falling back to 0.055 % and 0.061 %.
+
+## 4. Learned behaviour ("norms")
+
+Taken from the last 120 entered days:
+- typical MWh per day for each register (median);
+- the steady ratio between parallel elements (median of days where both carry more than 500 MWh; ratio kept between 0.6 and 1.6; needs more than 15 days);
+- the normal sharing between ICT-1 and ICT-2 on the HV side and on the LV side (median of good days, kept between 0.3 and 0.7, default 0.5);
+- the 7-day average loading: the last seven days whose SS loss was under 2 %.
+
+## 5. Checks on one reading
+
+In this order:
+1. **Blank** (amber) — not entered (spare bays are not flagged).
+2. **Below last reading** (red) — the register would run backwards (after the rollover rule).
+3. **Above next day's reading** (red) — the next day would run backwards.
+4. **Idle register moved** (red) — it normally moves less than 50 MWh/day but moved more than 50.
+5. **Far above normal** (red) — more than 3 × normal and more than normal + 15,000 MWh.
+6. **Stuck** (amber) — normally moves more than 500 MWh/day, moved less than 5, and no interruption is recorded.
+7. **Parallel elements** (amber each; two or more disagreeing → red), in this order:
+   1. **Own ICT, other side** — HV export against LV import of the same ICT, using the learned ratio.
+      Tolerance: 300 MWh or 5 %, whichever is larger.
+   2. **Other ICT, same side** — HV to HV, LV to LV, using the normal sharing.
+      Tolerance: 500 MWh or 8 %. **Not done if either ICT has an outage.**
+   3. **Twin circuit** — Girawali 1/2, Lonikand 1/2, Jeur 1/2 and the ICT pair, using the learned ratio.
+      Tolerance: 300 MWh or 5 %. **Not done if either circuit has an outage.**
+   - A comparison is skipped if the reading's own bay has an outage, if no steady ratio has been learned,
+     or if the parallel element carried less than 300 MWh.
+   - The entry page shows every parallel element's MU for that date with a "Use" button, even when it is not usable, with the reason.
+
+A suspicious value can still be saved with a reason; an engineer reviews it.
+
+## 6. Suggested values (estimates)
+
+Listed best evidence first (lower rank = stronger). **Same-day evidence comes first; neighbouring days are the last resort.**
+
+| Rank | Source |
+|---|---|
+| 0 | **Typing error** — a variant of the typed number (one digit wrong, extra digit, digit missing, two digits swapped, decimal point shifted) that matches the best estimate within 2 % (at least 30 MWh). Marked "exact". |
+| 1 | Idle register: same as previous reading |
+| 2 | Same day, same ICT: other side × learned ratio |
+| 2.2 | Same day, other ICT, same side × normal sharing — only when both ICTs are in service |
+| 2.5 | Bus balance: what the 400 kV lines (or 220 kV feeders) leave for the ICTs at the bus's normal loss, split by ICT share (100 % to one ICT if the other is out) |
+| 2.7 | Seen from the other bus: the other side of the same ICT × ICT ratio |
+| 3 | Same day, twin circuit × learned ratio — only when both are in service |
+| 3.5 | Two-day total (to the next day) split like the parallel element |
+| 4 | Same-day balance (SS, B4 or B2) at its normal loss |
+| 5 | Outage recorded: normal flow for the hours in service |
+| 6 | Two-day total split like the substation loading |
+| 9 | Neighbouring days (last resort) |
+
+- If only one reading looks faulty, it is rebuilt from the normal daily loss (rank 4) or a parallel element.
+- Fixes are looked for only where loss is above 2 %.
+
+## 7. Live impact while typing
+
+As a value is typed (140 ms pause), the entry page recomputes, for that day and the next day:
+SS, 400 kV bus, 220 kV bus, ICT and each ICT's own loss, and shows the change as chips beside the field.
+The next day changes too because each reading is the start of the next day's energy.
+
+## 8. Settlement plan (`#/settle`)
+
+Finds the smallest set of changes that settles all losses, considering every factor above.
+
+1. Walk the dates in order. A day is "off" when SS, B4, B2 or ICT loss is beyond ±2 % or cannot be computed.
+2. Cost of a day = Σ |loss − normal loss| over SS, B4, B2 and ICT (each capped at 50), for that day **plus the next day**
+   (a reading changes both).
+3. Try the suggestions (rank below 9) for the flagged readings; if none are flagged, try every reading.
+   Keep the best change only if it cuts the cost by at least 0.3. Prefer an exact typing correction if its cost is within 0.5 of the best.
+4. Repeat up to 4 changes per day. Carry the chosen changes forward to the following days.
+5. Each day shows: before → after for the day and the next day, each change (reading, column, now, proposed, why)
+   and "Open in editor", which applies nothing until the operator confirms in the review dialog.
+
+## 9. MSEDCL station supply (kWh)
+
+- Its own meter, not part of any balance.
+- Checks: below the last reading (red); far above normal — more than 4 × normal and more than normal + 600 kWh (red).
+- Suggestions: typing variants close to previous + normal use, then previous + normal kWh/day × days.
+
+## 10. Month-end and monthly audit
+
+- A month runs from the reading of the **last day of the previous month** to the reading of the **last day of the month**.
+  Both must be entered.
+- Month energy per register = end − start (with the rollover rule). Balances and losses as in section 3.
+- The energy audit until October was correct; earlier formulas and values are kept as they were.
+
+## 11. Capacities (report data bars)
+
+| Element | Rating | MW used (PF 0.98) |
+|---|---|---|
+| ICT-1, ICT-2 | 501 MVA | 491.0 MW |
+| Girawali 1/2, Lonikand 1/2 (400 kV) | 1600 A | √3 × 400 kV × 1600 A × 0.98 = 1086.3 MW |
+| All 220 kV lines | 800 A | √3 × 220 kV × 800 A × 0.98 = 298.7 MW |
+
+- On the main sheet a bar's full length is capacity × 24 h × days in the month (MU). On the overview it is MW.
+- ICT loading % = ICT MW ÷ (501 × 0.98).
+
+## 12. Access
+
+- The admin controls logins. Anyone may enter or edit the current and the previous month; the admin can edit any date.
+- Entry is typed only.
+
+## 13. Settings (Admin → Settings)
+
+| Setting | Default |
+|---|---|
+| Rollover constant | 4,294,969 |
+| Normal SS loss | 0.31 % |
+| Normal 400 kV / 220 kV bus loss (fallback) | 0.055 % / 0.061 % |
+| Ignore below | 1 % |
+| Alert above | 2 % |
+| ICT rating | 501 MVA |
+| Power factor | 0.98 |

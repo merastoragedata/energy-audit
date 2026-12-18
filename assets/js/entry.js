@@ -3,7 +3,7 @@
 // the next, before it is applied. Nothing changes until the operator chooses.
 import { api } from './api.js';
 import { Audit, fmt, fmtDate, addDays, iso } from './engine.js';
-import { CHANNELS, CH, BAYS, AUDIT_BAYS, BALANCES, colLetter, INTERRUPTION_TYPES } from './channels.js';
+import { CHANNELS, CH, BAYS, AUDIT_BAYS, BALANCES, colLetter, INTERRUPTION_TYPES, AUX, N_VALS } from './channels.js';
 import { $, $$, esc, icon, toast, modal } from './ui.js';
 import { S, canEdit, isAdmin, today } from './state.js';
 import { top, reload, route } from './app.js';
@@ -16,6 +16,7 @@ const GROUPS = [
   ['Bus coupler and TBC', ['BC', 'TBC']],
   ['Spare bays', BAYS.filter(b => b.kind === 'spare').map(b => b.bay)],
 ];
+const KEYS = [...CHANNELS.map(c => c.key), 'AUX'];   // every value of a form row
 const SHORT = ['400 kV lines', 'ICT HV', 'ICT LV', '220 kV feeders', 'Coupler, TBC'];
 let E = null;                 // editor state
 const same = (a, b) => (a == null && b == null) || (a != null && b != null && Math.abs(a - b) < 1e-9);
@@ -32,10 +33,10 @@ function defaultDate() {
 export function entryPage(main, d) {
   d = d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : defaultDate();
   const a = S.audit, ent = a.entry(d), exists = !!ent;
-  const base = {}, vals = exists ? ent.first.vals : Array(46).fill(null);
-  CHANNELS.forEach(c => { base[c.key] = vals[c.idx]; });
+  const base = {}, vals = exists ? ent.first.vals : Array(N_VALS).fill(null);
+  CHANNELS.forEach(c => { base[c.key] = vals[c.idx]; }); base.AUX = vals[AUX.idx] ?? null;
   // a private copy of the engine, so unsaved edits never leak into other pages
-  const ea = new Audit(exists ? S.rows : [...S.rows, { date: d, row: null, vals: Array(46).fill(null) }], { settings: a.s, interruptions: S.intr });
+  const ea = new Audit(exists ? S.rows : [...S.rows, { date: d, row: null, vals: Array(N_VALS).fill(null) }], { settings: a.s, interruptions: S.intr });
   ea._norms = a.norms();
   const intr = {};
   AUDIT_BAYS.forEach(b => { const x = (S.intr[d] || {})[b.bay]; intr[b.bay] = x ? { ...x } : { type: 'No interruption' }; });
@@ -54,6 +55,7 @@ function render(main) {
   (readonly ? `<div class="alert">${icon('alert')}<div><b>Read only.</b> ${d > today() ? 'This date is in the future.' : 'Only Admin can change dates before last month. You can still view the checks and suggestions.'}</div></div>` : '') +
   (exists ? `<div class="banner">${icon('info')}<span><b>Readings for ${fmtDate(d)} are already saved</b> (${who}). The saved values are shown below; edit any of them, or use a suggestion. Revert puts the saved value back.${ent.all.length > 1 ? ` This date has ${ent.all.length} rows in the form; the first row is used.` : ''}</span></div>`
           : `<div class="banner">${icon('info')}<span>New date. Type the readings from the panel. Checks run as you go; suggestions appear only where a reading looks wrong.${isAdmin() ? ' As Admin you can enter any date.' : ''}</span></div>`) +
+  pendingHtml() + formBanner() +
   `<nav class="gnav" aria-label="Sections">${GROUPS.slice(0, 5).map(([g], gi) => `<button type="button" data-go="g-${gi}"><i class="gd" data-gd="${gi}"></i>${SHORT[gi]}</button>`).join('')}<button type="button" data-go="g-intr"><i class="gd"></i>Interruptions</button></nav>
    <div class="actbar" id="actbar" role="toolbar" aria-label="Save and editing tools">
      <div class="ab-st"><div class="ab-p"><span class="small"><b id="prog" class="num">–</b> entered</span><div class="bar"><i id="progb" style="width:0"></i></div></div>
@@ -75,17 +77,37 @@ function render(main) {
      <li>Same-day bus balance at the average loss</li><li>Outage hours entered below</li><li>Neighbouring days, last</li></ol>
      <p class="small muted" style="margin:8px 0 0">If a suggestion matches a typing slip of the typed value (one digit, a digit missing or extra, two digits swapped, decimal point), the exact digits are offered first. A value that would make a register run backwards on either day is never offered.</p></section></aside></div>`;
   const f = $('#fields');
-  f.innerHTML = GROUPS.map(([g, bays], gi) => `<div class="group" id="g-${gi}" data-g="${gi}" ${gi === 5 ? 'hidden' : ''}><header>${g}</header>${bays.flatMap(b => [b + 'I', b + 'E']).map(fieldHtml).join('')}</div>`).join('') + intrHtml() +
+  f.innerHTML = GROUPS.map(([g, bays], gi) => `<div class="group" id="g-${gi}" data-g="${gi}" ${gi === 5 ? 'hidden' : ''}><header>${g}</header>${bays.flatMap(b => [b + 'I', b + 'E']).map(fieldHtml).join('')}</div>`).join('') + auxHtml() + intrHtml() +
     `<div class="card" style="margin-top:12px"><label class="f">Note for this save (optional)<input id="note" placeholder="e.g. corrected from log book"></label></div>`;
   wire(main); refresh();
 }
 
+// the Google Form's own guidance for a column, matched by the question title (= sheet header)
+function formHelp(k) {
+  const t = String(S.header[CH[k].idx] || '').trim(); if (!t || !S.form) return '';
+  const it = S.form.items.find(i => String(i.title).trim() === t);
+  return it && it.help ? it.help : '';
+}
+function formBanner() {
+  const f = S.form; if (!f || !(f.description || '').trim()) return '';
+  return `<details class="banner formnote" open><summary>${icon('info')}<b>From the Google Form · ${esc(f.title || '')}</b></summary><div class="fn-b">${esc(f.description).replace(/\n/g, '<br>')}</div></details>`;
+}
 function fieldHtml(k) {
-  const c = CH[k], v = E.work[k];
+  const c = CH[k], v = E.work[k], help = formHelp(k);
   return `<div class="field" id="row-${k}" data-k="${k}">
-    <div class="nm">${esc(c.name)}<small>column ${colLetter(c.idx)}${E.exists ? ' · row ' + E.ent.first.row : ''}</small></div>
+    <div class="nm">${esc(c.name)}<small>column ${colLetter(c.idx)}${E.exists ? ' · row ' + E.ent.first.row : ''}</small>${help ? `<small class="fh">${esc(help)}</small>` : ''}</div>
     <input class="num" id="f-${k}" inputmode="decimal" autocomplete="off" value="${v == null ? '' : v}" aria-label="${esc(c.name)}" ${E.readonly ? 'readonly' : ''}>
-    <div class="calc" id="c-${k}"></div><div class="msgs" id="m-${k}"></div><div class="tools" id="t-${k}"></div></div>`;
+    <div class="calc" id="c-${k}"></div><div class="live" id="l-${k}" aria-live="polite"></div><div class="msgs" id="m-${k}"></div><div class="tools" id="t-${k}"></div></div>`;
+}
+function auxHtml() {
+  return `<div class="group" id="g-aux"><header>Station supply (MSEDCL) <span class="muted small" style="font-weight:400">· kWh meter, column AZ of the form. Checked on its own; not part of any balance.</span></header>${fieldHtml('AUX')}</div>`;
+}
+function pendingHtml() {
+  let p = null; try { p = JSON.parse(sessionStorage.getItem('kea.settle') || 'null'); } catch { }
+  if (!p || p.date !== E.d || !p.changes?.length || E.readonly) return '';
+  E.pending = p.changes;
+  return `<div class="banner ai" id="pend">${icon('wand')}<span><b>Settlement plan: ${p.changes.length} change${p.changes.length > 1 ? 's' : ''} proposed for this date</b> (${p.changes.map(c => esc(CH[c.k].name)).join(', ')}). Nothing is changed until you choose.</span>
+    <span class="row"><button class="btn sm ai" id="pendGo">Review the changes</button><button class="btn ghost sm" id="pendX">Dismiss</button></span></div>`;
 }
 function intrRow(b) {
   const x = E.intr[b.bay], on = x.type !== 'No interruption', dis = E.readonly ? 'disabled' : '';
@@ -129,7 +151,7 @@ function wire(main) {
   $('#spare').onchange = e => { $('[data-g="5"]').hidden = !e.target.checked; };
   $('#applyAll').onclick = applyAll;
   $('#revertAll').onclick = () => {
-    const ch = CHANNELS.filter(c => !same(E.work[c.key], E.base[c.key])).map(c => ({ k: c.key, from: E.work[c.key], to: E.base[c.key] }));
+    const ch = KEYS.filter(k => !same(E.work[k], E.base[k])).map(k => ({ k, from: E.work[k], to: E.base[k] }));
     if (!ch.length) return toast('Nothing to revert.');
     ch.forEach(c => E.reapply[c.k] = { v: c.from, reason: E.reasons[c.k] });
     apply(ch, `revert ${ch.length} value${ch.length > 1 ? 's' : ''}`); toast(`Reverted ${ch.length} value${ch.length > 1 ? 's' : ''} to the saved readings.`);
@@ -140,6 +162,15 @@ function wire(main) {
     apply(ch, `re-apply ${ch.length}`); toast(`Re-applied ${ch.length} value${ch.length > 1 ? 's' : ''}.`);
   };
   $('#save').onclick = save;
+  if ($('#pend')) {
+    $('#pendX').onclick = () => { sessionStorage.removeItem('kea.settle'); $('#pend').remove(); };
+    $('#pendGo').onclick = () => reviewSet(E.pending.map(c => ({ k: c.k, from: E.work[c.k], to: c.v, reason: `Settlement plan: ${c.how}` })), 'settlement plan', () => { sessionStorage.removeItem('kea.settle'); $('#pend')?.remove(); });
+  }
+  let liveT = 0;
+  $('#fields').addEventListener('input', e => {
+    const inp = e.target.closest('input.num[id^="f-"]'); if (!inp) return;
+    clearTimeout(liveT); liveT = setTimeout(() => live(inp.id.slice(2), num(inp.value)), 140);
+  });
   const f = $('#fields');
   f.addEventListener('change', e => {
     const inp = e.target.closest('input.num[id^="f-"]'); if (!inp) return;
@@ -154,11 +185,12 @@ function wire(main) {
   f.addEventListener('click', e => {
     const b = e.target.closest('[data-act]'); if (!b || E.readonly) return;
     const k = b.dataset.k;
+    if (b.dataset.act === 'puse') { set(k, +b.dataset.v, `${CH[k].name}: from ${b.dataset.lab}`, `Same day ${b.dataset.lab}`); return; }
     if (b.dataset.act === 'use') { const s = E.sugs[k][+b.dataset.i]; set(k, s.v, `${CH[k].name}: suggestion`, s.how); toast(`${CH[k].name} set to ${reg(s.v)}. Undo with Ctrl+Z.`, 'good'); }
     if (b.dataset.act === 'revert') { E.reapply[k] = { v: E.work[k], reason: E.reasons[k] }; set(k, E.base[k], `${CH[k].name}: revert`); }
     if (b.dataset.act === 'reapply') { const r = E.reapply[k]; set(k, r.v, `${CH[k].name}: re-apply`, r.reason); }
   });
-  const hov = e => { const b = e.target.closest('.sug[data-act=use]'); if (b) { const s = E.sugs[b.dataset.k]?.[+b.dataset.i]; if (s) preview(b.dataset.k, s); } };
+  const hov = e => { const b = e.target.closest('.sug[data-act=use]'); if (b) { const s = E.sugs[b.dataset.k]?.[+b.dataset.i]; if (s && b.dataset.k !== 'AUX') preview(b.dataset.k, s); } };
   const unhov = e => { if (e.target.closest('.sug[data-act=use]') && E._imp) impact(...E._imp); };
   f.addEventListener('mouseover', hov); f.addEventListener('focusin', hov); f.addEventListener('mouseout', unhov); f.addEventListener('focusout', unhov);
   f.addEventListener('input', e => { const r = e.target.closest('[data-reason]'); if (r) E.reasons[r.dataset.reason] = r.value; });
@@ -199,14 +231,17 @@ function refresh(touched = []) {
     $('#c-' + k).innerHTML = v == null ? '<span class="muted">–</span>' :
       `<b>${mw == null ? '–' : fmt(mw, 1)}</b> MW avg<br><span class="muted">7-day ${ref == null ? '–' : fmt(ref, 1)} MW · ${x && x.inc[k] != null ? fmt(x.inc[k], 2) + ' MWh' : ''}</span>${changed && E.exists ? `<br><span class="muted">saved ${E.base[k] == null ? 'blank' : reg(E.base[k])}</span>` : ''}`;
     $('#m-' + k).innerHTML = checks.map(z => `<div class="m"><span class="status ${z.level}">${z.level === 'bad' ? 'Check' : 'Note'}</span><span>${esc(z.text)}</span></div>`).join('') +
+      (checks.length && v != null ? parHtml(k, x) : '') +
       (sugs.length && !E.readonly ? `<div class="sugs">${sugs.map((s, i) => sugChip(k, s, i)).join('')}</div>` : '') +
       (changed && E.exists && !E.readonly ? `<input data-reason="${k}" placeholder="Reason for the change" value="${esc(E.reasons[k] || '')}" style="min-height:30px;font-size:12.5px">` : '');
     $('#t-' + k).innerHTML = E.readonly ? '' :
       (changed && E.exists ? `<button class="btn ghost sm" data-act="revert" data-k="${k}" title="Put the saved value back" aria-label="Revert ${esc(c.name)}">${icon('revert')}</button>` : '') +
       (E.reapply[k] && !same(E.reapply[k].v, v) ? `<button class="btn ghost sm" data-act="reapply" data-k="${k}" title="Apply ${reg(E.reapply[k].v)} again" aria-label="Re-apply">${icon('redo')}</button>` : '');
   }
+  auxRefresh();
+  KEYS.forEach(k => { const l = $('#l-' + k); if (l) l.innerHTML = ''; });
   impact(x, l7);
-  const n = CHANNELS.filter(c => !same(E.work[c.key], E.base[c.key])).length;
+  const n = KEYS.filter(k => !same(E.work[k], E.base[k])).length;
   $('#chg').textContent = n ? `${n} change${n > 1 ? 's' : ''} not saved` : (E.exists ? 'No changes' : '');
   $('#undo').disabled = !E.hist.length; $('#redo').disabled = !E.fut.length;
   $('#reapplyAll').disabled = !Object.keys(E.reapply).length; $('#revertAll').disabled = !E.exists || !n;
@@ -232,7 +267,7 @@ function sugChip(k, s, i) {
   const ok = v => ref == null || v == null || Math.abs(v - ref) <= Math.max(0.3 * ref, 10);
   const loadTxt = `${ld == null ? '–' : ld.toFixed(0)}${e.n ? ' / ' + (ln == null ? '–' : ln.toFixed(0)) : ''} MW`;
   return `<button class="sug" data-act="use" data-k="${k}" data-i="${i}" title="${esc(s.how)}">${s.exact ? icon('check') : icon('spark')}<b>${reg(s.v)}</b>
-    <span class="eff">${balLab(k)} ${pct(e.d0?.[balKey(k)])}→${pct(e.d?.[balKey(k)])} · load ${loadTxt}${ok(ld) && ok(ln) ? '' : ' <span style="color:var(--warn)">(7-day ' + ref.toFixed(0) + ')</span>'}</span></button>`;
+    <span class="how">${esc(s.how)}</span><span class="eff">${balLab(k)} ${pct(e.d0?.[balKey(k)])}→${pct(e.d?.[balKey(k)])} · load ${loadTxt}${ok(ld) && ok(ln) ? '' : ' <span style="color:var(--warn)">(7-day ' + ref.toFixed(0) + ')</span>'}</span></button>`;
 }
 export function changeSetHTML(cs) {
   const v = (x, dp, u) => x == null || !isFinite(x) ? '–' : x.toFixed(dp) + (u === '%' ? ' %' : ' ' + u);
@@ -263,38 +298,79 @@ function impact(x, l7) {
 function applyAll() {
   const ch = [];
   for (const [k, sugs] of Object.entries(E.sugs)) {
-    if (!sugs.length || !E.checks[k].some(z => z.level === 'bad')) continue;
+    if (k === 'AUX' || !sugs.length || !E.checks[k].some(z => z.level === 'bad')) continue;
     const s = sugs[0], e = s.effect, bk = balKey(k), gain = (v0, v1) => Math.abs(v1 ?? 99) <= Math.abs(v0 ?? 99) + 0.05;
     const better = Math.abs(e.d?.[bk] ?? 99) <= Math.abs(e.d0?.[bk] ?? 99) - 0.2 || s.exact;
     if (better && gain(e.d0?.[bk], e.d?.[bk]) && (!e.n || gain(e.n0?.[bk], e.n?.[bk]) || Math.abs(e.n[bk]) < 1)) ch.push({ k, from: E.work[k], to: s.v, reason: s.how });
   }
   if (!ch.length) return toast('No suggestion improves the balance on its own. Choose one by hand, or save with a reason.');
+  reviewSet(ch, 'suggestion');
+}
+function reviewSet(ch, what, done) {
   const cs = E.ea.changeSet(E.d, ch.map(c => ({ k: c.k, v: c.to })), ov());
   modal(`<h3>${icon('wand')} Full set of changes</h3><p class="small muted" style="margin-top:-6px">Nothing is changed until you choose Use these. Every figure that moves is listed, for ${fmtDate(E.d)} and the day after.</p>
     <div style="max-height:56vh;overflow:auto">${changeSetHTML(cs)}${ch.map(c => `<div class="small muted" style="margin-top:6px">${esc(CH[c.k].name)}: ${esc(c.reason)}</div>`).join('')}</div>
     <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" data-close>Cancel</button><button class="btn pri" id="csok">${icon('check')} Use these ${ch.length}</button></div>`, (box, close) => {
-    box.querySelector('#csok').onclick = () => { close(); apply(ch, `use ${ch.length} suggestion${ch.length > 1 ? 's' : ''}`); toast(`Used ${ch.length} suggestion${ch.length > 1 ? 's' : ''}. Revert all or Undo takes them back.`, 'good'); };
+    box.querySelector('#csok').onclick = () => { close(); apply(ch, `use ${ch.length} ${what}${ch.length > 1 && what === 'suggestion' ? 's' : ''}`); done?.(); toast(`Used ${ch.length} change${ch.length > 1 ? 's' : ''}. Revert all or Undo takes them back.`, 'good'); };
   });
+}
+
+// ---------- parallel elements, live effect, station supply ----------
+function parHtml(k, x) {
+  if (k === 'AUX') return '';
+  const a = E.ea, o = ov(), pes = a.parallels(E.d, k, o); if (!pes.length) return '';
+  const mine = x?.inc[k], f3 = v => v == null ? '–' : (v / 1000).toFixed(3);
+  return `<div class="par"><div class="par-h">Same day · parallel elements <span class="muted">(this reading ${f3(mine)} MU)</span></div>${pes.map(pe => {
+    const diff = pe.exp != null && mine != null ? mine - pe.exp : null, tol = pe.exp != null ? Math.max(pe.tolAbs, pe.tolRel * pe.exp) : 0;
+    const st = !pe.usable ? `<span class="muted">${esc(pe.why)}</span>` : Math.abs(diff) <= tol ? '<span class="status good">agrees</span>' : `<span class="status warn">${diff > 0 ? '+' : ''}${f3(diff)} MU</span>`;
+    const pv = a.val(a.prevDate(E.d), k, o), use = pe.usable && pe.exp != null && pv != null && !E.readonly && Math.abs(diff) > tol
+      ? `<button class="btn ghost sm" data-act="puse" data-k="${k}" data-v="${+(pv + pe.exp).toFixed(2)}" data-lab="${esc(pe.label.toLowerCase())}" title="Use the value this element implies">Use ${reg(+(pv + pe.exp).toFixed(2))}</button>` : '';
+    return `<div class="par-r"><span class="par-l"><b>${esc(pe.label)}</b><small>${esc(CH[pe.key].name)} · ${f3(pe.mu)} MU${pe.ratio ? ` × ${pe.ratio.toFixed(4)}` : ''}</small></span><span class="num">${pe.exp == null ? '–' : f3(pe.exp)}</span>${st}${use}</div>`;
+  }).join('')}</div>`;
+}
+// as the value is typed: every loss that this register feeds, before → after, for this day and the next
+function live(k, v) {
+  const l = $('#l-' + k); if (!l) return;
+  if (v == null || Number.isNaN(v) || same(v, E.work[k])) { l.innerHTML = ''; if (E._imp) impact(...E._imp); return; }
+  if (k === 'AUX') { const pv = E.ea.val(E.ea.prevDate(E.d), 'AUX', ov()); l.innerHTML = pv == null ? '' : `<span class="lv">Use ${fmt(v - pv, 0)} kWh since the last reading</span>`; return; }
+  const cs = E.ea.changeSet(E.d, [{ k, v }], ov());
+  const chip = (r, nx) => { const cls = r.loss ? (Math.abs(r.b ?? 99) < 1 ? 'good' : Math.abs(r.b ?? 99) < 2 ? 'warn' : 'bad') : '';
+    return `<span class="lv ${cls}">${nx ? '<i>next day</i> ' : ''}${esc(r.lab.replace(' loss', ''))} <span class="num">${r.a == null ? '–' : r.a.toFixed(r.dp)}</span>→<b class="num">${r.b == null ? '–' : r.b.toFixed(r.dp)}</b>${r.u === '%' ? ' %' : ' ' + r.u}</span>`; };
+  l.innerHTML = cs.days.map(dd => dd.rows.filter(r => r.moved && (r.loss || (r.u === 'MW' && /average$/.test(r.lab)))).map(r => chip(r, dd.next)).join('')).join('');
+  preview(k, { v, how: 'as typed' });
+}
+function auxRefresh() {
+  const row = $('#row-AUX'); if (!row) return;
+  const k = 'AUX', v = E.work[k], o = ov(), r = E.ea.auxCheck(E.d, o), inp = $('#f-AUX');
+  if (document.activeElement !== inp) inp.value = v == null ? '' : v;
+  const bad = r.checks.some(z => z.level === 'bad'), changed = !same(v, E.base[k]);
+  row.classList.toggle('changed', changed); row.classList.toggle('flag-bad', bad);
+  E.checks[k] = r.checks; E.sugs[k] = r.sugs.filter(s => !same(s.v, v)).map(s => ({ ...s, effect: {} }));
+  $('#c-AUX').innerHTML = v == null ? '<span class="muted">–</span>' : `<b>${r.inc == null ? '–' : fmt(r.inc, 0)}</b> kWh<br><span class="muted">normal ${r.typ == null ? '–' : fmt(r.typ, 0)} kWh/day</span>`;
+  $('#m-AUX').innerHTML = r.checks.map(z => `<div class="m"><span class="status ${z.level}">Check</span><span>${esc(z.text)}</span></div>`).join('') +
+    (E.sugs[k].length && !E.readonly ? `<div class="sugs">${E.sugs[k].map((s, i) => `<button class="sug" data-act="use" data-k="AUX" data-i="${i}" title="${esc(s.how)}">${s.exact ? icon('check') : icon('spark')}<b>${reg(s.v)}</b><span class="how">${esc(s.how)}</span></button>`).join('')}</div>` : '') +
+    (changed && E.exists && !E.readonly ? `<input data-reason="AUX" placeholder="Reason for the change" value="${esc(E.reasons.AUX || '')}" style="min-height:30px;font-size:12.5px">` : '');
+  $('#t-AUX').innerHTML = E.readonly || !(changed && E.exists) ? '' : `<button class="btn ghost sm" data-act="revert" data-k="AUX" title="Put the saved value back" aria-label="Revert">${icon('revert')}</button>`;
 }
 
 // ---------- save ----------
 async function save() {
   if (E.readonly) return;
-  const changed = CHANNELS.filter(c => !same(E.work[c.key], E.base[c.key]));
+  const changed = KEYS.filter(k => !same(E.work[k], E.base[k])).map(k => CH[k]);
   const intrChanged = JSON.stringify(E.intr) !== E.intr0;
   if (!changed.length && !intrChanged) return toast('Nothing to save.');
   if (!E.exists && CHANNELS.some(c => c.kind !== 'spare' && E.work[c.key] == null)) {
     const blanks = CHANNELS.filter(c => c.kind !== 'spare' && E.work[c.key] == null).map(c => c.name);
     if (!confirm(`${blanks.length} reading${blanks.length > 1 ? 's are' : ' is'} blank (${blanks.slice(0, 4).join(', ')}${blanks.length > 4 ? '…' : ''}). Save anyway?`)) return;
   }
-  const open = CHANNELS.filter(c => (E.checks[c.key] || []).some(z => z.level === 'bad'));
+  const open = KEYS.map(k => CH[k]).filter(c => (E.checks[c.key] || []).some(z => z.level === 'bad'));
   const go = async flagReasons => {
     const values = {}, reasons = {};
-    (E.exists ? changed : CHANNELS).forEach(c => { values[c.idx] = E.work[c.key]; if (E.reasons[c.key]) reasons[c.idx] = E.reasons[c.key]; });
+    (E.exists ? changed : KEYS.map(k => CH[k])).forEach(c => { values[c.idx] = E.work[c.key]; if (E.reasons[c.key]) reasons[c.idx] = E.reasons[c.key]; });
     const flags = open.map(c => ({ ch: c.name, value: E.work[c.key], check: E.checks[c.key].filter(z => z.level === 'bad').map(z => z.text).join('; '), reason: flagReasons[c.key] || '' }));
     const b = $('#save'); b.disabled = true; b.innerHTML = '<span>Saving…</span>';
     try {
-      if (changed.length || !E.exists) { const r = await api.run('save', { date: E.d, values, reasons, flags, note: $('#note').value }); toast(`Saved ${fmtDate(E.d)}: ${r.changes} value${r.changes === 1 ? '' : 's'} written.`, 'good'); }
+      if (changed.length || !E.exists) { const r = await api.run('save', { date: E.d, values, reasons, flags, note: $('#note').value }); toast(`Saved ${fmtDate(E.d)}: ${r.changes} value${r.changes === 1 ? '' : 's'} written.`, 'good'); if (S.form?.confirmation) toast(S.form.confirmation, 'good', 6000); }
       if (intrChanged) { await api.run('saveInterruptions', { date: E.d, items: Object.entries(E.intr).filter(([, x]) => x.type !== 'No interruption').map(([bay, x]) => ({ bay, ...x })) }); toast('Interruptions saved.', 'good'); }
       await reload(); route();
     } catch (err) { toast(err.message, 'bad', 6000); b.disabled = false; b.innerHTML = icon('save') + '<span>Save</span>'; }

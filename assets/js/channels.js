@@ -1,4 +1,4 @@
-// Bay master: one entry per form column (D..AW). idx = position after column C.
+// Bay master: one entry per pair of form columns (D..AY). idx = position after column C.
 // Shared by every module (energy audit, interruptions, outage planning).
 export const BAYS = [
   { bay: '404', name: 'Girawali 1', volt: 400, kind: 'line', twin: '407' },
@@ -24,9 +24,10 @@ export const BAYS = [
   { bay: '211', name: 'Jeur 1', volt: 220, kind: 'feeder', twin: '212' },
   { bay: '212', name: 'Jeur 2', volt: 220, kind: 'feeder', twin: '211' },
   { bay: '213', name: 'Spare bay 213', volt: 220, kind: 'spare' },
+  { bay: '214', name: 'Spare bay 214', volt: 220, kind: 'spare' },
 ];
 
-// channel key = bay + I/E ; idx = 0..45 (form column D + idx)
+// channel key = bay + I/E ; idx = 0..47 (form column D + idx)
 export const CHANNELS = [];
 BAYS.forEach((b, i) => {
   ['I', 'E'].forEach((d, j) => CHANNELS.push({
@@ -35,6 +36,10 @@ BAYS.forEach((b, i) => {
   }));
 });
 export const CH = Object.fromEntries(CHANNELS.map(c => [c.key, c]));
+// Column AZ of the form: MSEDCL station-supply meter, cumulative kWh. Not part of any balance.
+export const AUX = { key: 'AUX', idx: CHANNELS.length, name: 'MSEDCL station supply', bayName: 'MSEDCL station supply', unit: 'kWh', kind: 'aux' };
+CH.AUX = AUX;
+export const N_VALS = AUX.idx + 1;   // readings per form row (D..AZ)
 export const colLetter = idx => { let c = 4 + idx, s = ''; while (c > 0) { const m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = (c - m - 1) / 26; } return s; };
 
 // same-ICT pairs: HV export ~ LV import (power flows 400 -> 220)
