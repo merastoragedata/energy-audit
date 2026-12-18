@@ -232,3 +232,11 @@ Finds the smallest set of changes that settles all losses, considering every fac
 - N-1: the sum of a pair's maxima on one element's rating. It is an upper bound unless both maxima are at the same date and hour.
 - Nothing is changed automatically; checks only point.
 - The Demo's register is synthetic. An imported workbook in the Demo stays in that browser only (localStorage).
+
+## 23. Reports, downloads and print
+
+- Reports has three sections, linked at the top of each: Report cards, Monthly energy audit, Maximum loading.
+- Report cards plot load only (no loss line); the loss stays in the meter, the KPI and the daily table. Below the chosen element, every other element follows, closed; it opens on a tap (or "Open all").
+- A maximum is written Amp / MW / % loading.
+- Downloads: Daily, element monthly, energy flow, and Maximum loading. The PDF is a picture of each preview page at A4, so it matches the screen exactly. The Excel file is built from the same pages: one sheet per page, same headings, figures, tables, fills and merged headers, and each graph placed as the same picture.
+- Print (report card): the page as shown, including opened elements, as an A4 portrait PDF, cut between blocks, never through a card or a row. It opens in a new tab to print, or is saved when the browser blocks the tab.

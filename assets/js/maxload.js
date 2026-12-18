@@ -7,11 +7,11 @@ import { MAXEL } from './channels.js';
 import { $, $$, esc, icon, toast, modal } from './ui.js';
 import { S, isAdmin, isStaff } from './state.js';
 import { api } from './api.js';
-import { top, reload } from './app.js';
+import { top, reload, repSeg } from './app.js';
 import { chart } from './chart.js';
 import { unzip } from './report.js';
 import { saveFile } from './pdf.js';
-import { C, nice, pct, tx, header, foot, xlsx, fitPaper, pdfOf, docStyle, curveSeries, pointLabels } from './download.js';
+import { C, nice, pct, tx, header, foot, xlsx, fitPaper, pdfOf, xlOf, docStyle, curveSeries, pointLabels } from './download.js';
 import { pairBars } from './flowdoc.js';
 import { lv, lvToggle, bindLv } from './lv.js';
 
@@ -121,7 +121,7 @@ function toTime(v) { if (v == null || v === '') return ''; if (typeof v === 'num
 // ---------- the page ----------
 export function maxloadPage(main, arg) {
   const [p1, p2] = String(arg || '').split('/'), ms = months();
-  const head = (sub, extra = '') => top('Maximum loading', sub, extra);
+  const head = (sub, extra = '') => top('Maximum loading', sub, extra) + repSeg('maxload');
   const actions = `${isStaff() ? `<button class="btn pri sm" id="mlEnter">${icon('edit')} Enter a month</button>` : ''}${isAdmin() ? `<button class="btn sm" id="mlImp">${icon('down')} Import workbook</button><input type="file" id="mlFile" accept=".xlsx" hidden>` : ''}`;
   if (!ms.length) {
     main.innerHTML = head('ICTs and lines, month by month', actions) + `<section class="card empty">No maximum loading recorded yet. ${isAdmin() ? 'Import the MSETCL workbook (Max Loading Info of ICTs and Lines) to bring in its history, or enter a month.' : isStaff() ? 'Enter the first month.' : 'An engineer enters it each month.'}</section>`;
@@ -343,7 +343,7 @@ const ML_CSS = `.dd .mlb{display:flex;align-items:center;gap:6px}.dd .mlb i{disp
 .dd .mlp td{white-space:nowrap}.dd .mlp td small{display:inline;white-space:nowrap}
 .dd td.pk{background:${C.goodL}!important;font-weight:700}.dd .up{color:${C.bad};font-weight:700}.dd .dn{color:${C.good};font-weight:700}`;
 const sd = d => fmtDate(d).replace(/-20(\d\d)$/, '-$1');
-function reportPages(ym) {
+export function reportPages(ym) {
   const pages = [], s0 = set();
   const bar = p => ok(p) ? `<div class="mlb ${p > 100 ? 'r' : p > 80 ? 'w' : ''}"><div class="tr"><i style="width:${Math.min(100, p)}%"></i></div><span>${f(p)}%</span></div>` : '–';
   // page 1: all-time maximum and the financial years
@@ -398,8 +398,9 @@ function reportXLSX(ym) {
   ];
   return xlsx(sheets);
 }
+export function mlStyle() { docStyle(); if (!document.getElementById('mlcss')) { const st = document.createElement('style'); st.id = 'mlcss'; st.textContent = ML_CSS; document.head.append(st); } }
 function reportView(main, ym, ms, head, actions, tabs) {
-  docStyle(); if (!document.getElementById('mlcss')) { const st = document.createElement('style'); st.id = 'mlcss'; st.textContent = ML_CSS; document.head.append(st); }
+  mlStyle();
   main.innerHTML = head('The register as a report: all-time and yearly maximum, the month with its checks, and each element\'s trend', actions) + tabs +
   `<section class="card dlbar"><label class="f">Month<select id="mlrm">${ms.map(m => `<option value="${m}" ${m === ym ? 'selected' : ''}>${ymLong(m)}</option>`).join('')}</select></label><div class="f lvf"><span>Loading shown</span>${lvToggle('Loading shown in the report')}</div><span class="sp"></span>
     <button class="btn pri" id="mlpdf">${icon('print')}<span>PDF</span></button><button class="btn" id="mlx">${icon('report')}<span>Excel</span></button></section>
@@ -408,7 +409,8 @@ function reportView(main, ym, ms, head, actions, tabs) {
   $('#mlrm').onchange = ev => location.hash = '#/maxload/report/' + ev.target.value;
   $('#mlpdf').onclick = async () => { const b = $('#mlpdf'), lab = b.innerHTML; b.disabled = true; b.innerHTML = '<span>Making PDF…</span>';
     try { saveFile(await pdfOf(name), name + '.pdf'); toast('PDF saved.', 'good'); } catch (err) { toast('Could not make the PDF: ' + err.message, 'bad', 6000); } finally { b.disabled = false; b.innerHTML = lab; } };
-  $('#mlx').onclick = async () => { saveFile(await reportXLSX(ym), name + '.xlsx'); toast('Excel file saved.', 'good'); };
+  $('#mlx').onclick = async () => { const b = $('#mlx'), lab = b.innerHTML; b.disabled = true; b.innerHTML = '<span>Making Excel…</span>';
+    try { saveFile(await xlOf(), name + '.xlsx'); toast('Excel file saved: one sheet for each page, as shown.', 'good'); } catch (err) { toast('Could not make the Excel file: ' + err.message, 'bad', 6000); } finally { b.disabled = false; b.innerHTML = lab; } };
   bindLv(main);
   fitPaper();
 }

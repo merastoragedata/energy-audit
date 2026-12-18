@@ -164,3 +164,111 @@ export function saveFile(blob, name) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
   document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
 }
+
+// ---------- exact copies: each page drawn as a picture of what is on screen ----------
+// The vector writer above rebuilds a page from its boxes and words; a picture keeps every detail
+// (rounded corners, wrapping, fills) exactly as shown. Used for downloads, the reports and Print.
+let H2C = null;
+async function h2c() {
+  if (H2C) return H2C;
+  if (!window.html2canvas) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = new URL('../vendor/html2canvas-pro.min.js', import.meta.url); s.onload = ok; s.onerror = no; document.head.append(s); });
+  return (H2C = window.html2canvas);
+}
+async function snap(el, scale, opts = {}) {
+  const h = await h2c();
+  try { await document.fonts.ready; } catch { }
+  const user = opts.onclone;
+  // the copy is laid out afresh: no entrance animations or transitions, so nothing is caught half-faded
+  const onclone = (doc, c) => { const st = doc.createElement('style'); st.textContent = '*,*::before,*::after{animation:none!important;transition:none!important}.reveal,.enter,[data-reveal]{opacity:1!important;transform:none!important}'; doc.head.append(st); user?.(doc, c); };
+  return h(el, { scale, backgroundColor: '#ffffff', useCORS: true, logging: false, ...opts, onclone });
+}
+const jpeg = cv => new Promise(r => cv.toBlob(b => b.arrayBuffer().then(r), 'image/jpeg', 0.88));
+
+/** pages: elements each laid out as one A4 sheet (e.g. 794 × 1123 px). One PDF page each, edge to edge. */
+export async function rasterPDF(pages, { size = [595.28, 841.89], title = 'Report', scale = 2, before, after } = {}) {
+  const { PL } = await loadLib(), doc = await PL.PDFDocument.create(); doc.setTitle(title); doc.setCreator('Karjat energy audit portal');
+  before?.();
+  try {
+    for (const el of pages) {
+      const cv = await snap(el, scale), img = await doc.embedJpg(await jpeg(cv)), [pw, ph] = size;
+      const z = Math.min(pw / cv.width, ph / cv.height), w = cv.width * z, h = cv.height * z;
+      doc.addPage(size).drawImage(img, { x: (pw - w) / 2, y: ph - h - (ph - h) / 2, width: w, height: h });
+    }
+  } finally { after?.(); }
+  return new Blob([await doc.save()], { type: 'application/pdf' });
+}
+
+/**
+ * One long screen page (a report card, a section) on A4 portrait: drawn once as a picture, then cut
+ * into pages between blocks (never through a card, a chart or a table row) and set at the full width.
+ */
+export const pagePDFWith = (el, o) => pagePDF(el, o);
+export async function pagePDF(el, { title = 'Report', margin = 22, footer = '', onclone } = {}) {
+  const { PL } = await loadLib(), doc = await PL.PDFDocument.create(); doc.setTitle(title); doc.setCreator('Karjat energy audit portal');
+  const R = el.getBoundingClientRect(), W = R.width, scale = Math.max(2, Math.min(3, 1800 / W));
+  // safe places to cut: the bottom edge of every block, in CSS px from the top of el
+  const cuts = new Set([0, R.height]);
+  for (const n of el.querySelectorAll('section,.card,article,header,tr,.ck,.ckpis,p,h2,h3,.grid,figure,.rc-say,details,svg,table,li')) {
+    const b = n.getBoundingClientRect(); if (b.height > 0) { cuts.add(Math.round(b.bottom - R.top)); cuts.add(Math.round(b.top - R.top)); }
+  }
+  const safe = [...cuts].filter(y => y >= 0 && y <= R.height).sort((a, b) => a - b);
+  // a cut must not run through a block that is shorter than a page
+  const blocks = [...el.querySelectorAll('section,.card,tr,.ck,svg,li,h3,p')].map(n => { const b = n.getBoundingClientRect(); return [b.top - R.top, b.bottom - R.top]; });
+  const inside = y => blocks.some(([t, b]) => y > t + 1 && y < b - 1 && b - t < 900);
+  const bg = getComputedStyle(document.body).backgroundColor;
+  const bgOk = bg && !/rgba\(0, 0, 0, 0\)|transparent/.test(bg) ? bg : '#ffffff';
+  // drawn part by part (a tall wrapper can come out empty in one go), then put together at their places
+  const cv = document.createElement('canvas'); cv.width = Math.ceil(R.width * scale); cv.height = Math.ceil(R.height * scale);
+  const g0 = cv.getContext('2d'); g0.fillStyle = bgOk; g0.fillRect(0, 0, cv.width, cv.height);
+  const parts = [...el.children].filter(n => n.getBoundingClientRect().height > 0);
+  for (const n of parts.length ? parts : [el]) {
+    const b = n.getBoundingClientRect(), c = await snap(n, scale, { windowWidth: document.documentElement.clientWidth, backgroundColor: null, onclone: onclone ? (doc, cl) => onclone(doc, cl, n) : undefined });
+    g0.drawImage(c, Math.round((b.left - R.left) * scale), Math.round((b.top - R.top) * scale));
+  }
+  // a phone-width page is not blown up to the paper's width: it is set at the size of a 760 px wide page
+  const [pw, ph] = [595.28, 841.89], z = (pw - 2 * margin) / Math.max(W, 760), ox = margin + ((pw - 2 * margin) - W * z) / 2, pageH = (ph - 2 * margin - (footer ? 12 : 0)) / z;
+  const font = await doc.embedFont(PL.StandardFonts.Helvetica), m = (bg || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/), bgc = m && !/rgba\(0, 0, 0, 0\)/.test(bg) ? PL.rgb(m[1] / 255, m[2] / 255, m[3] / 255) : null;
+  const slices = []; let y0 = 0;
+  while (y0 < R.height - 1) {
+    let y1 = Math.min(R.height, y0 + pageH);
+    if (y1 < R.height) { const ok = safe.filter(y => y > y0 + pageH * 0.4 && y <= y1 && !inside(y)); if (ok.length) y1 = ok.at(-1); }
+    slices.push([y0, y1]); y0 = y1;
+  }
+  for (const [i, [a, b]] of slices.entries()) {
+    const c = document.createElement('canvas'); c.width = cv.width; c.height = Math.max(1, Math.round((b - a) * scale));
+    const g = c.getContext('2d'); g.fillStyle = bg && !/rgba\(0, 0, 0, 0\)|transparent/.test(bg) ? bg : '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(cv, 0, -Math.round(a * scale));
+    const img = await doc.embedJpg(await jpeg(c)), page = doc.addPage([pw, ph]), h = (b - a) * z;
+    if (bgc) page.drawRectangle({ x: 0, y: 0, width: pw, height: ph, color: bgc });
+    page.drawImage(img, { x: ox, y: ph - margin - h, width: W * z, height: h });
+    if (footer) { page.drawText(footer, { x: margin, y: 12, size: 7.5, font, color: PL.rgb(0.4, 0.45, 0.53) }); const t = `Page ${i + 1} of ${slices.length}`; page.drawText(t, { x: pw - margin - font.widthOfTextAtSize(t, 7.5), y: 12, size: 7.5, font, color: PL.rgb(0.4, 0.45, 0.53) }); }
+  }
+  return new Blob([await doc.save()], { type: 'application/pdf' });
+}
+export async function snapPNG(el, scale = 2) { const cv = await snap(el, scale); return new Uint8Array(await new Promise(r => cv.toBlob(b => b.arrayBuffer().then(r), 'image/png'))); }
+
+// A screen page uses the theme's colours (CSS variables) inside its SVG graphs. A picture of an SVG is drawn
+// on its own, where those variables mean nothing, so every SVG part gets its computed colours written in.
+function inlineSvg(src, dst) {
+  const a = [...src.querySelectorAll('svg, svg *')], b = [...dst.querySelectorAll('svg, svg *')];
+  a.forEach((n, i) => { const m = b[i]; if (!m) return; const cs = getComputedStyle(n);
+    for (const k of ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'opacity', 'fill-opacity', 'stroke-opacity', 'font-size', 'font-family', 'font-weight', 'stop-color', 'stop-opacity', 'text-anchor', 'dominant-baseline', 'visibility', 'display']) {
+      const v = cs.getPropertyValue(k); if (v) m.style.setProperty(k, v); }
+    if (n.tagName.toLowerCase() === 'svg') { const r = n.getBoundingClientRect(); m.setAttribute('width', r.width); m.setAttribute('height', r.height); } });
+}
+
+/**
+ * Print: the part of the page on screen, exactly as shown, as an A4 portrait PDF. Opened in a new tab
+ * to print from (where the browser allows), and saved as a file otherwise.
+ */
+export async function printCopy(el, name, footer = '') {
+  const prevTheme = document.documentElement.dataset.theme, prevMotion = document.documentElement.dataset.motion;
+  document.documentElement.dataset.motion = 'off';
+  document.body.classList.add('snapping');
+  try {
+    const blob = await pagePDFWith(el, { title: name, footer, onclone: (doc, clone, src) => inlineSvg(src, clone) });
+    const url = URL.createObjectURL(blob), w = window.open(url, '_blank');
+    if (!w) saveFile(blob, name + '.pdf');
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+    return blob;
+  } finally { document.body.classList.remove('snapping'); if (prevMotion == null) delete document.documentElement.dataset.motion; else document.documentElement.dataset.motion = prevMotion; if (prevTheme != null) document.documentElement.dataset.theme = prevTheme; }
+}

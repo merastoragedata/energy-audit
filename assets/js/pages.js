@@ -4,7 +4,7 @@ import { fmt, fmtDate, addDays, iso, DEFAULTS } from './engine.js';
 import { CHANNELS, BAYS, AUDIT_BAYS, BALANCES, INTERRUPTION_TYPES } from './channels.js';
 import { $, $$, esc, icon, toast, modal, download, sparkline } from './ui.js';
 import { S, isStaff, isAdmin, today } from './state.js';
-import { top, reload, route } from './app.js';
+import { top, reload, route, repSeg } from './app.js';
 import { loadReport, fillReport, sheetHTML, reportXLSX, sheetsPDF, TAB_ORDER, TAB_LABEL, monthName, VIEW, saveView } from './report.js';
 import { saveFile } from './pdf.js';
 
@@ -60,7 +60,7 @@ export async function reportPage(main, ym, tab) {
   const T = TAB_ORDER.includes(tab) ? tab : (TAB_ORDER.includes(localStorage.getItem('kea.reptab')) ? localStorage.getItem('kea.reptab') : TAB_ORDER[0]);
   const lossChip = (lab, v, band = 2) => `<span class="rchip ${v == null ? '' : Math.abs(v) <= band ? 'good' : 'bad'}"><small>${lab}</small><b class="num">${v == null ? '–' : v.toFixed(2) + ' %'}</b></span>`;
   main.innerHTML = top('Monthly energy audit', `${F.label} · readings of ${fmtDate(r.start)} and ${fmtDate(r.end)}`, `<select id="ym" aria-label="Month">${ok.map(x => `<option ${x === ym ? 'selected' : ''} value="${x}">${monthName(+x.slice(0, 4), +x.slice(5))}</option>`).join('')}</select>
-    <button class="btn sm" id="xls">${icon('down')} Excel</button><button class="btn sm" id="pdf">${icon('print')} PDF, all tabs</button>`) +
+    <button class="btn sm" id="xls">${icon('down')} Excel</button><button class="btn sm" id="pdf">${icon('print')} PDF, all tabs</button>`) + repSeg('report') +
   `<section class="card rep-head"><div class="rchips">${lossChip('Substation', r.bal.SS.loss)}${lossChip('400 kV bus', r.bal.B4.loss)}${lossChip('220 kV bus', r.bal.B2.loss)}${lossChip('ICT', r.ict.loss)}<span class="rchip"><small>Average loading</small><b class="num">${r.loadMW.toFixed(0)} MW</b></span></div>
     ${F.notes.length ? `<div class="small muted" style="margin-top:10px">${F.notes.map(esc).join('<br>')}</div>` : ''}</section>
   <div class="rep-tabs" role="tablist">${TAB_ORDER.map(n => `<button role="tab" aria-selected="${n === T}" data-t="${esc(n)}">${esc(TAB_LABEL[n] || n)}</button>`).join('')}<span class="sp"></span>

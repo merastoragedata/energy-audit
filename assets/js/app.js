@@ -102,7 +102,7 @@ function shell() {
   badges();
 }
 const TABS = [{ id: 'home', label: 'Home', ic: 'home' }, { id: 'entry', label: 'Enter', ic: 'edit' }, { id: 'cards', label: 'Reports', ic: 'cards' }, { id: 'downloads', label: 'Downloads', ic: 'download' }, { id: 'more', label: 'More', ic: 'menu' }];
-const TAB_OF = { home: 'home', entry: 'entry', cards: 'cards', card: 'cards', report: 'cards', downloads: 'downloads' };
+const TAB_OF = { home: 'home', entry: 'entry', cards: 'cards', card: 'cards', report: 'cards', maxload: 'cards', downloads: 'downloads' };
 function moreSheet() {
   const close = modal(`<div class="sheet"><div class="grab" aria-hidden="true"></div><h3>All pages</h3><div class="sheet-g">${NAV.filter(n => n.id && (!n.admin || isAdmin())).map(n => `<a href="#/${n.id}" data-close>${icon(n.ic)}<span>${n.label}</span>${n.badge && n.badge() ? `<b class="soon">${n.badge()}</b>` : ''}</a>`).join('')}</div>
     <div class="sheet-me"><div class="avatar">${esc(S.user.name[0] || '?')}</div><div style="flex:1"><b>${esc(S.user.name)}</b><div class="muted small">${esc(S.user.role)}</div></div><button class="btn sm" id="sh-theme">${icon('moon')} Theme</button><button class="btn sm" id="sh-out">${icon('out')} Sign out</button></div></div>`, card => {
@@ -113,6 +113,11 @@ function moreSheet() {
 }
 export function badges() { $$('[data-badge]').forEach(b => { const n = NAV.find(x => x.id === b.dataset.badge).badge(); b.textContent = n || ''; b.style.display = n ? '' : 'none'; }); }
 
+// the three report sections, side by side at the top of each
+export function repSeg(cur) {
+  const it = [['cards', '#/cards', 'cards', 'Report cards', 'every element, month by month'], ['report', '#/report', 'report', 'Monthly energy audit', 'the MSETCL workbook'], ['maxload', '#/maxload', 'gauge', 'Maximum loading', 'ICTs and lines']];
+  return `<nav class="repseg" aria-label="Reports">${it.map(([id, h, ic, t, s]) => `<a href="${h}" ${id === cur ? 'aria-current="page"' : ''}>${icon(ic)}<span><b>${t}</b><small>${s}</small></span></a>`).join('')}</nav>`;
+}
 export function top(title, sub, extra = '') {
   const dark = document.documentElement.dataset.theme === 'dark';
   return `<header class="top"><button class="btn ghost sm menu-btn" id="menu" aria-label="Menu">${icon('menu')}</button>

@@ -4,11 +4,11 @@
 import { S } from './state.js';
 import { fmtDate, addDays, iso } from './engine.js';
 import { BAYS } from './channels.js';
-import { $, $$, esc, icon } from './ui.js';
+import { $, $$, esc, icon, toast } from './ui.js';
 import { chart, spark, lossMeter } from './chart.js';
-import { top } from './app.js';
+import { top, repSeg } from './app.js';
 import { MAXEL } from './channels.js';
-import { rating, loadPct, auditAvg, rowsOf, rowAt, mvaOf, checks, sev } from './maxload.js';
+import { rating, loadPct, auditAvg, rowsOf, rowAt, mvaOf, checks, sev, trio } from './maxload.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const ok = v => v != null && Number.isFinite(v);
@@ -121,7 +121,7 @@ export function cardsPage(main, arg) {
     `<div class="row mpick"><a class="btn sm" ${ym > first ? `href="#/cards/${ymShift(ym, -1)}"` : 'aria-disabled="true"'} aria-label="Previous month">‹</a>
       <select id="hmon" aria-label="Month">${months.map(x => `<option value="${x}" ${x === ym ? 'selected' : ''}>${ymLabel(x)}</option>`).join('')}</select>
       <a class="btn sm" ${ym < lastYm ? `href="#/cards/${ymShift(ym, 1)}"` : 'aria-disabled="true"'} aria-label="Next month">›</a>
-      <a class="btn sm" href="#/report/${ym}">${icon('report')}<span>Monthly audit</span></a></div>`) +
+      <a class="btn sm" href="#/report/${ym}">${icon('report')}<span>Monthly audit</span></a></div>`) + repSeg('cards') +
     strip + ROWS.map(([title, ids, panel]) => `<section class="hub-g"><h2 class="hub-h">${esc(title)}</h2><div class="hub hub4">${ids.map(id => byId[id]).map(e => {
       const { mw, I, O, loss, ap, pp, ck } = sum[e.id], net = I - O;
       const sv = recent.map(x => { const m = metric(e, x); return m ? (e.kind === 'bay' ? m.smw : m.mw) : null; });
@@ -142,6 +142,46 @@ export function cardPage(main, arg) {
   if (!last) { main.innerHTML = top(e.name) + '<div class="card empty">No readings yet.</div>'; return; }
   const first = a.dates[0].slice(0, 7), lastYm = last.slice(0, 7);
   const ym = /^\d{4}-\d{2}$/.test(ym0 || '') && ym0 >= first && ym0 <= lastYm ? ym0 : lastYm;
+  const months = lifetime(e).map(r => r.ym).reverse();
+  const sw = ENT.map(x => `<a class="chip ${x.id === e.id ? 'on' : ''}" href="#/card/${x.id}/${ym}" ${x.id === e.id ? 'aria-current="page"' : ''}>${esc(x.name)}</a>`).join('');
+  const C0 = cardBody(e, ym);
+  main.innerHTML = top(`${esc(e.name)}`, `${esc(e.grp)} · ${esc(e.sub)}`,
+    `<div class="row mpick"><a class="btn sm" ${ym > first ? `href="#/card/${e.id}/${ymShift(ym, -1)}"` : 'aria-disabled="true"'} aria-label="Previous month">‹</a>
+      <select id="mon" aria-label="Month">${months.map(x => `<option value="${x}" ${x === ym ? 'selected' : ''}>${ymLabel(x)}</option>`).join('')}</select>
+      <a class="btn sm" ${ym < lastYm ? `href="#/card/${e.id}/${ymShift(ym, 1)}"` : 'aria-disabled="true"'} aria-label="Next month">›</a>
+      <button class="btn sm" id="cprint">${icon('print')}<span>Print</span></button></div>`) + repSeg('cards') +
+  `<nav class="chips swr" aria-label="Other report cards">${sw}</nav>
+  <div id="rcprint"><div id="rcmain">${C0.html}</div>
+  <section class="rc-more"><h3 class="rc-mh">${icon('cards')} The other elements · ${ymLabel(ym)}<span class="sp"></span><button class="btn ghost sm" id="rcall">Open all</button></h3>
+    ${ENT.filter(x => x.id !== e.id).map(x => `<details class="rc-x" data-id="${x.id}" style="--c:${x.color}"><summary>${summaryOf(x, ym)}</summary><div class="rc-xb"></div></details>`).join('')}
+  </section></div>`;
+  C0.draw($('#rcmain'));
+  $('#mon').onchange = ev => { location.hash = `#/card/${e.id}/${ev.target.value}`; };
+  const fill = d => { const b = d.querySelector('.rc-xb'); if (b.dataset.done) return; const x = byId[d.dataset.id], c = cardBody(x, ym); b.innerHTML = c.html; c.draw(b); b.dataset.done = 1; };
+  $$('.rc-x').forEach(d => d.addEventListener('toggle', () => { if (d.open) fill(d); }));
+  $('#rcall').onclick = () => { const all = $$('.rc-x'), open = all.some(d => !d.open); all.forEach(d => { if (open) fill(d); d.open = open; }); $('#rcall').textContent = open ? 'Close all' : 'Open all'; };
+  // Print: the page exactly as shown (with any opened elements), as an A4 portrait PDF
+  $('#cprint').onclick = async () => {
+    const b = $('#cprint'), lab = b.innerHTML; b.disabled = true; b.innerHTML = '<span>Preparing…</span>';
+    try { const { printCopy } = await import('./pdf.js'); await printCopy($('#rcprint'), `${e.name.replace(/[^A-Za-z0-9]+/g, '-')}-${ym}`, `${e.name} · report card · ${ymLabel(ym)} · 400 kV Karjat`); }
+    catch (err) { toast('Could not prepare the print: ' + err.message, 'bad', 6000); } finally { b.disabled = false; b.innerHTML = lab; }
+  };
+}
+
+// the closed line for an element: its month at a glance
+function summaryOf(e, ym) {
+  const got = monthDays(ym).map(o => metric(e, o.x)).filter(Boolean), I = got.reduce((p, m) => p + m.inMU, 0), O = got.reduce((p, m) => p + m.outMU, 0);
+  const mw = avg(got.map(m => m.mw)), loss = e.kind === 'bay' ? null : I > 0 ? 100 * (I - O) / I : null, el = ELM[e.id], r = el ? rowAt(el.id, ym) : null;
+  return `<span class="rx-n"><i></i><b>${esc(e.name)}</b><small>${esc(e.grp)}</small></span>
+    <span class="rx-v"><small>Average</small><b>${f(mw, 0)} MW</b></span>
+    ${loss != null ? `<span class="rx-v"><small>Loss</small><b class="${lossC(loss)}-t">${f(loss)} %</b></span>` : `<span class="rx-v"><small>Net</small><b>${f(Math.abs(I - O), 3)} MU</b></span>`}
+    ${el ? `<span class="rx-v rx-m"><small>Maximum</small><b>${r ? trio(el, r) : '–'}</b></span>` : '<span class="rx-v rx-m"></span>'}
+    <span class="rx-c" aria-hidden="true">${icon('down')}</span>`;
+}
+
+/** One report card for one element and month: its HTML, and a draw step for its graphs (scoped to a root). */
+function cardBody(e, ym) {
+  const a = S.audit, last = a.dates.at(-1), first = a.dates[0].slice(0, 7), lastYm = last.slice(0, 7);
   const md = monthDays(ym), rows = md.map(o => ({ ...o, m: metric(e, o.x) })), got = rows.filter(r => r.m);
   const lt = lifetime(e), prevM = lt.find(r => r.ym === ymShift(ym, -1));
   const sumI = got.reduce((p, r) => p + r.m.inMU, 0), sumO = got.reduce((p, r) => p + r.m.outMU, 0);
@@ -163,16 +203,8 @@ export function cardPage(main, arg) {
       return su.length && wk.length && ok(a1) && ok(a2) && a2 > 1 && Math.abs(a1 - a2) / a2 > 0.03 ? `Sundays averaged ${f(a1, 0)} MW against ${f(a2, 0)} MW on other days.` : ''; })(),
     isBay ? `${f(sumI, 3)} MU in and ${f(sumO, 3)} MU out: ${ld}.${outs.length ? ` Interruptions on ${outs.length} day${outs.length > 1 ? 's' : ''}.` : ''}` : '',
   ].filter(Boolean).join(' ');
-  const sw = ENT.map(x => `<a class="chip ${x.id === e.id ? 'on' : ''}" href="#/card/${x.id}/${ym}" ${x.id === e.id ? 'aria-current="page"' : ''}>${esc(x.name)}</a>`).join('');
-  const months = lt.map(r => r.ym).reverse();
   const k = (lab, v, unit, foot = '', cls = '') => `<div class="ck ${cls}"><span class="lab">${lab}</span><b class="num">${v}<small>${unit}</small></b>${foot ? `<span class="ft">${foot}</span>` : ''}</div>`;
-  main.innerHTML = top(`${esc(e.name)}`, `${esc(e.grp)} · ${esc(e.sub)}`,
-    `<div class="row mpick"><a class="btn sm" ${ym > first ? `href="#/card/${e.id}/${ymShift(ym, -1)}"` : 'aria-disabled="true"'} aria-label="Previous month">‹</a>
-      <select id="mon" aria-label="Month">${months.map(x => `<option value="${x}" ${x === ym ? 'selected' : ''}>${ymLabel(x)}</option>`).join('')}</select>
-      <a class="btn sm" ${ym < lastYm ? `href="#/card/${e.id}/${ymShift(ym, 1)}"` : 'aria-disabled="true"'} aria-label="Next month">›</a>
-      <button class="btn sm" id="cprint">${icon('print')}<span>Print</span></button></div>`) +
-  `<nav class="chips swr" aria-label="Other report cards">${sw}</nav>
-  <article class="rcard" style="--c:${e.color}">
+  const html = `<article class="rcard" style="--c:${e.color}">
     <header class="rc-hd"><div><div class="eyebrow">Report card · ${ymLabel(ym)}</div><h2>${esc(e.name)}</h2><div class="muted">${esc(e.sub)}</div></div>
       ${!isBay ? `<div class="rc-loss">${lossMeter(lossM, { usual, label: e.name + ' loss' })}</div>` : ''}</header>
     <p class="rc-say">${esc(say)}</p>
@@ -185,39 +217,37 @@ export function cardPage(main, arg) {
       ${k('Lowest day', lo ? f(lo.m.mw, 0) : '–', 'MW', lo ? fmtDate(lo.d) : '')}
       ${ELM[e.id] ? k('Average loading', f(avgPct(e, mwAvg), 0), '%', `of ${rating(ELM[e.id]).v} ${rating(ELM[e.id]).u}`) : k('Days entered', got.length, `/${md.length}`)}
     </div>
-    <section class="card"><h3>${icon('report')} Day by day · ${ymLabel(ym)}<span class="sp"></span><span class="muted small">click a day to open its readings</span></h3><div id="cm"></div></section>
+    <section class="card"><h3>${icon('report')} Average load, day by day · ${ymLabel(ym)}<span class="sp"></span><span class="muted small">tap a day to open its readings</span></h3><div class="c-cm"></div></section>
     <div class="grid g21">
       <section class="card"><h3>${icon('cal')} Daily table</h3><div class="scroll tblw">${table(e, rows)}</div></section>
-      <section class="card"><h3>${icon('bolt')} Load duration · ${ymLabel(ym)}</h3><div id="cdur"></div><p class="small muted">Days sorted from the highest average load to the lowest. A flat curve means a steady load; a steep end shows a few light days.</p></section>
+      <section class="card"><h3>${icon('bolt')} Load duration · ${ymLabel(ym)}</h3><div class="c-dur"></div><p class="small muted">Days sorted from the highest average load to the lowest. A flat curve means a steady load; a steep end shows a few light days.</p></section>
     </div>
     ${ELM[e.id] ? maxSection(e, ym, mwAvg) : ''}
-    <section class="card"><h3>${icon('clock')} Since the first reading · ${ymLabel(first)} to ${ymLabel(lastYm)}<span class="sp"></span><span class="muted small">monthly average, with the range of daily averages</span></h3><div id="clife"></div>${!isBay ? '<div id="clife2" style="margin-top:8px"></div>' : ''}</section>
+    <section class="card"><h3>${icon('clock')} Since the first reading · ${ymLabel(first)} to ${ymLabel(lastYm)}<span class="sp"></span><span class="muted small">monthly average, with the range of daily averages</span></h3><div class="c-life"></div></section>
   </article>`;
-  $('#mon').onchange = ev => { location.hash = `#/card/${e.id}/${ev.target.value}`; };
-  $('#cprint').onclick = () => { document.body.classList.add('print-card'); window.print(); setTimeout(() => document.body.classList.remove('print-card'), 500); };
-  const labs = md.map(o => String(+o.d.slice(8))), tips = md.map(o => fmtDate(o.d));
-  const pick = i => { if (md[i]) location.hash = '#/entry/' + md[i].d; };
-  const mv = rows.map(r => r.m ? (isBay ? r.m.smw : r.m.mw) : null);
-  if (isBay) chart($('#cm'), { label: 'Average MW per day', labels: labs, tipLabels: tips, h: 280, pick, unit: 'MW', fmt: v => v.toFixed(0),
-    series: [{ name: 'Average MW (+ import, − export)', values: mv, color: e.color, type: 'bar', colorOf: v => v >= 0 ? 'var(--a1)' : 'var(--a3)', fmt: v => `${Math.abs(v).toFixed(1)} MW ${v >= 0 ? 'import' : 'export'}` }],
-    ref: ok(sAvg) ? [{ v: sAvg, label: `month avg ${Math.abs(sAvg).toFixed(0)} MW` }] : [],
-    tipExtra: i => rows[i].m ? `<div class="small muted">${f(rows[i].m.inMU, 3)} in · ${f(rows[i].m.outMU, 3)} out MU${rows[i].m.intr ? ` · ${esc(rows[i].m.intr.type)}` : ''}</div>` : '<div class="small muted">not entered</div>' });
-  else chart($('#cm'), { label: 'Average MW and loss per day', labels: labs, tipLabels: tips, h: 280, pick, unit: 'MW', runit: 'loss %', fmt: v => v.toFixed(0), rfmt: v => v.toFixed(2),
-    series: [{ name: 'Average MW', values: mv, color: e.color, type: 'bar', fmt: v => v.toFixed(0) + ' MW' },
-      { name: 'Loss %', values: rows.map(r => r.m && lossOK(r.m.loss) ? r.m.loss : null), color: 'var(--amber)', type: 'line', axis: 'r', dots: true, fmt: v => v.toFixed(2) + ' %' }],
-    ref: ok(mwAvg) ? [{ v: mwAvg, label: `month avg ${mwAvg.toFixed(0)} MW` }] : [],
-    tipExtra: i => rows[i].m ? `<div class="small muted">${f(rows[i].m.inMU, 3)} → ${f(rows[i].m.outMU, 3)} MU</div>` : '<div class="small muted">not entered</div>' });
-  const dur = got.map(r => r.m.mw).sort((p, q) => q - p);
-  chart($('#cdur'), { label: 'Load duration', labels: dur.map((_, i) => String(i + 1)), tipLabels: dur.map((_, i) => `${i + 1} of ${dur.length} days at or above`), h: 220, unit: 'MW', fmt: v => v.toFixed(0),
-    series: [{ name: 'Average MW', values: dur, color: e.color, type: 'area', fmt: v => v.toFixed(0) + ' MW' }] });
-  const ll = lt.map(r => `${MON[+r.ym.slice(5) - 1]} ${r.ym.slice(2, 4)}`), lsel = lt.findIndex(r => r.ym === ym), lpick = i => { location.hash = `#/card/${e.id}/${lt[i].ym}`; };
-  chart($('#clife'), { label: 'Monthly average load since the first reading', labels: ll, tipLabels: lt.map(r => `${ymLabel(r.ym)} · ${r.n} days`), h: 260, sel: lsel, pick: lpick, unit: 'MW', fmt: v => v.toFixed(0),
-    series: [{ name: 'Range of daily averages', type: 'range', lo: lt.map(r => r.lo), hi: lt.map(r => r.hi), color: e.color, fmt: v => v.toFixed(0) },
-      { name: 'Monthly average', values: lt.map(r => r.avg), color: e.color, type: 'line', dots: true, fmt: v => v.toFixed(0) + ' MW' }] });
-  if (ELM[e.id]) maxCharts(e, ym);
-  if (!isBay) chart($('#clife2'), { label: 'Monthly loss since the first reading', labels: ll, tipLabels: lt.map(r => ymLabel(r.ym)), h: 200, sel: lsel, pick: lpick, unit: 'loss %', fmt: v => v.toFixed(2), band: [0, 1],
-    ref: usual != null ? [{ v: usual, label: `usual ${usual.toFixed(2)} %` }] : [],
-    series: [{ name: 'Monthly loss', values: lt.map(r => lossOK(r.loss) ? r.loss : null), color: 'var(--amber)', type: 'bar', colorOf: v => Math.abs(v) < 1 ? 'var(--good)' : Math.abs(v) < 2 ? 'var(--warn)' : 'var(--bad)', fmt: v => v.toFixed(2) + ' %' }] });
+  const draw = root => {
+    const q = c => root.querySelector(c);
+    const labs = md.map(o => String(+o.d.slice(8))), tips = md.map(o => fmtDate(o.d));
+    const pick = i => { if (md[i]) location.hash = '#/entry/' + md[i].d; };
+    const mv = rows.map(r => r.m ? (isBay ? r.m.smw : r.m.mw) : null);
+    if (isBay) chart(q('.c-cm'), { label: 'Average MW per day', labels: labs, tipLabels: tips, h: 280, pick, unit: 'MW', fmt: v => v.toFixed(0),
+      series: [{ name: 'Average MW (+ import, − export)', values: mv, color: e.color, type: 'bar', colorOf: v => v >= 0 ? 'var(--a1)' : 'var(--a3)', fmt: v => `${Math.abs(v).toFixed(1)} MW ${v >= 0 ? 'import' : 'export'}` }],
+      ref: ok(sAvg) ? [{ v: sAvg, label: `month avg ${Math.abs(sAvg).toFixed(0)} MW` }] : [],
+      tipExtra: i => rows[i].m ? `<div class="small muted">${f(rows[i].m.inMU, 3)} in · ${f(rows[i].m.outMU, 3)} out MU${rows[i].m.intr ? ` · ${esc(rows[i].m.intr.type)}` : ''}</div>` : '<div class="small muted">not entered</div>' });
+    else chart(q('.c-cm'), { label: 'Average MW per day', labels: labs, tipLabels: tips, h: 280, pick, unit: 'MW', fmt: v => v.toFixed(0),
+      series: [{ name: 'Average MW', values: mv, color: e.color, type: 'bar', fmt: v => v.toFixed(0) + ' MW' }],
+      ref: ok(mwAvg) ? [{ v: mwAvg, label: `month avg ${mwAvg.toFixed(0)} MW` }] : [],
+      tipExtra: i => rows[i].m ? `<div class="small muted">${f(rows[i].m.inMU, 3)} → ${f(rows[i].m.outMU, 3)} MU</div>` : '<div class="small muted">not entered</div>' });
+    const dur = got.map(r => r.m.mw).sort((p, q2) => q2 - p);
+    chart(q('.c-dur'), { label: 'Load duration', labels: dur.map((_, i) => String(i + 1)), tipLabels: dur.map((_, i) => `${i + 1} of ${dur.length} days at or above`), h: 220, unit: 'MW', fmt: v => v.toFixed(0),
+      series: [{ name: 'Average MW', values: dur, color: e.color, type: 'area', fmt: v => v.toFixed(0) + ' MW' }] });
+    const ll = lt.map(r => `${MON[+r.ym.slice(5) - 1]} ${r.ym.slice(2, 4)}`), lsel = lt.findIndex(r => r.ym === ym), lpick = i => { location.hash = `#/card/${e.id}/${lt[i].ym}`; };
+    chart(q('.c-life'), { label: 'Monthly average load since the first reading', labels: ll, tipLabels: lt.map(r => `${ymLabel(r.ym)} · ${r.n} days`), h: 260, sel: lsel, pick: lpick, unit: 'MW', fmt: v => v.toFixed(0),
+      series: [{ name: 'Range of daily averages', type: 'range', lo: lt.map(r => r.lo), hi: lt.map(r => r.hi), color: e.color, fmt: v => v.toFixed(0) },
+        { name: 'Monthly average', values: lt.map(r => r.avg), color: e.color, type: 'line', dots: true, fmt: v => v.toFixed(0) + ' MW' }] });
+    if (ELM[e.id]) maxCharts(e, ym, root);
+  };
+  return { html, draw };
 }
 
 // ---------- maximum loading, from the register, set against this card's energy ----------
@@ -229,18 +259,17 @@ function maxSection(e, ym, mwAvg) {
   const k = (lab, v, unit, foot = '', cls = '') => `<div class="ck ${cls}"><span class="lab">${lab}</span><b class="num">${v}<small>${unit}</small></b>${foot ? `<span class="ft">${foot}</span>` : ''}</div>`;
   return `<section class="card mlsec"><h3>${icon('gauge')} Maximum loading · ${ymLabel(ym)}<span class="sp"></span>${link}</h3>
     ${r ? `<div class="ckpis">
-      ${k('Maximum', f(r.A, 0), 'A', `${f(r.MW, 0)} MW · ${f(mvaOf(r), 0)} MVA`)}
+      <div class="ck"><span class="lab">Maximum · Amp / MW / % loading</span><b class="num tri">${trio(el, r)}</b><span class="ft">${f(mvaOf(r), 0)} MVA · ${f(r.MVAr, 1)} MVAr · ${f(r.kV, 0)} kV</span></div>
       ${k('When', r.date ? fmtDate(r.date) : '–', '', esc(r.time || ''))}
-      ${k('Loading at the maximum', f(p, 0), '%', `of ${R.v} ${R.u}${p > 100 ? ' · over the rating' : ''}`, ok(p) && p > 80 ? 'warn' : '')}
       ${k('Average, energy audit', f(au?.mw ?? mwAvg, 0), 'MW', `${f(avgPct(e, au?.mw ?? mwAvg), 0)} % of rating`, 'c-avg')}
       ${k('Load factor', f(lf, 0), '%', 'average ÷ maximum MW')}
     </div>
     ${cs.length ? `<div class="mlcks">${cs.map(c => `<div class="mlck ${c.lv}">${esc(c.t)}</div>`).join('')}</div>` : '<p class="small muted" style="margin:10px 2px 0">The maximum agrees with the energy audit: no checks raised.</p>'}`
     : `<p class="muted">${ymLabel(ym)} is not in the register yet.</p>`}
-    ${rows.length > 1 ? '<div id="cml" style="margin-top:10px"></div>' : ''}</section>`;
+    ${rows.length > 1 ? '<div class="c-ml" style="margin-top:10px"></div>' : ''}</section>`;
 }
-function maxCharts(e, ym) {
-  const el = ELM[e.id], rows = rowsOf(el.id).slice(-24), box = $('#cml');
+function maxCharts(e, ym, root = document) {
+  const el = ELM[e.id], rows = rowsOf(el.id).slice(-24), box = root.querySelector('.c-ml');
   if (!box || rows.length < 2) return;
   const sel = rows.findIndex(r => r.ym === ym);
   chart(box, { label: 'Maximum against the average load', labels: rows.map(r => `${MON[+r.ym.slice(5) - 1]} ${r.ym.slice(2, 4)}`), tipLabels: rows.map(r => ymLabel(r.ym)), h: 220, unit: '%', fmt: v => v.toFixed(0), sel,

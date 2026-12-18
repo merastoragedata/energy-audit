@@ -12,7 +12,7 @@ import { saveFile } from './pdf.js';
 import { flowHTML, flowXLSX, trendSVG } from './flowdoc.js';
 import { MAXEL } from './channels.js';
 import { monthX, avgMW, avgPct, trend } from './flowdata.js';
-import { rowAt, rowsOf, loadPct, mvaOf, rating } from './maxload.js';
+import { rowAt, rowsOf, loadPct, mvaOf, rating, months as mlMonths, reportPages as mlPages, mlStyle } from './maxload.js';
 import { lv, lvToggle, bindLv } from './lv.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -105,7 +105,7 @@ function combo({ labels, bars, line, w = 700, h = 230, barColor = C.blue, barCol
 }
 /** Signed horizontal bars: one row per item. */
 function hbars(items, { w = 700, unit = 'MW', cap } = {}) {
-  const rh = 19, L = 150, R = 60, T = 18, iw = w - L - R, h = T + items.length * rh + 6;
+  const rh = 19, L = Math.min(270, Math.max(150, 12 + 6.3 * Math.max(0, ...items.map(i => String(i.label).length)))), R = 60, T = 18, iw = w - L - R, h = T + items.length * rh + 6;
   const vs = items.map(i => i.v).filter(ok), A = nice(Math.min(0, ...vs), Math.max(0, ...vs), 4), x = v => L + iw * pct(v, A.lo, A.hi);
   let s = `<svg viewBox="0 0 ${w} ${h}" width="100%" class="g">`;
   A.t.forEach(t => { s += `<line x1="${x(t)}" x2="${x(t)}" y1="${T - 4}" y2="${h - 4}" stroke="${C.grid}"/>` + tx(x(t), T - 7, fc(t), 'text-anchor="middle" class="tk"'); });
@@ -149,6 +149,7 @@ function rangeLine({ labels, lo, hi, mid, w = 700, h = 200, color = C.blue, unit
 // ---------- document frame ----------
 const DOC_CSS = `
 .dd{font-family:'Arimo Rep',Arial,sans-serif;font-variant-ligatures:none;font-feature-settings:'liga' 0,'clig' 0;color:${C.ink};font-size:12px;line-height:1.4;font-variant-numeric:tabular-nums}
+.dd.snap .pg{box-shadow:none;margin:0}
 .dd .pg{width:794px;min-height:1123px;box-sizing:border-box;padding:34px 38px 30px;background:#fff;position:relative;margin:0 auto 18px;box-shadow:0 2px 18px rgba(15,23,42,.12)}
 .dd .hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid ${C.blue};padding-bottom:10px;margin-bottom:14px}
 .dd .hd .ey{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:${C.blue};font-weight:700}
@@ -184,9 +185,11 @@ const foot = (what, n, of) => `<div class="ft"><span>${esc(what)}</span><span>Pa
 
 // the pages as a PDF file: drawn from the paper on screen, no print dialog, no header or footer
 async function pdfOf(name) {
-  const { domToPDF } = await import('./pdf.js');
+  const { rasterPDF } = await import('./pdf.js'), p = document.getElementById('dlpaper'), box = p?.closest('.dlprev');
   try { await Promise.all(["400 10pt 'Arimo Rep'", "700 10pt 'Arimo Rep'", "500 10pt 'Oswald Rep'", "600 10pt 'Oswald Rep'"].map(f => document.fonts.load(f))); } catch { }
-  return domToPDF([...document.querySelectorAll('#dlpaper .pg')], { size: [595.28, 841.89], margin: 0, title: name });
+  // the preview may be scaled down to fit a phone: draw the pages at their real A4 size
+  return rasterPDF([...p.querySelectorAll('.pg')], { size: [595.28, 841.89], title: name,
+    before: () => { p.classList.add('snap'); p.style.transform = ''; if (box) box.style.height = ''; }, after: () => { p.classList.remove('snap'); fitPaper(); } });
 }
 
 // ---------- a minimal Excel writer ----------
@@ -439,24 +442,27 @@ export function downloadsPage(main, arg) {
   if (!STYLE_ON) { const st = document.createElement('style'); st.textContent = DOC_CSS; document.head.append(st); STYLE_ON = true; }
   const months = [...new Set(a.dates.map(d => d.slice(0, 7)))].reverse(), last = a.dates.at(-1);
   const [kind0, p1, p2] = String(arg || '').split('/');
-  const kind = kind0 === 'element' || kind0 === 'flow' ? kind0 : 'daily';
+  const kind = kind0 === 'element' || kind0 === 'flow' || kind0 === 'max' ? kind0 : 'daily';
   const d = (kind === 'daily' || kind === 'flow') && a.has(p1) ? p1 : last;
   // the flow report: the last day, and by default the last complete month before it
   const prevYm = (() => { const t = new Date(+last.slice(0, 4), +last.slice(5, 7) - 2, 1); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`; })();
   const fym = kind === 'flow' && months.includes(p2) ? p2 : months.includes(prevYm) ? prevYm : months[0];
+  const mlMs = mlMonths(), mym = kind === 'max' && mlMs.includes(p1) ? p1 : mlMs[0];
   const g = GROUPS.find(x => x.id === p1), e = g ? null : ENT.find(x => x.id === p1) || ENT[0], ym = months.includes(p2) ? p2 : months[0], sel = g ? g.id : e.id;
   main.innerHTML = top('Downloads', 'Reports to save as PDF or Excel. PDF pages carry the graphs.') +
-  `<nav class="seg dlseg" role="tablist"><a role="tab" href="#/downloads/daily/${d}" aria-selected="${kind === 'daily'}">${icon('cal')} Daily energy audit</a><a role="tab" href="#/downloads/element/${sel}/${ym}" aria-selected="${kind === 'element'}">${icon('cards')} Feeder, bus and ICT monthly report</a><a role="tab" href="#/downloads/flow/${d}/${fym}" aria-selected="${kind === 'flow'}">${icon('sld')} Energy flow and loading</a><a href="#/report">${icon('report')} Monthly audit workbook</a></nav>
+  `<nav class="seg dlseg" role="tablist"><a role="tab" href="#/downloads/daily/${d}" aria-selected="${kind === 'daily'}">${icon('cal')} Daily energy audit</a><a role="tab" href="#/downloads/element/${sel}/${ym}" aria-selected="${kind === 'element'}">${icon('cards')} Feeder, bus and ICT monthly report</a><a role="tab" href="#/downloads/flow/${d}/${fym}" aria-selected="${kind === 'flow'}">${icon('sld')} Energy flow and loading</a><a role="tab" href="#/downloads/max/${mlMs[0] || ''}" aria-selected="${kind === 'max'}">${icon('gauge')} Maximum loading</a><a href="#/report">${icon('report')} Monthly audit workbook</a></nav>
    <section class="card dlbar">${kind === 'daily'
     ? `<label class="f">Date<input type="date" id="dld" value="${d}" min="${a.dates[0]}" max="${last}"></label>`
+    : kind === 'max' ? (mlMs.length ? `<label class="f">Month<select id="dlm">${mlMs.map(x => `<option value="${x}" ${x === mym ? 'selected' : ''}>${ymLabel(x)}</option>`).join('')}</select></label>` : '')
     : kind === 'flow' ? `<label class="f">Day<input type="date" id="dld" value="${d}" min="${a.dates[0]}" max="${last}"></label>
        <label class="f">Month<select id="dlm">${months.map(x => `<option value="${x}" ${x === fym ? 'selected' : ''}>${ymLabel(x)}</option>`).join('')}</select></label>`
     : `<label class="f">Element<select id="dle"><optgroup label="Several together">${GROUPS.map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.name)}${x.sub ? ` (${esc(x.sub)})` : ''}</option>`).join('')}</optgroup>${[...new Set(ENT.map(x => x.grp))].map(g => `<optgroup label="${esc(g)}">${ENT.filter(x => x.grp === g).map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
        <label class="f">Month<select id="dlm">${months.map(x => `<option value="${x}" ${x === ym ? 'selected' : ''}>${ymLabel(x)}</option>`).join('')}</select></label>`}
      ${kind !== 'daily' ? `<div class="f lvf"><span>Loading shown</span>${lvToggle('Loading shown in the report')}</div>` : ''}<span class="sp"></span><button class="btn pri" id="dlpdf">${icon('print')}<span>PDF</span></button><button class="btn" id="dlx">${icon('report')}<span>Excel</span></button></section>
    <div class="dlwrap"><div class="dlprev"><div class="dd" id="dlpaper"></div></div><aside class="card dlside" id="dlside"></aside></div>`;
-  const html = kind === 'daily' ? dailyHTML(d) : kind === 'flow' ? flowHTML(d, fym) : g ? groupHTML(g, ym) : elemHTML(e, ym);
-  $('#dlpaper').innerHTML = html || `<div class="card empty">${kind === 'daily' ? 'The previous day must be entered first.' : 'Nothing entered for this month.'}</div>`;
+  if (kind === 'max') mlStyle();
+  const html = kind === 'max' ? (mym ? mlPages(mym) : '') : kind === 'daily' ? dailyHTML(d) : kind === 'flow' ? flowHTML(d, fym) : g ? groupHTML(g, ym) : elemHTML(e, ym);
+  $('#dlpaper').innerHTML = html || `<div class="card empty">${kind === 'daily' ? 'The previous day must be entered first.' : kind === 'max' ? 'No maximum loading recorded yet. Import or enter it on the Maximum loading page.' : 'Nothing entered for this month.'}</div>`;
   // number the pages through the whole document (a group report joins several elements' pages)
   const fts = $$('#dlpaper .pg .ft span:last-child'); fts.forEach((s, i) => { s.textContent = `Page ${i + 1} of ${fts.length}`; });
   // beside the paper on a wide screen: what the file holds, each page a link
@@ -465,14 +471,16 @@ export function downloadsPage(main, arg) {
     <p class="small muted" style="margin:0 0 10px">PDF pages carry the graphs. The Excel file has the same figures${g ? ', a summary sheet and two sheets for each element' : ''}.</p>
     <ol class="dltoc">${pgs.map((pg, i) => `<li><a href="#" data-pg="${i}"><b>${esc(pg.querySelector('h1')?.textContent || '')}</b><span>${esc(pg.querySelector('.hd .rt')?.textContent || pg.querySelector('.ey')?.textContent || '')}</span></a></li>`).join('')}</ol>`;
   $('#dlside').onclick = ev => { const l = ev.target.closest('[data-pg]'); if (!l) return; ev.preventDefault(); pgs[+l.dataset.pg]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
-  const name = kind === 'daily' ? `Daily-energy-audit-${d}` : kind === 'flow' ? `Energy-flow-and-loading-${d}-${fym}` : `${(g || e).name.replace(/[^A-Za-z0-9]+/g, '-')}-${ym}`;
+  const name = kind === 'max' ? `Maximum-loading-${mym}` : kind === 'daily' ? `Daily-energy-audit-${d}` : kind === 'flow' ? `Energy-flow-and-loading-${d}-${fym}` : `${(g || e).name.replace(/[^A-Za-z0-9]+/g, '-')}-${ym}`;
   $('#dlpdf').onclick = async () => {
     if (!html) return; const b = $('#dlpdf'), lab = b.innerHTML; b.disabled = true; b.innerHTML = '<span>Making PDF…</span>';
     try { saveFile(await pdfOf(name), name + '.pdf'); toast('PDF saved.', 'good'); } catch (err) { toast('Could not make the PDF: ' + err.message, 'bad', 6000); }
     finally { b.disabled = false; b.innerHTML = lab; }
   };
-  $('#dlx').onclick = async () => { const b = kind === 'daily' ? dailyXLSX(d) : kind === 'flow' ? flowXLSX(d, fym) : g ? groupXLSX(g, ym) : elemXLSX(e, ym); if (b) { saveBlob(await b, name + '.xlsx'); toast('Excel file saved.', 'good'); } };
-  if (kind === 'flow') { const go = () => { const v = $('#dld').value; location.hash = `#/downloads/flow/${a.has(v) ? v : a.dates.filter(x => x <= v).pop() || last}/${$('#dlm').value}`; }; $('#dld').onchange = go; $('#dlm').onchange = go; }
+  $('#dlx').onclick = async () => { if (!html) return; const b = $('#dlx'), lab = b.innerHTML; b.disabled = true; b.innerHTML = '<span>Making Excel…</span>';
+    try { saveBlob(await xlOf(), name + '.xlsx'); toast('Excel file saved: one sheet for each page, as shown.', 'good'); } catch (err) { toast('Could not make the Excel file: ' + err.message, 'bad', 6000); } finally { b.disabled = false; b.innerHTML = lab; } };
+  if (kind === 'max') { const m = $('#dlm'); if (m) m.onchange = ev => { location.hash = '#/downloads/max/' + ev.target.value; }; }
+  else if (kind === 'flow') { const go = () => { const v = $('#dld').value; location.hash = `#/downloads/flow/${a.has(v) ? v : a.dates.filter(x => x <= v).pop() || last}/${$('#dlm').value}`; }; $('#dld').onchange = go; $('#dlm').onchange = go; }
   else if (kind === 'daily') { $('#dld').onchange = ev => { const v = ev.target.value; location.hash = `#/downloads/daily/${a.has(v) ? v : a.dates.filter(x => x <= v).pop() || last}`; }; }
   else { const go = () => { location.hash = `#/downloads/element/${$('#dle').value}/${$('#dlm').value}`; }; $('#dle').onchange = go; $('#dlm').onchange = go; }
   bindLv(main); DL = [main, arg];
@@ -489,6 +497,12 @@ function fitPaper() {
 }
 addEventListener('resize', () => { if (location.hash.startsWith('#/downloads')) fitPaper(); });
 
+// Excel from the same pages as the preview and the PDF (drawn at full size, like the PDF)
+async function xlOf() {
+  const { pagesXLSX } = await import('./xlpages.js'), p = document.getElementById('dlpaper'), box = p?.closest('.dlprev');
+  p.classList.add('snap'); p.style.transform = ''; if (box) box.style.height = '';
+  try { return await pagesXLSX([...p.querySelectorAll('.pg')]); } finally { p.classList.remove('snap'); fitPaper(); }
+}
 // shared with the maximum-loading report
-export { C, nice, pct, tx, combo, curve, curveSeries, pointLabels, DOC_CSS, header, foot, xlsx, fitPaper, pdfOf };
+export { C, nice, pct, tx, combo, curve, curveSeries, pointLabels, DOC_CSS, header, foot, xlsx, fitPaper, pdfOf, xlOf };
 export function docStyle() { if (!STYLE_ON) { const st = document.createElement('style'); st.textContent = DOC_CSS; document.head.append(st); STYLE_ON = true; } }
