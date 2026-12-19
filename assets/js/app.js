@@ -1,5 +1,5 @@
 // Shell, router, sign-in, home page and the command palette.
-import { api, store, serviceUrl, account, journal, sendJournal } from './api.js';
+import { api, store, serviceUrl, account, journal, sendJournal, masterState } from './api.js';
 import { SERVICE_VERSION } from './config.js';
 import { vals } from './vals.js';
 import { fmt, fmtDate, iso, addDays, parse, LIM } from './engine.js';
@@ -52,8 +52,8 @@ function pwEyes(root) {
 new MutationObserver(() => pwEyes(document.body)).observe(document.documentElement, { childList: true, subtree: true });
 // ---------- boot ----------
 async function boot() {
-  if (!store.token || !store.user) return loginPage();
-  if (!store.demo) { if (store.url) serviceUrl(); else await serviceUrl(); }   // a new deployment's link reaches remembered devices too
+  if (!store.user || (!store.token && !store.user.sess && !store.demo)) return loginPage();
+  if (!store.demo) { if (store.url) serviceUrl(); else await serviceUrl(); masterState(); }   // a new deployment's link reaches remembered devices too
   const cached = !api.pre && cachedData();
   if (cached) {   // show the last copy at once; the fresh copy replaces it a few seconds later
     let shown = false; try { await load(cached); shell(); route(); shown = true; } catch { }
@@ -118,11 +118,12 @@ function loginPage(msg) {
   const f = $('#lf');
   // the service link comes from Supabase; the box to paste it shows only if that fails and none is saved
   serviceUrl();   // the data service link comes from the database
+  masterState();
   f.onsubmit = async e => {
     e.preventDefault(); const fd = new FormData(f);
     const b = f.querySelector('button[type=submit]'); b.disabled = true; b.textContent = 'Signing in…';
-    if (!store.url) await serviceUrl();
-    if (!store.url) { $('#lmsg').textContent = 'Cannot reach the data service. Check the internet connection and try again.'; b.disabled = false; b.textContent = 'Sign in'; return; }
+    if (!store.url && !store.master) await Promise.all([serviceUrl(), masterState()]);
+    if (!store.url && !store.master) { $('#lmsg').textContent = 'Cannot reach the data service. Check the internet connection and try again.'; b.disabled = false; b.textContent = 'Sign in'; return; }
     const rem = !!fd.get('remember'); localStorage.setItem('kea.rememberPick', rem ? '1' : '0');
     try { await api.login(String(fd.get('name')).trim(), String(fd.get('pin')), false, rem); boot(); }
     catch (err) { $('#lmsg').textContent = err.message; b.disabled = false; b.textContent = 'Sign in'; }

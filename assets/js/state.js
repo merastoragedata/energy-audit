@@ -31,6 +31,7 @@ export async function load(j0) {
   const j = j0 || api.takePre() || await api.run('data');
   if (!j0 && !store.demo && !store.localOnly) try { localStorage.setItem(CK, JSON.stringify({ user: store.user?.name, orig: !!store.original, t: Date.now(), j })); } catch { try { localStorage.removeItem(CK); } catch { } }
   S.user = j.user || store.user; S.rows = j.rows || []; S.target = j.target || ''; S.original = j.original || ''; S.local = j.local || 0; S.form = j.form && !j.form.error ? j.form : null; S.header = j.header || []; S.history = j.history || ''; S.version = j.version || '';
+  S.master = !!j.master; S.lastSync = j.lastSync || null; S.pending = j.pending || 0;
   S.settings = {};
   for (const r of rowsOf(j.settings)) if (r.Key in DEFAULTS && r.Value !== '' && Number.isFinite(+r.Value)) S.settings[r.Key] = +r.Value;
   // meter details per bay, kept in the settings tab as meter.<bay> = {"make","serial","mf","note"}

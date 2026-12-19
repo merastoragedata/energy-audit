@@ -44,3 +44,12 @@ Where the maximum loading register has no row for an element and month, the page
 - Saves are written to the Google Sheet at once. Keeping changes in the browser is an opt-in test setting. Changes kept on a device by the earlier default show a banner with Send to the sheet / Discard.
 - Original data is off by default, so a saved correction shows at once.
 - Maximum loading shows only the workbook and portal entries; nothing is estimated (section 38 is withdrawn).
+
+## 42. Master database (Supabase) and Google Sheet backup
+- Once an admin presses **Connect the master database** (Admin page), the portal reads and writes the Supabase schema `kea` directly: sign-in is one request (`kea_epm_login`) and the data comes from `kea_data`. Saves go to `kea_save`, `kea_save_intr`, `kea_resolve_flags`, `kea_save_settings`, `kea_save_plan` and `kea_save_maxload`.
+- The first press imports everything from the sheet: Form Responses 2, the older MWh Data register, flags, interruptions, settings, outage plan, maximum loading and the user role list.
+- **Sheet → Supabase.** A new Google Form response is copied at once (form trigger `onFormIn`). A hand edit in Form Responses 2 is copied at once (edit trigger `onSheetEdit`). Every hour a full pass (`syncHourly`) checks the whole sheet again.
+- **Supabase → sheet (backup).** Every portal save is put in an outbox. The data service writes it to the sheet within a minute (`syncTick`), and also 0.4 s after each save. A correction still goes into the first row for that date in Form Responses 2, and a new date is appended. Log, flags, interruptions, settings, plan and maximum loading are written to their Portal_ tabs.
+- While a save is waiting in the outbox, a sheet copy of the same row does not overwrite it.
+- The sheet link to Supabase uses a key that only the data service holds (Script property SYNC_KEY, made automatically; Supabase keeps only its SHA-256).
+- If Supabase cannot be reached at sign-in, the portal falls back to the data service, as before.

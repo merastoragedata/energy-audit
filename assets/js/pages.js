@@ -1,5 +1,5 @@
 // Review queue, monthly report, interruptions register, outage planning, admin.
-import { api, store, journal } from './api.js';
+import { api, store, journal, account } from './api.js';
 import { fmt, fmtDate, addDays, iso, DEFAULTS } from './engine.js';
 import { CHANNELS, BAYS, AUDIT_BAYS, BALANCES, INTERRUPTION_TYPES } from './channels.js';
 import { $, $$, esc, icon, toast, modal, download, sparkline } from './ui.js';
@@ -214,12 +214,23 @@ export async function adminPage(main) {
      <div class="row" style="grid-column:1/-1;justify-content:flex-end"><button class="btn pri">Save settings</button></div></form></section></div>
   <section class="card" style="margin-bottom:16px"><h3>${icon('bolt')} Data service</h3>
     <p class="small muted">${store.demo ? 'Demo data in this browser.' : `Connected. The link is kept in the database (Supabase, table kea_config) and reaches every device by itself. Writing to: <b>${esc(S.target)}</b>.`} After a new Apps Script deployment with a new link, change it there.</p></section>
-  ${store.demo ? '' : `<section class="card" style="margin-bottom:16px"><h3>${icon('lock')} What the portal shows and where changes go</h3>
+  ${store.demo ? '' : `<section class="card" style="margin-bottom:16px"><h3>${icon('report')} Master database and Google Sheet backup</h3>
+    ${S.master ? `<p><span class="status good">On</span> The portal reads and writes the <b>Supabase master database</b>. Every change is copied to the Google Sheet within a minute (at once after each save). Form submissions and hand edits in Form Responses 2 come into Supabase at once.</p>
+      <p class="small muted">Last copied to the sheet: <b>${S.lastSync ? esc(new Date(S.lastSync).toLocaleString('en-IN')) : 'not yet'}</b>${S.pending ? ` · <span class="warn-t">${S.pending} change${S.pending > 1 ? 's' : ''} waiting</span>` : ' · nothing waiting'}.</p>
+      ${account.isEpmAdmin ? `<div class="row" style="gap:8px"><button class="btn sm" id="syncNow">${icon('check')} Copy to the sheet now</button><button class="btn ghost sm" id="syncSetup">Import the sheet again</button></div>` : ''}`
+    : `<p>The portal reads the Google Sheet through the data service, which is slow. Connect the <b>Supabase master database</b> for fast loading: the whole sheet is imported once, then the portal works on Supabase and every change is copied back to the sheet as a backup.</p>
+      ${account.isEpmAdmin ? `<button class="btn pri sm" id="syncSetup">${icon('check')} Connect the master database</button><p class="small muted">Needs the latest Code.gs deployed as a new version. It takes about a minute.</p>` : '<p class="small muted">The EPM admin connects it here.</p>'}`}</section>
+  <section class="card" style="margin-bottom:16px"><h3>${icon('lock')} What the portal shows and where changes go</h3>
     <label class="row" style="gap:10px;margin:6px 0"><input type="checkbox" id="mo" ${store.original ? 'checked' : ''}> <span><b>Original data.</b> Read the readings as they were before the portal's corrections${S.original ? ` (from the untouched copy "${esc(S.original)}")` : ''}. Days added since come from the live tab.</span></label>
     <label class="row" style="gap:10px;margin:6px 0"><input type="checkbox" id="ml" ${store.localOnly ? 'checked' : ''}> <span><b>Keep changes in this browser (testing only).</b> Off by default: every save is written to the Google Sheet at once. When on, saves stay on this device and the sheet is not written.</span></label>
     <div class="row" style="margin-top:8px"><span class="small muted">${journal.get().length} change${journal.get().length === 1 ? '' : 's'} kept on this device.</span><span class="sp"></span><button class="btn sm" id="mx" ${journal.get().length ? '' : 'disabled'}>Discard them</button></div></section>`}
   <section class="card"><h3>${icon('clock')} Change log<span class="sp"></span><span class="small muted">last 500 entries</span></h3><div id="log"><div class="skeleton" style="height:160px"></div></div></section>`;
   if (!store.demo) {
+    const ss = $('#syncSetup'); if (ss) ss.onclick = async () => { if (S.master && !confirm('Import the whole Google Sheet into Supabase again? Supabase rows are replaced by the sheet, except changes still waiting to be copied.')) return;
+      ss.disabled = true; ss.textContent = 'Importing… about a minute';
+      try { const j = await api.run('syncSetup'); if (!j.ok) throw new Error(j.error); store.master = true; const c = j.counts || {}; toast(`Imported ${c.form || 0} form rows, ${c.hist || 0} older rows, ${c.flags || 0} flags, ${c.intr || 0} interruptions, ${c.maxload || 0} maximum-loading rows. The portal now uses the master database.`, 'good', 9000); await reload(); route(); }
+      catch (err) { toast(err.message, 'bad', 9000); ss.disabled = false; ss.textContent = 'Connect the master database'; } };
+    const sn = $('#syncNow'); if (sn) sn.onclick = async () => { sn.disabled = true; try { const j = await api.run('syncNow'); if (j.ok === false) throw new Error(j.error); toast(j.busy ? 'A copy is already running.' : `Copied to the sheet${j.sent ? `: ${j.sent} reading row${j.sent > 1 ? 's' : ''}` : ''}.`, 'good'); await reload(); route(); } catch (err) { toast(err.message, 'bad'); sn.disabled = false; } };
     $('#mo').onchange = async e => { store.original = e.target.checked; await reload(); route(); };
     $('#ml').onchange = async e => { if (!e.target.checked && !confirm(`Write to the Google Sheet?\n\nFrom now on, saves from this browser go to the sheet. The ${journal.get().length} change(s) kept on this device are not sent; they stay here until discarded.`)) { e.target.checked = true; return; } store.localOnly = e.target.checked; await reload(); route(); };
     $('#mx').onclick = async () => { if (!confirm('Discard the changes kept on this device? The portal goes back to the readings in the sheet.')) return; journal.clear(); await reload(); route(); };

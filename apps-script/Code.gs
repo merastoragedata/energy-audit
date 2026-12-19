@@ -21,7 +21,7 @@
  *                asks for the original data, every row that copy holds is read from it,
  *                and rows added since come from the live tab. Nothing is written to it.
  */
-var SERVICE_VERSION = '2026-12-19d';   // the portal warns when the deployed service is older than this
+var SERVICE_VERSION = '2026-12-20a';   // the portal warns when the deployed service is older than this
 var FORM_TAB = 'Form Responses 2';
 var FIRST_COL = 4;          // column D = first reading
 var N_READ = 49;            // D..AZ (48 bay registers + MSEDCL kWh)
@@ -30,7 +30,7 @@ var REMEMBER_DAYS = 30;     // "Remember me on this device"
 var SUPA_URL = 'https://vjakvbaxkspozyplpnan.supabase.co';            // public project URL
 var SUPA_KEY = 'sb_publishable_qVSvP7DYEKpgP_YcfKvszQ_42Q_r5jE';       // publishable key (public by design)
 var EPM_ROLE = { admin: 'Admin', user: 'Operator', viewer: 'Viewer' };
-var READ_ACTIONS = { data: 1, log: 1, maxfile: 1 };
+var READ_ACTIONS = { data: 1, log: 1, maxfile: 1, syncNow: 1 };
 var TABS = {
   users: ['Portal_Users', ['Name', 'Role', 'Salt', 'PinHash', 'Active', 'Created', 'FailCount', 'LockedUntil']],
   log: ['Portal_Log', ['Time', 'User', 'Action', 'Date', 'Cell', 'Old value', 'New value', 'Reason']],
@@ -47,6 +47,7 @@ function testSheet() {
   Logger.log('Spreadsheet: ' + s.getName() + (prop_('SHEET_ID') ? ' (from SHEET_ID)' : ' (the sheet this script is bound to)'));
   Logger.log('Tabs: ' + s.getSheets().map(function (x) { return x.getName(); }).join(', '));
   Logger.log(s.getSheetByName(name) ? 'OK: readings tab "' + name + '" found.' : 'PROBLEM: readings tab "' + name + '" is NOT in this spreadsheet. Fix SHEET_ID / TARGET_SHEET.');
+  Logger.log('Supabase backup: ' + (prop_('SYNC_KEY') ? 'connected (triggers: ' + ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); }).join(', ') + ')' : 'not connected yet: Admin → Connect the Google Sheet backup'));
   Logger.log('Max loading workbook: ' + (prop_('MAX_FILE_ID') ? DriveApp.getFileById(prop_('MAX_FILE_ID')).getName() : 'MAX_FILE_ID not set'));
   Logger.log('Portal_Users: ' + (s.getSheetByName(TABS.users[0]) ? 'present' : 'not created yet (made at the first sign-in)'));
 }
@@ -65,7 +66,7 @@ function doPost(e) {
       if (L.ok && req.withData) { try { L.data = data_(L.user, req.original); } catch (x) { } }   // saves a second round trip
       return json_(L);
     }
-    var user = verify_(req.token);
+    var user = verify_(req.token) || (req.sess ? sessUser_(req.sess) : null);
     if (!user) return json_({ ok: false, error: 'Session expired. Please sign in again.', auth: true });
     if (user.role === 'Viewer' && !READ_ACTIONS[a] && !(a === 'users' && req.op === 'list'))
       return json_({ ok: false, error: 'View-only user: changes are not allowed.' });
@@ -92,6 +93,13 @@ function doPost(e) {
         lock.waitLock(20000);
         return json_(savePlan_(user, req.item));
       case 'maxfile': return json_(maxFile_(req.since));
+      case 'syncSetup':
+        if (user.role !== 'Admin' || !req.sess) return json_({ ok: false, error: 'Sign in with an EPM admin account to connect the backup.' });
+        lock.waitLock(30000);
+        return json_(syncSetup_(req.sess));
+      case 'syncNow':
+        if (!lock.tryLock(25000)) return json_({ ok: true, busy: true });
+        return json_(syncOut_());
       case 'saveMaxLoad':
         lock.waitLock(30000);
         return json_(saveMaxLoad_(user, req.items || [], !!req.replace));
@@ -425,6 +433,123 @@ function saveSettings_(user, s) {
   });
   log_(user, 'settings', '', '', '', JSON.stringify(s), '');
   return { ok: true };
+}
+
+/* ---------- Supabase master database; this spreadsheet is its backup ----------
+ * The portal reads and writes Supabase. This script:
+ *  - copies form submissions and hand edits in Form Responses 2 to Supabase at once (installable triggers);
+ *  - copies every portal change from Supabase to the sheet (each minute, and at once when the portal asks);
+ *  - once an hour compares Form Responses 2 and MWh Data with Supabase as a safety net.
+ * Script property SYNC_KEY is made by syncSetup_; Supabase keeps only its SHA-256. */
+function sessUser_(sess) {
+  var c = CacheService.getScriptCache(), key = 'ss' + String(sess).slice(0, 48), v = c.get(key);
+  if (!v) { var r = rpc_('kea_session_check', { p_session: sess }); if (r.down) return null; v = JSON.stringify(r); c.put(key, v, 120); }
+  var o = JSON.parse(v); if (!o.ok) return null;
+  return { name: o.name, role: EPM_ROLE[String(o.role).toLowerCase()] || 'Viewer', sess: sess };
+}
+function sha256_(s) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
+function sbIn_(kind, rows, replace) {
+  var r = rpc_('kea_sync_in', { p_key: prop_('SYNC_KEY'), p_kind: kind, p_rows: rows, p_replace: !!replace });
+  if (!r.ok) throw new Error('Supabase (' + kind + '): ' + (r.error || 'failed'));
+  return r.n;
+}
+function formRows_() {
+  var sh = target_(), last = sh.getLastRow(), out = []; if (last < 2) return out;
+  var v = sh.getRange(2, 1, last - 1, FIRST_COL - 1 + N_READ).getValues();
+  for (var i = 0; i < v.length; i++) out.push(formRow_(v[i], i + 2)) ;
+  return out.filter(function (r) { return r; });
+}
+function formRow_(r, row) {
+  if (!(r[2] instanceof Date)) return null;
+  return { sheet_row: row, date: iso_(r[2]), ts: r[0] instanceof Date ? r[0].toISOString() : '', by: String(r[1] || ''),
+    vals: r.slice(FIRST_COL - 1, FIRST_COL - 1 + N_READ).map(function (x) { return (x === '' || x === null || isNaN(+x)) ? null : +x; }) };
+}
+function histAll_(formDates) {
+  var sh = ss_().getSheetByName(prop_('HISTORY_SHEET') || HIST_TAB), out = []; if (!sh) return out;
+  var last = sh.getLastRow(); if (last < HIST_ROW) return out;
+  var v = sh.getRange(HIST_ROW, 1, last - HIST_ROW + 1, 1 + N_READ).getValues();
+  for (var i = 0; i < v.length; i++) {
+    if (!(v[i][0] instanceof Date)) continue; var d = iso_(v[i][0]); if (formDates[d]) continue;
+    var vals = v[i].slice(1).map(function (x) { return (x === '' || x === null || isNaN(+x)) ? null : +x; });
+    if (vals.some(function (x) { return x !== null; })) out.push({ hist_row: HIST_ROW + i, date: d, vals: vals });
+  }
+  return out;
+}
+function tabObjs_(key) { return readTab_(key).rows.map(function (o) { delete o._row; return o; }); }
+/** First import: everything in the sheet goes to Supabase; then the triggers are made. */
+function syncSetup_(sess) {
+  var key = prop_('SYNC_KEY');
+  if (!key) { key = Utilities.getUuid() + Utilities.getUuid(); PropertiesService.getScriptProperties().setProperty('SYNC_KEY', key); }
+  var r = rpc_('kea_sync_setkey', { p_session: sess, p_hash: sha256_(key) });
+  if (!r.ok) return { ok: false, error: r.error || 'Supabase refused the key.' };
+  var form = formRows_(), seen = {}; form.forEach(function (x) { seen[x.date] = 1; });
+  var n = { form: sbIn_('form', form, true), hist: sbIn_('hist', histAll_(seen), true) };
+  var users = []; var u = peek_('users');
+  if (u) u.getDataRange().getValues().slice(1).forEach(function (x) { if (x[0] && x[1]) users.push({ name: String(x[0]), role: String(x[1]), active: x[4] === true }); });
+  n.role_over = sbIn_('role_over', users, true);
+  ['flags', 'intr', 'settings', 'plan'].forEach(function (k) { n[k] = sbIn_(k, tabObjs_(k), true); });
+  n.maxload = sbIn_('maxload', readMaxLoad_(), true);
+  sbIn_('kv', [{ key: 'formInfo', value: formInfo_(target_()) }, { key: 'version', value: SERVICE_VERSION }, { key: 'imported', value: new Date().toISOString() }]);
+  installTriggers_();
+  return { ok: true, counts: n };
+}
+function installTriggers_() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (['syncTick', 'onFormIn', 'onSheetEdit', 'syncHourly'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t); });
+  var s = ss_();
+  ScriptApp.newTrigger('onFormIn').forSpreadsheet(s).onFormSubmit().create();
+  ScriptApp.newTrigger('onSheetEdit').forSpreadsheet(s).onEdit().create();
+  ScriptApp.newTrigger('syncTick').timeBased().everyMinutes(1).create();
+  ScriptApp.newTrigger('syncHourly').timeBased().everyHours(1).create();
+}
+/** A form submission: its row goes to Supabase at once. */
+function onFormIn(e) {
+  try { var r = e && e.range ? e.range.getRow() : target_().getLastRow(), sh = target_();
+    var x = formRow_(sh.getRange(r, 1, 1, FIRST_COL - 1 + N_READ).getValues()[0], r); if (x) sbIn_('form', [x]); } catch (err) { console.error(err); }
+}
+/** A hand edit in Form Responses 2: the rows touched go to Supabase. Edits made by this script do not fire it. */
+function onSheetEdit(e) {
+  try {
+    var rg = e && e.range; if (!rg || rg.getSheet().getName() !== target_().getName()) return;
+    var r0 = Math.max(2, rg.getRow()), n = rg.getLastRow() - r0 + 1; if (n < 1) return;
+    var v = target_().getRange(r0, 1, n, FIRST_COL - 1 + N_READ).getValues(), rows = [];
+    for (var i = 0; i < v.length; i++) { var x = formRow_(v[i], r0 + i); if (x) rows.push(x); }
+    if (rows.length) sbIn_('form', rows);
+  } catch (err) { console.error(err); }
+}
+function syncTick() { var l = LockService.getScriptLock(); if (!l.tryLock(5000)) return; try { syncOut_(); } finally { l.releaseLock(); } }
+function syncHourly() {
+  var l = LockService.getScriptLock(); if (!l.tryLock(20000)) return;
+  try { syncOut_(); var form = formRows_(), seen = {}; form.forEach(function (x) { seen[x.date] = 1; }); sbIn_('form', form, true); sbIn_('hist', histAll_(seen), true);
+    sbIn_('kv', [{ key: 'formInfo', value: formInfo_(target_()) }, { key: 'version', value: SERVICE_VERSION }]); } finally { l.releaseLock(); }
+}
+function writeTab_(key, rows) {
+  var sh = tab_(key), w = TABS[key][1].length, last = sh.getLastRow();
+  if (last > 1) sh.getRange(2, 1, last - 1, Math.max(w, sh.getLastColumn())).clearContent();
+  if (rows.length) sh.getRange(2, 1, rows.length, w).setValues(rows.map(function (r) { var x = r.slice(0, w); while (x.length < w) x.push(''); return x.map(function (c) { return c === null || c === undefined ? '' : c; }); }));
+}
+/** Portal changes from Supabase to the sheet. Readings go to their row in Form Responses 2 (a new date is appended). */
+function syncOut_() {
+  if (!prop_('SYNC_KEY')) return { ok: false, error: 'The backup is not connected yet.' };
+  var j = rpc_('kea_sync_out', { p_key: prop_('SYNC_KEY') });
+  if (!j.ok) return { ok: false, error: j.error || 'Supabase unavailable' };
+  if (j.upto === null || j.upto === undefined) return { ok: true, sent: 0 };
+  var sh = target_(), done = [];
+  (j.readings || []).forEach(function (r) {
+    var vals = r.vals.map(function (x) { return x === null ? '' : x; });
+    if (r.sheet_row) sh.getRange(r.sheet_row, FIRST_COL, 1, N_READ).setValues([vals]);
+    else { sh.appendRow([r.ts ? new Date(r.ts) : new Date(), r.by || 'portal', parseIso_(r.date)].concat(vals)); done.push({ id: r.id, sheet_row: sh.getLastRow() }); }
+  });
+  var kinds = j.kinds || [];
+  if (kinds.indexOf('flags') >= 0) writeTab_('flags', j.flags.map(function (x) { return [x[0] ? new Date(x[0]) : '', x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], x[9] ? new Date(x[9]) : '']; }));
+  if (kinds.indexOf('intr') >= 0) writeTab_('intr', j.intr.map(function (x) { x[11] = x[11] ? new Date(x[11]) : ''; return x; }));
+  if (kinds.indexOf('settings') >= 0) writeTab_('settings', j.settings);
+  if (kinds.indexOf('plan') >= 0) writeTab_('plan', j.plan);
+  if (kinds.indexOf('maxload') >= 0) { var ml = tab_('maxload'); writeTab_('maxload', j.maxload.map(function (x) { x[10] = x[10] ? new Date(x[10]) : ''; return x; }));
+    if (j.maxload.length) ml.getRange(2, 1, j.maxload.length, 2).setNumberFormat('@'); }
+  if (j.log && j.log.length) { var lg = tab_('log'); lg.getRange(lg.getLastRow() + 1, 1, j.log.length, 8).setValues(j.log.map(function (x) { x[0] = x[0] ? new Date(x[0]) : ''; return x.map(function (c) { return c === null ? '' : c; }); })); }
+  SpreadsheetApp.flush();
+  var d = rpc_('kea_sync_done', { p_key: prop_('SYNC_KEY'), p_upto: j.upto, p_rows: done, p_log_to: j.logTo });
+  return { ok: !!d.ok, sent: (j.readings || []).length, kinds: kinds };
 }
 
 /* ---------- maximum loading: one row per element and month ---------- */

@@ -17,6 +17,8 @@ export const store = {
   get demo() { return sessionStorage.getItem(LS.demo) === '1'; }, set demo(v) { sessionStorage.setItem(LS.demo, v ? '1' : '0'); },
   // Until the user says otherwise: show the sheet's original readings, and keep every change in this browser only.
   get localOnly() { return localStorage.getItem('kea.keepLocal') === '1'; }, set localOnly(v) { localStorage.setItem('kea.keepLocal', v ? '1' : '0'); localStorage.removeItem('kea.localOnly'); },
+  // Supabase is the master database once the first import from the sheet has finished
+  get master() { return localStorage.getItem('kea.master') === '1'; }, set master(v) { v ? localStorage.setItem('kea.master', '1') : localStorage.removeItem('kea.master'); },
   get original() { return localStorage.getItem('kea.showOriginal') === '1'; }, set original(v) { localStorage.setItem('kea.showOriginal', v ? '1' : '0'); localStorage.removeItem('kea.original'); },
 };
 const JK = 'kea.localJournal';
@@ -38,7 +40,7 @@ const WRITES = new Set(['save', 'saveInterruptions', 'resolveFlag', 'resolveFlag
 
 async function call(action, body = {}) {
   if (!store.url) throw new Error('Data service is not connected.');
-  const res = await fetch(store.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, token: store.token, ...body }) });
+  const res = await fetch(store.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, token: store.token, sess: store.user?.sess || '', ...body }) });
   const j = await res.json();
   if (!j.ok) { const e = new Error(j.error || 'Request failed'); e.auth = j.auth; throw e; }
   return j;
@@ -121,16 +123,49 @@ export const account = {
   async changePassword(oldP, newP) { if (store.demo) return; await rpc('kea_change_password', { p_session: store.user.sess, p_old_hash: epmHash(oldP), p_new_hash: epmHash(newP) }); },
 };
 
+/** Whether the Supabase master is on (read once per page load; the last answer is kept on this device). */
+export async function masterState() {
+  try { const r = await fetch(`${SUPABASE.url}/rest/v1/rpc/kea_master_state`, { method: 'POST', headers: { apikey: SUPABASE.key, 'Content-Type': 'application/json' }, body: '{}' });
+    if (r.ok) { const j = await r.json(); store.master = !!j.on; } } catch { }
+  return store.master;
+}
+const EPM_ROLE = { admin: 'Admin', user: 'Operator', viewer: 'Viewer' };
+let pokeT = 0;
+/** Ask the data service to copy the changes to the Google Sheet now (it also does so each minute). */
+function pokeBackup() { clearTimeout(pokeT); pokeT = setTimeout(() => { if (store.url) call('syncNow').catch(() => { }); }, 400); }
+async function sb(action, b) {
+  const s = store.user.sess;
+  switch (action) {
+    case 'data': return rpc('kea_data', { p_session: s });
+    case 'log': return rpc('kea_log_read', { p_session: s });
+    case 'save': { const j = await rpc('kea_save', { p_session: s, p_date: b.date, p_values: b.values || {}, p_reasons: b.reasons || {}, p_flags: b.flags || [], p_note: b.note || '' }); pokeBackup(); return j; }
+    case 'saveInterruptions': { const j = await rpc('kea_save_intr', { p_session: s, p_date: b.date, p_items: b.items || [] }); pokeBackup(); return j; }
+    case 'resolveFlag': { const j = await rpc('kea_resolve_flags', { p_session: s, p_ids: [b.row], p_status: b.status }); pokeBackup(); return j; }
+    case 'resolveFlags': { const j = await rpc('kea_resolve_flags', { p_session: s, p_ids: b.rows, p_status: b.status }); pokeBackup(); return j; }
+    case 'saveSettings': { const j = await rpc('kea_save_settings', { p_session: s, p_settings: b.settings || {} }); pokeBackup(); return j; }
+    case 'savePlan': { const j = await rpc('kea_save_plan', { p_session: s, p_item: b.item || {} }); pokeBackup(); return j; }
+    case 'saveMaxLoad': { const j = await rpc('kea_save_maxload', { p_session: s, p_items: b.items || [], p_replace: !!b.replace }); pokeBackup(); return j; }
+  }
+  return call(action, b);   // maximum-loading workbook, backup, portal users: the data service
+}
 export const api = {
   async login(name, pin, useDemo, remember = false) {
     if (useDemo) { store.remember = false; store.demo = true; const role = /engineer/i.test(name) ? 'Engineer' : /operator/i.test(name) ? 'Operator' : 'Admin'; store.user = { name: name || 'Admin', role }; store.token = 'demo'; return store.user; }
     store.demo = false;
     store.remember = false; store.token = ''; store.user = null;
+    if (store.master && !store.localOnly) {   // straight to Supabase: one quick request instead of the Apps Script round trip
+      let e = null;
+      try { e = await rpc('kea_epm_login', { p_id: String(name), p_hash: epmHash(String(pin)), p_days: remember ? 30 : 1 }); } catch (err) { e = { ok: false, error: err.message }; }
+      if (e.ok) { store.remember = !!remember; store.token = ''; store.user = { name: e.name, role: EPM_ROLE[String(e.role).toLowerCase()] || 'Viewer', id: e.id, epmRole: e.role, sess: e.session }; store.lastName = name;
+        try { this.pre = await rpc('kea_data', { p_session: e.session }); store.user = { ...store.user, role: this.pre.user.role }; } catch { this.pre = null; }
+        return store.user; }
+      if (!store.url || /not approved|Too many/i.test(e.error || '')) throw new Error(e.error || 'Wrong user ID or password.');
+    }
     const j = await call('login', { name, pin, remember: !!remember, withData: !store.localOnly, original: store.original }); this.pre = j.data && j.data.ok ? j.data : null; store.remember = !!remember; store.token = j.token; store.user = j.user; store.lastName = name; return j.user;
   },
   takePre() { const p = this.pre; this.pre = null; return p; },
   logout() { try { localStorage.removeItem('kea.dataCache'); } catch { } this.pre = null; const sess = store.user?.sess; if (sess && !store.demo) rpc('kea_logout', { p_session: sess }).catch(() => {}); store.token = ''; store.user = null; store.remember = false; sessionStorage.removeItem('kea.demoDb'); },
-  run(action, body = {}) { return store.demo ? demo.handle(action, body) : store.localOnly ? local(action, body) : call(action, body); },
+  run(action, body = {}) { return store.demo ? demo.handle(action, body) : store.localOnly ? local(action, body) : store.master && store.user?.sess ? sb(action, body) : call(action, body); },
 };
 
 // ----- local mode: the sheet is read, never written; the user's changes live in this browser -----

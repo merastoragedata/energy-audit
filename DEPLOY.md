@@ -43,6 +43,13 @@ Ticking **Remember me on this device** keeps the person signed in for 30 days on
 
 To update the code later: **Deploy → Manage deployments → Edit → Version: New version**. The URL stays the same.
 
+### Master database (Supabase)
+
+After deploying a version that has the sync code:
+1. In the Apps Script editor, run `testSheet` once and allow the permissions Google asks for (Drive, triggers, external requests).
+2. On the portal, sign in as an admin and open **Admin → Master database and Google Sheet backup → Connect the master database**. This imports the sheet and installs the triggers. `SYNC_KEY` is created by itself; do not copy it anywhere.
+3. From then on the portal works from Supabase and the sheet is the backup (see AUDIT-LOGIC section 42).
+
 ### Trial before writing to the live tab
 
 1. Duplicate `Form Responses 2` and name the copy, e.g. `Portal trial`.
