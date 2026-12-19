@@ -19,6 +19,7 @@ var FORM_TAB = 'Form Responses 2';
 var FIRST_COL = 4;          // column D = first reading
 var N_READ = 49;            // D..AZ (48 bay registers + MSEDCL kWh)
 var TOKEN_HOURS = 12;
+var REMEMBER_DAYS = 30;     // "Remember me on this device"
 var TABS = {
   users: ['Portal_Users', ['Name', 'Role', 'Salt', 'PinHash', 'Active', 'Created', 'FailCount', 'LockedUntil']],
   log: ['Portal_Log', ['Time', 'User', 'Action', 'Date', 'Cell', 'Old value', 'New value', 'Reason']],
@@ -38,7 +39,7 @@ function doPost(e) {
   try {
     var req = JSON.parse(e.postData.contents || '{}');
     var a = req.action;
-    if (a === 'login') return json_(login_(req.name, req.pin));
+    if (a === 'login') return json_(login_(req.name, req.pin, req.remember === true));
     var user = verify_(req.token);
     if (!user) return json_({ ok: false, error: 'Session expired. Please sign in again.', auth: true });
     switch (a) {
@@ -91,8 +92,8 @@ function sign_(payload) {
   var sig = Utilities.computeHmacSha256Signature(payload, prop_('TOKEN_SECRET') || 'change-me');
   return Utilities.base64EncodeWebSafe(sig);
 }
-function token_(u) {
-  var p = Utilities.base64EncodeWebSafe(JSON.stringify({ n: u.name, r: u.role, x: Date.now() + TOKEN_HOURS * 3600e3 }));
+function token_(u, remember) {
+  var p = Utilities.base64EncodeWebSafe(JSON.stringify({ n: u.name, r: u.role, x: Date.now() + (remember ? REMEMBER_DAYS * 24 : TOKEN_HOURS) * 3600e3 }));
   return p + '.' + sign_(p);
 }
 function verify_(t) {
@@ -111,14 +112,14 @@ function log_(user, action, date, cell, oldv, newv, reason) {
 function colLetter_(c) { var s = ''; while (c > 0) { var m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = (c - m - 1) / 26; } return s; }
 
 /* ---------- users and login ---------- */
-function login_(name, pin) {
+function login_(name, pin, remember) {
   if (!name || !pin) return { ok: false, error: 'Enter name and PIN.' };
   var sh = tab_('users'), v = sh.getDataRange().getValues();
   if (v.length === 1) {       // bootstrap the first admin from script properties
     if (name === prop_('ADMIN_NAME') && String(pin) === prop_('ADMIN_PIN')) {
       var salt = Utilities.getUuid();
       sh.appendRow([name, 'Admin', salt, hash_(salt + pin), true, new Date(), 0, '']);
-      return { ok: true, token: token_({ name: name, role: 'Admin' }), user: { name: name, role: 'Admin' } };
+      return { ok: true, token: token_({ name: name, role: 'Admin' }, remember), user: { name: name, role: 'Admin' } };
     }
     return { ok: false, error: 'No users yet. Sign in with the admin name and PIN set in Script properties.' };
   }
@@ -133,7 +134,7 @@ function login_(name, pin) {
     }
     sh.getRange(i + 1, 7, 1, 2).setValues([[0, '']]);
     var u = { name: v[i][0], role: v[i][1] };
-    return { ok: true, token: token_(u), user: u };
+    return { ok: true, token: token_(u, remember), user: u };
   }
   return { ok: false, error: 'Unknown user.' };
 }

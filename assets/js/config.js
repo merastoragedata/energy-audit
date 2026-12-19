@@ -1,0 +1,9 @@
+// Where the portal finds its data service before anyone signs in.
+// The Apps Script /exec link is kept in Supabase (table kea_config, key "service_url"), not in this repo.
+// To move to another Supabase project, change these two values: the project URL and its publishable key
+// (Supabase dashboard → Project Settings → API). The publishable key is meant to be public; the table
+// only lets it read the one row, and only the dashboard can change it.
+export const SUPABASE = {
+  url: 'https://brsvownxzmdvmiqmutuj.supabase.co',
+  key: 'sb_publishable_nV64wL2v0Zw6m1VgzWvNRg_qfbGczCz'
+};

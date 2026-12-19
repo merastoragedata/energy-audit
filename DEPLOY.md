@@ -7,7 +7,18 @@ The portal has two parts:
 | Front end (`index.html`, `assets/`) | GitHub Pages | Code only. No sheet ID, PIN or meter data. |
 | Data service (`apps-script/`) | Apps Script, bound to the "Online MWh Data" spreadsheet | The only route to the sheet. |
 
-The browser talks only to the data service. The service URL is typed once on the sign-in page and kept in that browser.
+The browser talks only to the data service. Its `/exec` link is kept in **Supabase**, not in this repo: the portal reads it before sign-in, so people sign in with only their name and PIN.
+
+### The service link in Supabase
+
+- Table `kea_config`, row `key` = `service_url`, `value` = the `/exec` link. Anyone can read that one row; nobody can change it except from the Supabase dashboard. Only a `https://script.google.com/macros/s/…/exec` link is accepted.
+- Set or change it: Supabase dashboard → **Table Editor → kea_config → Insert row** (or edit the row). After a new Apps Script deployment with a new link, change it here; every device picks it up at the next visit.
+- Another Supabase project: change `url` and `key` in `assets/js/config.js` (Project Settings → API: project URL and publishable key), and create the table there with `supabase/kea_config.sql`.
+- If Supabase cannot be reached and the browser has no saved link, the sign-in page shows a box to paste it.
+
+### Remember me
+
+Ticking **Remember me on this device** keeps the person signed in for 30 days on that device (otherwise until the tab is closed, at most 12 hours). Signing out ends it. Changing `TOKEN_SECRET` signs everyone out.
 
 ## 1. Data service (Apps Script)
 

@@ -2,12 +2,18 @@
 // everything in this browser. The service URL is entered once and kept in localStorage.
 import { demoRows, demoMax } from './demo.js';
 import { N_VALS } from './channels.js';
+import { SUPABASE } from './config.js';
 
 const LS = { url: 'kea.serviceUrl', token: 'kea.token', user: 'kea.user', demo: 'kea.demo' };
 export const store = {
   get url() { return localStorage.getItem(LS.url) || ''; }, set url(v) { localStorage.setItem(LS.url, v); },
-  get token() { return sessionStorage.getItem(LS.token) || ''; }, set token(v) { v ? sessionStorage.setItem(LS.token, v) : sessionStorage.removeItem(LS.token); },
-  get user() { try { return JSON.parse(sessionStorage.getItem(LS.user)); } catch { return null; } }, set user(v) { v ? sessionStorage.setItem(LS.user, JSON.stringify(v)) : sessionStorage.removeItem(LS.user); },
+  // signed in: kept for this tab only, or on this device when "Remember me" was ticked
+  get remember() { return localStorage.getItem('kea.remember') === '1'; }, set remember(v) { v ? localStorage.setItem('kea.remember', '1') : localStorage.removeItem('kea.remember'); },
+  get token() { return (this.remember ? localStorage : sessionStorage).getItem(LS.token) || ''; },
+  set token(v) { const s = this.remember ? localStorage : sessionStorage; if (v) s.setItem(LS.token, v); else { localStorage.removeItem(LS.token); sessionStorage.removeItem(LS.token); } },
+  get user() { try { return JSON.parse((this.remember ? localStorage : sessionStorage).getItem(LS.user)); } catch { return null; } },
+  set user(v) { const s = this.remember ? localStorage : sessionStorage; if (v) s.setItem(LS.user, JSON.stringify(v)); else { localStorage.removeItem(LS.user); sessionStorage.removeItem(LS.user); } },
+  get lastName() { return localStorage.getItem('kea.lastName') || ''; }, set lastName(v) { v ? localStorage.setItem('kea.lastName', v) : localStorage.removeItem('kea.lastName'); },
   get demo() { return sessionStorage.getItem(LS.demo) === '1'; }, set demo(v) { sessionStorage.setItem(LS.demo, v ? '1' : '0'); },
   // Until the user says otherwise: show the sheet's original readings, and keep every change in this browser only.
   get localOnly() { return localStorage.getItem('kea.localOnly') !== '0'; }, set localOnly(v) { localStorage.setItem('kea.localOnly', v ? '1' : '0'); },
@@ -66,13 +72,24 @@ const demo = {
   },
 };
 
+// The data service link, from Supabase (so nobody has to type it). Only an Apps Script /exec link is accepted.
+const SVC_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/;
+export async function serviceUrl() {
+  try {
+    const r = await fetch(`${SUPABASE.url}/rest/v1/kea_config?key=eq.service_url&select=value`, { headers: { apikey: SUPABASE.key }, cache: 'no-store' });
+    if (r.ok) { const v = ((await r.json())[0] || {}).value; if (v && SVC_RE.test(v.trim())) { store.url = v.trim(); return store.url; } }
+  } catch { }
+  return store.url;   // offline or not set yet: the link this browser used last
+}
+
 export const api = {
-  async login(name, pin, useDemo) {
-    if (useDemo) { store.demo = true; const role = /engineer/i.test(name) ? 'Engineer' : /operator/i.test(name) ? 'Operator' : 'Admin'; store.user = { name: name || 'Admin', role }; store.token = 'demo'; return store.user; }
+  async login(name, pin, useDemo, remember = false) {
+    if (useDemo) { store.remember = false; store.demo = true; const role = /engineer/i.test(name) ? 'Engineer' : /operator/i.test(name) ? 'Operator' : 'Admin'; store.user = { name: name || 'Admin', role }; store.token = 'demo'; return store.user; }
     store.demo = false;
-    const j = await call('login', { name, pin }); store.token = j.token; store.user = j.user; return j.user;
+    store.remember = false; store.token = ''; store.user = null;
+    const j = await call('login', { name, pin, remember: !!remember }); store.remember = !!remember; store.token = j.token; store.user = j.user; store.lastName = name; return j.user;
   },
-  logout() { store.token = ''; store.user = null; sessionStorage.removeItem('kea.demoDb'); },
+  logout() { store.token = ''; store.user = null; store.remember = false; sessionStorage.removeItem('kea.demoDb'); },
   run(action, body = {}) { return store.demo ? demo.handle(action, body) : store.localOnly ? local(action, body) : call(action, body); },
 };
 
