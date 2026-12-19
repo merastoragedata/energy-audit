@@ -1,7 +1,7 @@
 // Enter or edit one day's readings. An existing date opens with its saved values.
 // Every suggestion shows its effect on loss and on average loading, for this day and
 // the next, before it is applied. Nothing changes until the operator chooses.
-import { api } from './api.js';
+import { api, store } from './api.js';
 import { Audit, fmt, fmtDate, addDays, iso } from './engine.js';
 import { CHANNELS, CH, BAYS, AUDIT_BAYS, BALANCES, colLetter, INTERRUPTION_TYPES, AUX, N_VALS } from './channels.js';
 import { $, $$, esc, icon, toast, modal } from './ui.js';
@@ -34,10 +34,10 @@ function defaultDate() {
 export function entryPage(main, d) {
   d = d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : defaultDate();
   const a = S.audit, ent = a.entry(d), exists = !!ent;
-  const base = {}, vals = exists ? ent.first.vals : Array(N_VALS).fill(null);
+  const base = {}, vals = exists ? (ent.sheet || ent.first).vals : Array(N_VALS).fill(null);   // the row a save writes to: the first one
   CHANNELS.forEach(c => { base[c.key] = vals[c.idx]; }); base.AUX = vals[AUX.idx] ?? null;
   // a private copy of the engine, so unsaved edits never leak into other pages
-  const ea = new Audit(exists ? S.rows : [...S.rows, { date: d, row: null, vals: Array(N_VALS).fill(null) }], { settings: a.s, interruptions: S.intr });
+  const ea = new Audit(exists ? S.rows : [...S.rows, { date: d, row: null, vals: Array(N_VALS).fill(null) }], { settings: a.s, interruptions: S.intr, picks: S.picks });
   ea._norms = a.norms();
   const intr = {};
   AUDIT_BAYS.forEach(b => { const x = (S.intr[d] || {})[b.bay]; intr[b.bay] = x ? { ...x } : { type: 'No interruption' }; });
@@ -54,7 +54,7 @@ function render(main) {
   main.innerHTML = top(exists ? 'Edit readings' : 'Enter readings', `${fmtDate(d)} · ${exists ? `row ${ent.first.row} in Form Responses 2` : 'new date'}`,
     `<div class="row"><a class="btn sm" href="#/entry/${prev}" aria-label="Previous day">‹</a><input type="date" id="dpick" value="${d}" max="${today()}" aria-label="Date"><a class="btn sm" href="#/entry/${next}" aria-label="Next day">›</a></div>`) +
   (readonly ? `<div class="alert">${icon('alert')}<div><b>Read only.</b> ${ent && ent.first.hist ? `These readings come from the older register in <b>${esc(S.history || 'MWh Data')}</b>, row ${ent.first.hist}. Correct them there; the portal shows them for the audit and reports.` : d > today() ? 'This date is in the future.' : 'Only Admin can change dates before last month. You can still view the checks and suggestions.'}</div></div>` : '') +
-  (exists ? `<div class="banner">${icon('info')}<span><b>Readings for ${fmtDate(d)} are already saved</b> (${who}). The saved values are shown below; edit any of them, or use a suggestion. Revert puts the saved value back.${ent.all.length > 1 ? ` This date has ${ent.all.length} rows in the form; the first row is used.` : ''}</span></div>`
+  (exists ? `<div class="banner">${icon('info')}<span><b>Readings for ${fmtDate(d)} are already saved</b> (${who}). The saved values are shown below; edit any of them, or use a suggestion. Revert puts the saved value back.</span></div>${ent.all.length > 1 ? dupHtml(ent) : ''}`
           : `<div class="banner">${icon('info')}<span>New date. Type the readings from the panel. Checks run as you go; suggestions appear only where a reading looks wrong.${isAdmin() ? ' As Admin you can enter any date.' : ''}</span></div>`) +
   pendingHtml() + formBanner() +
   `<nav class="gnav" aria-label="Sections">${GROUPS.slice(0, 5).map(([g], gi) => `<button type="button" data-go="g-${gi}"><i class="gd" data-gd="${gi}"></i>${SHORT[gi]}</button>`).join('')}<button type="button" data-go="g-intr"><i class="gd"></i>Interruptions</button></nav>
@@ -97,6 +97,28 @@ function formBanner() {
   const f = S.form; if (!f || !(f.description || '').trim()) return '';
   return `<details class="banner formnote"><summary>${icon('info')}<b>From the Google Form · ${esc(f.title || '')}</b></summary><div class="fn-b">${esc(f.description).replace(/\n/g, '<br>')}</div></details>`;
 }
+// several rows for one date: show each with the loss it gives, the row the portal uses and the one the sheet uses
+function dupHtml(ent) {
+  const p = ent.pick || {}, a = S.audit, d = E.d;
+  const lossWith = r => { const o = { [d]: {} }; CHANNELS.forEach(c => { o[d][c.key] = r.vals[c.idx]; }); const x = a.day(d, o); return x ? x.bal.SS.loss : null; };
+  const rows = ent.all.map(r => { const L = lossWith(r), use = r.row === p.row, first = r === ent.sheet;
+    return `<tr class="${use ? 'mx' : ''}"><td>Row ${r.row}${first ? ' <small class="muted">first · used by the sheet</small>' : ''}</td><td>${esc(r.by || '')}${r.ts ? `<br><small class="muted">${new Date(r.ts).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</small>` : ''}</td>
+      <td class="num ${L == null ? '' : Math.abs(L) < 1 ? 'good-t' : Math.abs(L) < 2 ? 'warn-t' : 'bad-t'}">${L == null ? '–' : L.toFixed(2) + ' %'}</td>
+      <td>${use ? `<span class="status good">used by the portal</span>` : `<button class="btn sm" type="button" data-pick="${r.row}">Use this row</button>`}</td></tr>`; }).join('');
+  const better = p.row !== ent.sheet.row;
+  return `<div class="card dupc"><h3>${icon('alert')} ${ent.all.length} rows in the form for ${fmtDate(d)}</h3>
+    <p class="small">${p.how === 'chosen' ? 'The row in green was chosen for this date.' : better ? `Row ${p.row} fits the checks best (substation and bus losses, registers never running backwards), so the portal uses it.` : 'The first row fits the checks best and is used.'}
+    ${better ? ` The sheet's own MWh Data reads the first row (row ${ent.sheet.row}), so its figures differ until the first row is corrected.` : ''}</p>
+    <div class="scroll"><table class="tbl"><thead><tr><th>Row</th><th>Entered by</th><th>Substation loss that day</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    ${better && !E.readonly ? `<div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn pri" type="button" id="dupcopy">${icon('check')} Copy row ${p.row}'s readings into the first row</button><span class="small muted">The values appear below for review; nothing is written until you press Save.</span></div>` : ''}</div>`;
+}
+async function setPick(row) {
+  const d = E.d;
+  if (isAdmin() && !store.demo) { try { await api.run('saveSettings', { settings: { ['pick.' + d]: String(row) } }); } catch (err) { return toast(err.message, 'bad'); } }
+  else { const m = JSON.parse(localStorage.getItem('kea.picks') || '{}'); m[d] = row; localStorage.setItem('kea.picks', JSON.stringify(m)); }
+  toast(`Row ${row} is used for ${fmtDate(d)}.`, 'good'); await reload(); route();
+}
+
 function meterLine(b) {
   const m = S.meters[b], hasHelp = S.form && [b + 'I', b + 'E'].some(k => CH[k] && formHelp(k));
   const t = m ? [m.make, m.serial && `Sr ${m.serial}`, m.mf && `MF ${m.mf}`].filter(Boolean).join(' · ') : '';
@@ -188,6 +210,10 @@ function wire(main) {
   main.append($('#actbar'));   // last in the page, so it rests at the bottom of the screen
   $('#dpick').onchange = e => { if (e.target.value) location.hash = '#/entry/' + e.target.value; };
   $('#undo').onclick = undo; $('#redo').onclick = redo;
+  $('.dupc')?.addEventListener('click', e => { const pk = e.target.closest('[data-pick]'); if (pk) setPick(+pk.dataset.pick);
+    if (e.target.closest('#dupcopy')) { const ent = E.ent, r = ent.all.find(x => x.row === ent.pick.row);
+      apply(KEYS.map(k => ({ k, from: E.work[k], to: r.vals[CH[k].idx] ?? null, reason: `Copied from row ${r.row}, which fits the checks best` })), `copy row ${r.row}`);
+      toast(`Row ${r.row}'s readings are in the boxes. Check them, then Save to write them into row ${ent.sheet.row}.`, 'good', 6000); } });
   $$('.gnav [data-go]').forEach(b => b.onclick = () => document.getElementById(b.dataset.go)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   const more = $('#abmore'), bar = $('#actbar');
   more.onclick = () => { const o = bar.classList.toggle('open'); more.setAttribute('aria-expanded', o); };

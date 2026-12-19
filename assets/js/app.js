@@ -231,7 +231,9 @@ function homePage(main) {
   main.innerHTML = top('Overview', `Latest readings: <b>${fmtDate(last)}</b>${sel !== last ? ` · viewing ${fmtDate(sel)} <a href="#/home" id="tolast">back to latest</a>` : ''}`) +
   (miss.length ? `<div class="alert" role="alert">${icon('alert')}<div><b>${miss.length} date${miss.length > 1 ? 's are' : ' is'} not entered.</b> The audit for these days and the day after each cannot be finished until they are entered.
      <div class="chips">${miss.map(d => `<a class="chip" href="#/entry/${d}">${fmtDate(d)}</a>`).join('')}</div></div></div>` : '') +
-  (dups.length ? `<div class="banner">${icon('info')}<span>${dups.length} recent date${dups.length > 1 ? 's have' : ' has'} more than one row in the form. The first row is used; correct a reading in the first row. ${dups.slice(-4).map(fmtDate).join(', ')}</span></div>` : '') +
+  (dups.length ? (() => { const moved = dups.filter(d => { const p = a.entry(d).pick; return p && p.row !== p.sheetRow; });
+    return `<div class="banner">${icon('info')}<span>${dups.length} recent date${dups.length > 1 ? 's have' : ' has'} more than one row in the form. For each, the portal uses the row that fits the checks best${moved.length ? `; on ${moved.length} of them that is not the first row, which the sheet uses, so open the date to copy it into the first row` : ' (the first row every time)'}.
+      <span class="chips">${dups.slice(-6).map(d => { const p = a.entry(d).pick; return `<a class="chip ${p && p.row !== p.sheetRow ? 'warn' : ''}" href="#/entry/${d}">${fmtDate(d)}${p ? ` · row ${p.row}` : ''}</a>`; }).join('')}</span></span></div>`; })() : '') +
   periodBar('day', sel) +
   `<div class="hero stagger">
     <section class="card lead ai-card" aria-label="Audit assistant">

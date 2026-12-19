@@ -25,6 +25,31 @@ export class Audit {
     }
     this.dates = [...this.byDate.keys()].sort();
     this._norms = null;
+    this.pickDups(opts.picks || {});
+  }
+  // A date with more than one row: use the row that fits the checks best. The sheet itself (MWh Data) always
+  // reads the first row, so e.sheet keeps that one; the portal never writes anything here.
+  pickDups(picks) {
+    const typ = { SS: this.s.ssAvgLoss, B4: this.s.b4AvgLoss, B2: this.s.b2AvgLoss };
+    for (const d of this.dates) {
+      const e = this.byDate.get(d); e.sheet = e.all[0]; e.pick = null;
+      if (e.all.length < 2) continue;
+      const nx = this.nextDate(d);
+      const score = r => { e.first = r; let sc = 0;
+        for (const x of [d, nx]) { if (!x) continue; const y = this.day(x); if (!y) { sc += 5; continue; }
+          for (const b of ['SS', 'B4', 'B2']) sc += y.bal[b].loss == null ? 3 : Math.min(20, Math.abs(y.bal[b].loss - typ[b])) * (b === 'SS' ? 2 : 1);
+          for (const c of CHANNELS) if (y.inc[c.key] != null && y.inc[c.key] < 0) sc += 5; }      // a register running backwards
+        CHANNELS.forEach(c => { if (c.kind !== 'spare' && r.vals[c.idx] == null) sc += 0.5; });  // blanks
+        return sc; };
+      const cands = e.all.map(r => ({ r, sc: score(r) }));
+      let best = cands[0];
+      const chosen = picks[d] && cands.find(c => c.r.row === +picks[d]);
+      if (chosen) best = chosen;
+      else for (const c of cands.slice(1)) if (c.sc < best.sc - 0.2) best = c;   // the first row unless another is clearly better
+      e.first = best.r;
+      e.pick = { row: best.r.row, sheetRow: e.sheet.row, how: chosen ? 'chosen' : best.r === e.sheet ? 'first' : 'better',
+        cands: cands.map(c => ({ row: c.r.row, sc: c.sc })) };
+    }
   }
   has(d) { return this.byDate.has(d); }
   entry(d) { return this.byDate.get(d); }

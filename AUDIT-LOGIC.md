@@ -15,3 +15,6 @@ Every keystroke on Enter readings is written at once to this device (localStorag
 
 ## 35. Data service version
 Code.gs carries SERVICE_VERSION and returns it with the data. When it is older than the version in config.js, every page says so and shows the admin how to deploy a new version; an EPM admin can also paste a new /exec link there (Supabase function kea_set_service_url, admin only, /exec links only).
+
+## 36. Several rows for one date
+The portal scores every row of that date: substation loss away from its usual value (counted twice), 400 kV and 220 kV bus losses, on that day and the next; +5 for each register that would run backwards; +0.5 for each blank reading. The first row is kept unless another scores clearly better (by more than 0.2). An admin can fix the choice for a date (setting pick.<date>); other users can choose on their own device. The sheet's MWh Data always reads the first row, so where the portal uses another row the date page says so and offers to copy that row's readings into the first row: the values appear for review and nothing is written until Save. Checked on 30-Nov-2026 (row 463 complete, row 464 holds two readings): row 463 is used in either order.

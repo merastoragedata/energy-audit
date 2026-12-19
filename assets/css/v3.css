@@ -1057,3 +1057,4 @@ a.rg-r:hover,a.rg-r:focus-visible{background:color-mix(in srgb,var(--c,var(--a2)
 .actbar #undo,.actbar #redo,.actbar #nextb,.actbar #save,.actbar .ab-st,.ab-loss{flex:none}
 .actbar .ab-tools{min-width:0;flex-wrap:wrap}
 @media (min-width:861px){.actbar #undo,.actbar #redo{min-width:36px;justify-content:center}}
+.dupc{margin:0 0 14px}.dupc h3{display:flex;gap:8px;align-items:center;margin:0 0 6px}.dupc tr.mx td{background:color-mix(in srgb,var(--good) 10%,transparent)}.good-t{color:var(--good)}.warn-t{color:var(--warn)}

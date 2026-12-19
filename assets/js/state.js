@@ -29,6 +29,9 @@ export async function load() {
   S.meters = {}; for (const r of rowsOf(j.settings)) if (/^meter\./.test(r.Key)) { try { S.meters[r.Key.slice(6)] = JSON.parse(r.Value); } catch { } }
   S.intrRows = rowsOf(j.interruptions); S.intr = intrMap(S.intrRows);
   S.flags = rowsOf(j.flags); S.plan = rowsOf(j.plan); S.maxload = (j.maxload || []).map(r => ({ ...r, A: num(r.A), MW: num(r.MW), MVAr: num(r.MVAr), kV: num(r.kV), avg: num(r.avg) })); S.maxSrc = j.maxSrc || (store.demo ? 'demo' : 'live');
-  S.audit = new Audit(S.rows, { settings: S.settings, interruptions: S.intr });
+  // which row to use where a date has several: chosen by the admin (settings pick.<date>) or on this device
+  S.picks = {}; for (const r of rowsOf(j.settings)) if (/^pick\.\d{4}-\d{2}-\d{2}$/.test(r.Key) && r.Value) S.picks[r.Key.slice(5)] = +r.Value;
+  try { Object.assign(S.picks, JSON.parse(localStorage.getItem('kea.picks') || '{}')); } catch { }
+  S.audit = new Audit(S.rows, { settings: S.settings, interruptions: S.intr, picks: S.picks });
   return S;
 }
