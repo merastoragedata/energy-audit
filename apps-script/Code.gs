@@ -638,6 +638,9 @@ function savePlan_(user, it) {
 var MAX_TABS = [['ict1', /^ICT\s*-?1$/i], ['ict2', /^ICT\s*-?2$/i], ['404', /^Gir.*1$/i], ['407', /^Gir.*2$/i], ['410', /^Lonik.*1$/i], ['413', /^Lonik.*2$/i],
   ['205', /nagar/i], ['206', /bhose|belwandi/i], ['209', /shirsu/i], ['210', /bhigwan/i], ['211', /^Jeur.*1$/i], ['212', /^Jeur.*2$/i]];
 var GSHEET = 'application/vnd.google-apps.spreadsheet';
+/* Never called. Apps Script grants the permissions it sees in the code, and copying the workbook through the
+ * Drive API needs full Drive access (create files), not only reading. This line makes Google ask for it once. */
+function needDriveWrite_() { return DriveApp.createFile('unused', ''); }
 function maxElOf_(name) { name = String(name).trim(); for (var i = 0; i < MAX_TABS.length; i++) if (MAX_TABS[i][1].test(name)) return MAX_TABS[i][0]; return null; }
 function maxBook_() {
   var f = DriveApp.getFileById(prop_('MAX_FILE_ID'));
