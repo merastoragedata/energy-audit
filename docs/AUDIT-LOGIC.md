@@ -247,3 +247,11 @@ Finds the smallest set of changes that settles all losses, considering every fac
 - The monthly audit keeps its own buttons: Excel (the workbook with live formulas), PDF of all tabs, and PDF of this tab. Downloads keep PDF and Excel for each report.
 - Spare bays and the meter-info column are hidden by default in the monthly audit, on screen and in its exports; the toggles bring them back.
 - Main sheet: a dark outer frame, ruled section bands (400 kV bays, ICT HV side, 220 kV bays) and soft alternate shading of bay rows; import and export regions keep their outlines, and the other inner lines stay dotted.
+
+## 25. Values on graphs, Monthly Overview, fonts and tables
+
+- **Values: Yes / No** in the header of every page (and Downloads) writes the value at each point of every graph, on screen and in the PDF / Excel files, or none. Text stays level: where points are close, values take turns above and below the line.
+- Monthly Overview tab: Oswald throughout; the daily-load bars and the section bars carry their values. The substation-loss line in "Daily average load" starts hidden; **Substation loss line** brings it back (the title follows).
+- Text in the pages is at least 15 px (graph axes 12.5 px), the size of the monthly audit page.
+- Portal tables: a frame, a solid line under the header, after the name column and where the kind of row changes (substation, buses, ICTs, 400 kV, 220 kV, group and total rows); dotted lines within a kind.
+- Sign-in: the Apps Script link is read from Supabase (table `kea_config`), so people sign in with name and PIN; Remember me keeps them signed in for 30 days.

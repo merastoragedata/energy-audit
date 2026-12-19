@@ -14,6 +14,7 @@ import { MAXEL } from './channels.js';
 import { monthX, avgMW, avgPct, trend } from './flowdata.js';
 import { rowAt, rowsOf, loadPct, mvaOf, rating, months as mlMonths, reportPages as mlPages, mlStyle } from './maxload.js';
 import { lv, lvToggle, bindLv } from './lv.js';
+import { vals } from './vals.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const ymLabel = ym => `${MON[+ym.slice(5) - 1]} ${ym.slice(0, 4)}`;
@@ -64,11 +65,22 @@ function curveSeries(vals, { X, Y, base, color, dotOf, area = true, width = 2, d
  * Where two series meet at a point the upper value goes above it and the lower below it.
  */
 function pointLabels(sets, n, X, xw, top, bottom, size = 8.5) {
+  if (!vals.on) return '';
   sets = sets.filter(z => z.vals.some(ok));
   if (!sets.length) return '';
   let wmax = 0; sets.forEach(z => z.vals.forEach(v => { if (ok(v)) wmax = Math.max(wmax, String(z.fmt(v)).length); }));
-  if (xw < wmax * size * 0.6 + 3) return '';
   let s = '';
+  if (xw < wmax * size * 0.6 + 3) {
+    // close points: the values stay level and alternate between two heights, so neighbours do not touch
+    const sz = Math.min(size, 7.5), tw = wmax * sz * 0.6 + 3, step = Math.max(1, Math.ceil(tw / (2 * xw)));
+    for (let i = 0, q = 0; i < n; i += step, q++) {
+      const pts = sets.map(z => ok(z.vals[i]) ? { y: z.Y(z.vals[i]), t: String(z.fmt(z.vals[i])), c: z.color } : null).filter(Boolean).sort((a, b) => a.y - b.y);
+      pts.forEach((p, k) => { const up = k === 0 && q % 2 === 0; let y = up ? p.y - 5 : p.y + sz + 4;
+        if (up && y - sz < top) y = p.y + sz + 4; else if (!up && y > bottom - 2) y = p.y - 5; if (k > 0 && y < pts[0].y + sz) return;
+        s += `<text x="${X(i).toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" class="pv" style="fill:${p.c};font-size:${sz}px">${esc(p.t)}</text>`; });
+    }
+    return s;
+  }
   for (let i = 0; i < n; i++) {
     const pts = sets.map(z => ok(z.vals[i]) ? { y: z.Y(z.vals[i]), t: z.fmt(z.vals[i]), c: z.color } : null).filter(Boolean).sort((a, b) => a.y - b.y);
     pts.forEach((p, k) => {
@@ -99,7 +111,7 @@ function combo({ labels, bars, line, w = 700, h = 230, barColor = C.blue, barCol
   else s += curveSeries(bars, { X, Y: y, base: y0, color: barColor, dotOf: barColorOf });
   if (line) s += curveSeries(line, { X, Y: yr, base: T + ih, color: lineColor, area: false });
   const span = A.hi - A.lo, bf = bfmt || (v => fc(v, span < 5 ? 2 : span < 30 ? 1 : 0)), lf = lfmt || (v => v.toFixed(2));
-  if (values) s += pointLabels([...(asBars ? [] : [{ vals: bars, Y: y, fmt: bf, color: C.ink }]), ...(line ? [{ vals: line, Y: yr, fmt: lf, color: lineColor }] : [])], n, X, xw, T, T + ih);
+  if (values) s += pointLabels([{ vals: bars, Y: y, fmt: bf, color: C.ink }, ...(line ? [{ vals: line, Y: yr, fmt: lf, color: lineColor }] : [])], n, X, xw, T, T + ih);
   labels.forEach((l, i) => { if (i % every === 0 || (i === n - 1 && (n - 1) % every >= every / 2)) s += tx(X(i), h - 8, l, 'text-anchor="middle" class="tk"'); });
   return s + `<line x1="${L}" x2="${L + iw}" y1="${y0}" y2="${y0}" stroke="${C.mute}" stroke-width="1"/></svg>`;
 }
@@ -112,7 +124,7 @@ function hbars(items, { w = 700, unit = 'MW', cap } = {}) {
   items.forEach((it, i) => {
     const yy = T + i * rh, x0 = x(0), x1 = ok(it.v) ? x(it.v) : x0;
     s += tx(L - 8, yy + 15, it.label, 'text-anchor="end" class="lb"') + `<rect x="${Math.min(x0, x1).toFixed(1)}" y="${yy + 4}" width="${Math.max(0.8, Math.abs(x1 - x0)).toFixed(1)}" height="${rh - 8}" rx="3" fill="${it.color}"/>`
-      + tx(Math.max(x0, x1) + 6, yy + 15, ok(it.v) ? fc(it.v, 0) : '–', 'class="vl"');
+      + (vals.on ? tx(Math.max(x0, x1) + 6, yy + 15, ok(it.v) ? fc(it.v, 0) : '–', 'class="vl"') : '');
   });
   return s + `<line x1="${x(0)}" x2="${x(0)}" y1="${T - 4}" y2="${h - 4}" stroke="${C.mute}"/></svg>` + `<div class="cap">${cap ?? `${unit}: right of the line = into the substation, left = out of it`}</div>`;
 }
@@ -141,6 +153,7 @@ function rangeLine({ labels, lo, hi, mid, w = 700, h = 200, color = C.blue, unit
   if (n > 1) s += `<path d="${lo.map((v, i) => `${i ? 'L' : 'M'}${X(i)} ${y(v)}`).join('')}${hi.map((v, i) => `L${X(n - 1 - i)} ${y(hi[n - 1 - i])}`).join('')}Z" fill="${color}" opacity=".14"/>`;
   s += `<path d="${mid.map((v, i) => `${i ? 'L' : 'M'}${X(i)} ${y(v)}`).join('')}" fill="none" stroke="${color}" stroke-width="2.2"/>`;
   mid.forEach((v, i) => { s += `<circle cx="${X(i)}" cy="${y(v)}" r="3" fill="#fff" stroke="${color}" stroke-width="1.8"/>`; });
+  s += pointLabels([{ vals: mid, Y: y, fmt: v => fc(v, 0), color: C.ink }], n, X, xw, T, T + ih);
   const ev = Math.max(1, Math.ceil(n / 12));
   labels.forEach((l, i) => { if (i % ev === 0 || i === n - 1) s += tx(X(i), h - 8, l, 'text-anchor="middle" class="tk"'); });
   return s + '</svg>';

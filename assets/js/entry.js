@@ -233,7 +233,7 @@ function refresh(touched = []) {
     $('#m-' + k).innerHTML = checks.map(z => `<div class="m"><span class="status ${z.level}">${z.level === 'bad' ? 'Check' : 'Note'}</span><span>${esc(z.text)}</span></div>`).join('') +
       (checks.length && v != null ? parHtml(k, x) : '') +
       (sugs.length && !E.readonly ? `<div class="sugs">${sugs.map((s, i) => sugChip(k, s, i)).join('')}</div>` : '') +
-      (changed && E.exists && !E.readonly ? `<input data-reason="${k}" placeholder="Reason for the change" value="${esc(E.reasons[k] || '')}" style="min-height:30px;font-size:12.5px">` : '');
+      (changed && E.exists && !E.readonly ? `<input data-reason="${k}" placeholder="Reason for the change" value="${esc(E.reasons[k] || '')}" style="min-height:30px;font-size:15px">` : '');
     $('#t-' + k).innerHTML = E.readonly ? '' :
       (changed && E.exists ? `<button class="btn ghost sm" data-act="revert" data-k="${k}" title="Put the saved value back" aria-label="Revert ${esc(c.name)}">${icon('revert')}</button>` : '') +
       (E.reapply[k] && !same(E.reapply[k].v, v) ? `<button class="btn ghost sm" data-act="reapply" data-k="${k}" title="Apply ${reg(E.reapply[k].v)} again" aria-label="Re-apply">${icon('redo')}</button>` : '');
@@ -349,7 +349,7 @@ function auxRefresh() {
   $('#c-AUX').innerHTML = v == null ? '<span class="muted">–</span>' : `<b>${r.inc == null ? '–' : fmt(r.inc, 0)}</b> kWh<br><span class="muted">normal ${r.typ == null ? '–' : fmt(r.typ, 0)} kWh/day</span>`;
   $('#m-AUX').innerHTML = r.checks.map(z => `<div class="m"><span class="status ${z.level}">Check</span><span>${esc(z.text)}</span></div>`).join('') +
     (E.sugs[k].length && !E.readonly ? `<div class="sugs">${E.sugs[k].map((s, i) => `<button class="sug" data-act="use" data-k="AUX" data-i="${i}" title="${esc(s.how)}">${s.exact ? icon('check') : icon('spark')}<b>${reg(s.v)}</b><span class="how">${esc(s.how)}</span></button>`).join('')}</div>` : '') +
-    (changed && E.exists && !E.readonly ? `<input data-reason="AUX" placeholder="Reason for the change" value="${esc(E.reasons.AUX || '')}" style="min-height:30px;font-size:12.5px">` : '');
+    (changed && E.exists && !E.readonly ? `<input data-reason="AUX" placeholder="Reason for the change" value="${esc(E.reasons.AUX || '')}" style="min-height:30px;font-size:15px">` : '');
   $('#t-AUX').innerHTML = E.readonly || !(changed && E.exists) ? '' : `<button class="btn ghost sm" data-act="revert" data-k="AUX" title="Put the saved value back" aria-label="Revert">${icon('revert')}</button>`;
 }
 

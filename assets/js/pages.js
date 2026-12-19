@@ -64,7 +64,7 @@ export async function reportPage(main, ym, tab) {
   `<section class="card rep-head"><div class="rchips">${lossChip('Substation', r.bal.SS.loss)}${lossChip('400 kV bus', r.bal.B4.loss)}${lossChip('220 kV bus', r.bal.B2.loss)}${lossChip('ICT', r.ict.loss)}<span class="rchip"><small>Average loading</small><b class="num">${r.loadMW.toFixed(0)} MW</b></span></div>
     ${F.notes.length ? `<div class="small muted" style="margin-top:10px">${F.notes.map(esc).join('<br>')}</div>` : ''}</section>
   <div class="rep-tabs" role="tablist">${TAB_ORDER.map(n => `<button role="tab" aria-selected="${n === T}" data-t="${esc(n)}">${esc(TAB_LABEL[n] || n)}</button>`).join('')}<span class="sp"></span>
-    <div class="vopts" id="vopts"><button class="tg" data-v="spare" aria-pressed="${VIEW.spare}">${icon('eye')} Spare bays</button><button class="tg" data-v="meter" aria-pressed="${VIEW.meter}">${icon('eye')} Meter info</button></div>
+    <div class="vopts" id="vopts"><button class="tg" data-v="spare" data-on="main" aria-pressed="${VIEW.spare}">${icon('eye')} Spare bays</button><button class="tg" data-v="meter" data-on="main" aria-pressed="${VIEW.meter}">${icon('eye')} Meter info</button><button class="tg" data-v="ssloss" data-on="ov" aria-pressed="${VIEW.ssloss}">${icon('eye')} Substation loss line</button></div>
     <div class="seg" aria-label="Zoom"><button data-z="fit" aria-selected="${!PHONE()}">Fit</button><button data-z="1" aria-selected="${PHONE()}">100 %</button></div><button class="btn ghost sm" id="pone">${icon('print')} This tab</button></div>
   <section class="paper-wrap"><div class="paper" id="paper"></div></section>
   `;
@@ -78,7 +78,8 @@ export async function reportPage(main, ym, tab) {
     cur = n; localStorage.setItem('kea.reptab', n);
     $$('.rep-tabs [data-t]').forEach(b => b.setAttribute('aria-selected', b.dataset.t === n));
     const s = sheetHTML(rep.layout, n, F.vals[n]), p = $('#paper');
-    $('#vopts').hidden = !rep.layout.sheets.find(x => x.name === n)?.opts;
+    const on = n === 'Monthly Overview' ? 'ov' : rep.layout.sheets.find(x => x.name === n)?.opts ? 'main' : '';
+    $$('#vopts [data-on]').forEach(b => { b.hidden = b.dataset.on !== on; }); $('#vopts').hidden = !on;
     p.innerHTML = s.html; p.dataset.w = s.width; p.classList.remove('in'); void p.offsetWidth; p.classList.add('in');
     fit();
   };

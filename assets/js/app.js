@@ -1,5 +1,6 @@
 // Shell, router, sign-in, home page and the command palette.
 import { api, store, serviceUrl } from './api.js';
+import { vals } from './vals.js';
 import { fmt, fmtDate, iso, addDays, parse } from './engine.js';
 import { CHANNELS, CH, AUDIT_BAYS, BAYS } from './channels.js';
 import { $, $$, esc, icon, toast, modal, countUp, typewrite, sparkline, reduced } from './ui.js';
@@ -130,6 +131,7 @@ export function top(title, sub, extra = '') {
     <div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="sp"></div>${extra}
     <span class="pill" title="${store.demo ? 'Demo data' : `${S.original ? 'Original readings from ' + esc(S.original) : 'Readings from ' + esc(S.target || 'the sheet')}${store.localOnly ? ' · changes are kept in this browser, the sheet is not written' : ''}`}"><span class="dot"></span>${store.demo ? 'Demo data' : `${S.original ? 'Original data' : esc(S.target || 'Live')}${store.localOnly ? ` · this device${S.local ? ` (${S.local})` : ''}` : ''}`}</span>
     <button class="btn sm" id="ask" title="Ask or jump (Ctrl+K)">${icon('search')}<span>Ask</span><span class="kbd">Ctrl K</span></button>
+    <button class="btn sm vals-tg" id="vals" aria-pressed="${vals.on}" title="Write the values on the graphs">${icon('chart')}<span>Values: <b>${vals.on ? 'Yes' : 'No'}</b></span></button>
     <button class="btn ghost sm" id="motion" aria-label="Animations on or off" title="Animations ${document.documentElement.dataset.motion === 'off' ? 'off' : 'on'}" aria-pressed="${document.documentElement.dataset.motion !== 'off'}">${icon('spark')}</button>
     <button class="btn ghost sm" id="theme" aria-label="Switch theme">${icon(dark ? 'sun' : 'moon')}</button></header>`;
 }
@@ -138,8 +140,20 @@ function wireTop() {
   const a = $('#ask'); if (a) a.onclick = palette;
   const mo = $('#motion'); if (mo) mo.onclick = () => { const d = document.documentElement, on = d.dataset.motion === 'off'; d.dataset.motion = on ? 'on' : 'off'; localStorage.setItem('kea.motion', d.dataset.motion); mo.setAttribute('aria-pressed', on); mo.title = 'Animations ' + (on ? 'on' : 'off'); toast(on ? 'Animations on.' : 'Animations off.', 'info'); };
   const m = $('#menu'); if (m) m.onclick = () => $('#side').classList.toggle('open');
+  // values on graphs: the page is drawn again with the new choice, at the same scroll position
+  const vb = $('#vals'); if (vb) vb.onclick = () => { vals.on = !vals.on; const y = window.scrollY, sc = document.scrollingElement; route(); [50, 300, 700].forEach(t => setTimeout(() => { window.scrollTo(0, y); if (sc) sc.scrollTop = y; }, t)); };
 }
 
+// a solid line where the kind of row changes (400 kV, ICTs, 220 kV, buses, substation): read from the first cell
+const kindOf = t => /substation|\bss\b/i.test(t) ? 'ss' : /\bbus\b/i.test(t) && !/coupler/i.test(t) ? 'bus' : /ict/i.test(t) ? 'ict' : /400/.test(t) ? '400' : /220/.test(t) ? '220' : '';
+export function ruleTables(root = document) {
+  for (const tb of root.querySelectorAll('.main table:not(.xl):not(.mx-hm) tbody')) {
+    let prev = '';
+    for (const tr of tb.rows) { const c = tr.cells[0]; if (!c) continue; if (tr.classList.contains('grp') || tr.classList.contains('sec')) { prev = ''; continue; }
+      const k = kindOf(c.textContent || ''); tr.classList.toggle('tchg', !!(k && prev && k !== prev)); if (k) prev = k; }
+  }
+}
+let ruleT = 0; const ruleObs = new MutationObserver(() => { clearTimeout(ruleT); ruleT = setTimeout(() => ruleTables(), 120); });
 export function route() {
   const [, page0 = 'home', ...rest] = location.hash.split('/'), arg = rest.join('/') || undefined;
   if (page0 === 'more' && $('#main')?.childElementCount) { history.replaceState(null, '', location.pathname + location.search + '#/' + (S.lastPage || 'home')); moreSheet(); return; }
@@ -151,6 +165,7 @@ export function route() {
   moveInd();
   $('#side')?.classList.remove('open');
   const main = $('#main');
+  if (main && !main.dataset.ruled) { main.dataset.ruled = 1; ruleObs.observe(main, { childList: true, subtree: true }); }
   const render = () => { main.className = 'main'; window.scrollTo(0, 0); main.scrollTop = 0; const r = PAGES[id](main, arg ? decodeURIComponent(arg) : undefined); document.body.dataset.page = id; main.classList.add('enter'); wireTop(); badges(); if (r && r.then) r.then(wireTop); };
   if (document.startViewTransition && !reduced() && main.childElementCount) { const vt = document.startViewTransition(render); vt.ready.catch(() => {}); vt.finished.catch(() => {}); } else render();
 }

@@ -2,6 +2,7 @@
 // Layout and formatting come from assets/report (made from the workbook, no meter data in it).
 // The Excel download is the same workbook layout, with live formulas and the readings written in.
 
+import { vals as VALS } from './vals.js';
 const BASE = new URL('../report/', import.meta.url);
 let cache;
 export async function loadReport() {
@@ -159,41 +160,48 @@ function nice(lo, hi, n = 4) {
   const a = Math.floor(lo / st) * st, b = Math.ceil(hi / st) * st, t = []; for (let x = a; x <= b + st / 2; x += st) t.push(+x.toFixed(10));
   return { a, b, t };
 }
-export function chartSVG(ch, get, W, H) {
-  const F = `font-family:${REPORT_FONT.replace(/"/g, "'")}`, ink = '#0F172A', sub = '#334155', grid = '#CBD5E1';
+export function chartSVG(ch, get, W, H, o = {}) {
+  const showV = o.values ?? true, F = `font-family:${(o.font || REPORT_FONT).replace(/"/g, "'")}`, ink = '#0F172A', sub = '#334155', grid = '#CBD5E1';
   const num = k => { const v = get(k); return typeof v === 'number' && isFinite(v) ? v : null; };
   const lab = c => typeof c === 'string' && /^\d+,\d+$/.test(c) ? (get(c) ?? '') : c;
   let g = '';
   const text = (x, y, t, o = {}) => `<text x="${x}" y="${y}" font-size="${o.sz || 11}" fill="${o.c || sub}" text-anchor="${o.a || 'start'}"${o.b ? ' font-weight="600"' : ''}>${esc(t)}</text>`;
   const legend = (items, x, y) => { let s = ''; for (const [t, c, line] of items) { s += line ? `<line x1="${x}" y1="${y - 4}" x2="${x + 14}" y2="${y - 4}" stroke="${c}" stroke-width="2.5"/><circle cx="${x + 7}" cy="${y - 4}" r="3" fill="#fff" stroke="${c}" stroke-width="2"/>` : `<rect x="${x}" y="${y - 10}" width="12" height="12" rx="2" fill="${c}"/>`; s += text(x + 18, y, t, { sz: 11, c: ink }); x += 26 + t.length * 6.2; } return s; };
   if (ch.type === 'combo') {
-    const cats = ch.cats.map(lab), bars = ch.series.find(x => x.kind === 'bar'), line = ch.series.find(x => x.kind === 'line');
-    const bv = bars.keys.map(num), lv = line.keys.map(num), idx = cats.map((c, i) => i).filter(i => cats[i] !== '' && cats[i] != null);
-    const pl = 48, pr = 52, pt = 30, pb = 26, w = W - pl - pr, hh = H - pt - pb;
+    const cats = ch.cats.map(lab), bars = ch.series.find(x => x.kind === 'bar'), line = o.loss === false ? null : ch.series.find(x => x.kind === 'line');
+    const bv = bars.keys.map(num), lv = line ? line.keys.map(num) : [], idx = cats.map((c, i) => i).filter(i => cats[i] !== '' && cats[i] != null);
+    const pl = 48, pr = line ? 52 : 14, pt = 30, pb = 26, w = W - pl - pr, hh = H - pt - pb;
     const bvals = idx.map(i => bv[i]).filter(x => x != null), lvals = idx.map(i => lv[i]).filter(x => x != null);
-    const ya = nice(0, Math.max(1, ...bvals) * 1.08), lp = lvals.map(x => x * 100).sort((p, q) => p - q), q = f => lp.length ? lp[Math.min(lp.length - 1, Math.floor(f * lp.length))] : 0;
+    const ya = nice(0, Math.max(1, ...bvals) * (showV ? 1.18 : 1.08)), lp = lvals.map(x => x * 100).sort((p, q) => p - q), q = f => lp.length ? lp[Math.min(lp.length - 1, Math.floor(f * lp.length))] : 0;
     // a stray day (a reading error) should not flatten the month: the axis follows the bulk of the days, outliers sit on the edge as triangles
     const lo = Math.min(0, q(0.1) - 0.5), hi = Math.max(1, q(0.9) + 0.5), yb = nice(lo, hi);
     const Y = v => pt + hh - (v - ya.a) / (ya.b - ya.a) * hh, Y2 = v => pt + hh - (v - yb.a) / (yb.b - yb.a) * hh;
     const n = Math.max(idx.length, 1), bw = w / n;
-    for (const t of ya.t) g += `<line x1="${pl}" x2="${pl + w}" y1="${Y(t)}" y2="${Y(t)}" stroke="${grid}" stroke-dasharray="2 3"/>` + text(pl - 6, Y(t) + 4, t.toLocaleString('en-US'), { a: 'end', sz: 10 });
-    for (const t of yb.t) g += text(pl + w + 6, Y2(t) + 4, t + '%', { sz: 10 });
+    for (const t of ya.t) g += `<line x1="${pl}" x2="${pl + w}" y1="${Y(t)}" y2="${Y(t)}" stroke="${grid}" stroke-dasharray="2 3"/>` + text(pl - 6, Y(t) + 4, String(t), { a: 'end', sz: 10 });
+    if (line) for (const t of yb.t) g += text(pl + w + 6, Y2(t) + 4, t + '%', { sz: 10 });
     idx.forEach((i, j) => { const x = pl + j * bw; if (bv[i] != null) g += `<rect x="${(x + bw * 0.18).toFixed(1)}" y="${Y(bv[i]).toFixed(1)}" width="${(bw * 0.64).toFixed(1)}" height="${(Y(ya.a) - Y(bv[i])).toFixed(1)}" rx="1.5" fill="${bars.color}"/>`;
       if (n <= 16 || j % 2 === 0) g += text(x + bw / 2, pt + hh + 16, cats[i], { a: 'middle', sz: 10 }); });
-    if (yb.a < 0) g += `<line x1="${pl}" x2="${pl + w}" y1="${Y2(0)}" y2="${Y2(0)}" stroke="${sub}" stroke-width="0.8"/>`;
-    const pts = idx.map((i, j) => lv[i] == null ? null : [pl + j * bw + bw / 2, Y2(Math.max(yb.a, Math.min(yb.b, lv[i] * 100))), lv[i] * 100 > yb.b ? 1 : lv[i] * 100 < yb.a ? -1 : 0]).filter(Boolean);
-    g += `<polyline fill="none" stroke="${line.color}" stroke-width="2" stroke-linejoin="round" points="${pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')}"/>`;
-    for (const [x, y, o] of pts) g += o ? `<path d="M${x - 4},${y + (o > 0 ? 6 : -6)}L${x + 4},${y + (o > 0 ? 6 : -6)}L${x},${y}Z" fill="${line.color}"/>` : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.6" fill="#fff" stroke="${line.color}" stroke-width="1.6"/>`;
-    g += legend([[bars.name, bars.color], [line.name, line.color, 1]], pl, 18);
+    if (line && yb.a < 0) g += `<line x1="${pl}" x2="${pl + w}" y1="${Y2(0)}" y2="${Y2(0)}" stroke="${sub}" stroke-width="0.8"/>`;
+    // values above the bars, level, on two alternating heights when the bars are close
+    if (showV) { const tw = 4 * 5.2 + 3, alt = bw < tw; idx.forEach((i, j) => { const v = bv[i]; if (v == null) return; const x = pl + j * bw + bw / 2;
+      g += `<text x="${x.toFixed(1)}" y="${(Y(v) - 3 - (alt && j % 2 ? 10 : 0)).toFixed(1)}" text-anchor="middle" font-size="${alt ? 8.5 : 9.5}" font-weight="600" fill="${ink}">${Math.round(v)}</text>`; }); }
+    if (line) {
+      const pts = idx.map((i, j) => lv[i] == null ? null : [pl + j * bw + bw / 2, Y2(Math.max(yb.a, Math.min(yb.b, lv[i] * 100))), lv[i] * 100 > yb.b ? 1 : lv[i] * 100 < yb.a ? -1 : 0]).filter(Boolean);
+      g += `<polyline fill="none" stroke="${line.color}" stroke-width="2" stroke-linejoin="round" points="${pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')}"/>`;
+      for (const [x, y, o] of pts) g += o ? `<path d="M${x - 4},${y + (o > 0 ? 6 : -6)}L${x + 4},${y + (o > 0 ? 6 : -6)}L${x},${y}Z" fill="${line.color}"/>` : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.6" fill="#fff" stroke="${line.color}" stroke-width="1.6"/>`;
+      if (showV) idx.forEach((i, j) => { if (lv[i] == null) return; const v = lv[i] * 100; if (v > yb.b || v < yb.a) return; const x = pl + j * bw + bw / 2, y = Y2(v) + 13 + (bw < 24 && j % 2 ? 9 : 0);
+        g += `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-size="8" font-weight="700" fill="${line.color}" style="paint-order:stroke;stroke:#fff;stroke-width:2.5px">${v.toFixed(2)}</text>`; });
+    }
+    g += legend(line ? [[bars.name, bars.color], [line.name, line.color, 1]] : [[bars.name, bars.color]], pl, 18);
   } else if (ch.type === 'cbar') {
     const cats = ch.cats.map(lab), S = ch.series.map(x => ({ ...x, v: x.keys.map(num) }));
     const pl = 48, pr = 12, pt = 34, pb = 28, w = W - pl - pr, hh = H - pt - pb;
     const ya = nice(0, Math.max(1, ...S.flatMap(x => x.v.filter(v => v != null))) * 1.12);
     const Y = v => pt + hh - (v - ya.a) / (ya.b - ya.a) * hh, gw = w / cats.length, bw = gw * 0.7 / S.length;
-    for (const t of ya.t) g += `<line x1="${pl}" x2="${pl + w}" y1="${Y(t)}" y2="${Y(t)}" stroke="${grid}" stroke-dasharray="2 3"/>` + text(pl - 6, Y(t) + 4, t.toLocaleString('en-US'), { a: 'end', sz: 10 });
+    for (const t of ya.t) g += `<line x1="${pl}" x2="${pl + w}" y1="${Y(t)}" y2="${Y(t)}" stroke="${grid}" stroke-dasharray="2 3"/>` + text(pl - 6, Y(t) + 4, String(t), { a: 'end', sz: 10 });
     cats.forEach((c, i) => {
       S.forEach((se, j) => { const v = se.v[i]; if (v == null) return; const x = pl + i * gw + gw * 0.15 + j * bw;
-        g += `<rect x="${x.toFixed(1)}" y="${Y(v).toFixed(1)}" width="${(bw - 3).toFixed(1)}" height="${(Y(0) - Y(v)).toFixed(1)}" rx="2" fill="${se.color}"/>` + text(x + (bw - 3) / 2, Y(v) - 4, v.toFixed(1), { a: 'middle', sz: 9.5, c: ink, b: 1 }); });
+        g += `<rect x="${x.toFixed(1)}" y="${Y(v).toFixed(1)}" width="${(bw - 3).toFixed(1)}" height="${(Y(0) - Y(v)).toFixed(1)}" rx="2" fill="${se.color}"/>` + (showV ? text(x + (bw - 3) / 2, Y(v) - 4, v.toFixed(1), { a: 'middle', sz: 9.5, c: ink, b: 1 }) : ''); });
       g += text(pl + i * gw + gw / 2, pt + hh + 17, c, { a: 'middle', sz: 10.5, c: ink });
     });
     g += legend(S.map(x => [x.name, x.color]), pl, 18);
@@ -228,11 +236,11 @@ const inRef = (ref, r, c) => ref.split(' ').some(p => { const [a, b = a] = p.spl
 export const REPORT_FONT = `'Arimo Rep',Arial,Helvetica,sans-serif`;
 export const HEAD_FONT = `'Oswald Rep','Oswald',Impact,sans-serif`;
 const bw = (st, color) => { const x = BW[st] || BW.thin; return color ? x.replace(/#[0-9a-f]+$/i, color) : x; };
-const fontOf = s => s.f === 'Oswald' ? `${s.i ? 'italic ' : ''}${s.b ? 600 : 500} ${s.sz || 10}pt ${HEAD_FONT}` : `${s.i ? 'italic ' : ''}${s.b ? 700 : 400} ${s.sz || 10}pt ${REPORT_FONT}`;
+const fontOf = (s, osw) => osw || s.f === 'Oswald' ? `${s.i ? 'italic ' : ''}${s.b ? 600 : 500} ${s.sz || 10}pt ${HEAD_FONT}` : `${s.i ? 'italic ' : ''}${s.b ? 700 : 400} ${s.sz || 10}pt ${REPORT_FONT}`;
 const BW = { thin: '1px solid #000', medium: '2px solid #000', thick: '3px solid #000', hair: '1px solid #888', dotted: '1px dotted #000', dashed: '1px dashed #000', double: '3px double #000' };
 // view options for the main sheet: hide the spare bays and / or the meter-info column
 // spare bays and meter info start hidden (a new key, so an older "shown" choice does not bring them back)
-export const VIEW = (() => { try { return { spare: false, meter: false, ...JSON.parse(localStorage.getItem('kea.rep.view2') || '{}') }; } catch { return { spare: false, meter: false }; } })();
+export const VIEW = (() => { try { return { spare: false, meter: false, ssloss: false, ...JSON.parse(localStorage.getItem('kea.rep.view2') || '{}') }; } catch { return { spare: false, meter: false, ssloss: false }; } })();
 export const saveView = () => localStorage.setItem('kea.rep.view2', JSON.stringify(VIEW));
 export function hiddenOf(sh, view = VIEW) {
   const hr = sh.rows.map(x => !!x.hide), hc = sh.cols.map(x => !!x.hide);
@@ -257,7 +265,7 @@ export function sheetHTML(layout, name, vals, view = VIEW) {
     for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) if (r !== ar || c !== ac) cover.add(L(r, c));
   }
   const width = vc.reduce((s, c) => s + cwid[c - 1], 0);
-  const isMain = name === MAIN; let zebra = 0, inBody = false, done = false;
+  const isMain = name === MAIN, isOv = name === 'Monthly Overview'; let zebra = 0, inBody = false, done = false;
   let h = `<table class="xl${isMain ? ' xl-main' : ''}" style="width:${width}px"><colgroup>${vc.map(c => `<col style="width:${cwid[c - 1]}px">`).join('')}</colgroup><tbody>`;
   for (const r of vr) {
     // a row of one fill (a title band) is painted on the row too, so no hairline shows between its cells when scaled
@@ -285,7 +293,7 @@ export function sheetHTML(layout, name, vals, view = VIEW) {
       const bb = eb.bb || s.bb, br = er.br || s.br, bbc = eb.bb ? eb.bbc : s.bbc, brc = er.br ? er.brc : s.brc;
       const bg = cfFill(sh, r, c, v) || s.bg, bar = barFill(sh, r, c, v, vals);
       const ind = s.in ? `padding-${s.h === 'right' ? 'right' : 'left'}:${3 + s.in * 9}px` : '';
-      const css = [`font:${fontOf(s)};font-variant-numeric:tabular-nums`, ind, bar ? 'position:relative' : '',
+      const css = [`font:${fontOf(s, isOv)};font-variant-numeric:tabular-nums`, ind, bar ? 'position:relative' : '',
         s.c && s.c !== '#000000' ? `color:${s.c}` : '', s.u ? 'text-decoration:underline' : '', bg && bg !== '#FFFFFF' ? `background:${bg}` : '',
         bt ? `border-top:${bw(bt, s.btc)}` : '', bb ? `border-bottom:${bw(bb, bbc)}` : '', bl ? `border-left:${bw(bl, s.blc)}` : '', br ? `border-right:${bw(br, brc)}` : '',
         `text-align:${s.h === 'centerContinuous' ? 'center' : s.h || (typeof v === 'number' ? 'right' : 'left')}`,
@@ -293,10 +301,10 @@ export function sheetHTML(layout, name, vals, view = VIEW) {
       const ch = (sh.charts || []).find(x => x.at[0] === r && x.at[1] === c);
       if (ch) {
         let cw = 0, chh = 0; for (const cc of vc) if (cc >= ch.at[1] && cc <= ch.at[3]) cw += cwid[cc - 1]; for (const rr of vr) if (rr >= ch.at[0] && rr <= ch.at[2]) chh += sh.rows[rr - 1].h;
-        h += `<td${sp ? `${sp[0] > 1 ? ` rowspan="${sp[0]}"` : ''}${sp[1] > 1 ? ` colspan="${sp[1]}"` : ''}` : ''} style="${css};padding:0">${chartSVG(ch, k => vals && k in vals ? vals[k] : (sh.cells[k] || [])[0], cw, chh)}</td>`;
+        h += `<td${sp ? `${sp[0] > 1 ? ` rowspan="${sp[0]}"` : ''}${sp[1] > 1 ? ` colspan="${sp[1]}"` : ''}` : ''} style="${css};padding:0">${chartSVG(ch, k => vals && k in vals ? vals[k] : (sh.cells[k] || [])[0], cw, chh, { font: isOv ? HEAD_FONT : undefined, values: VALS.on, loss: view.ssloss !== false })}</td>`;
         continue;
       }
-      const txt = fmtCell(v, s.nf || 'General');
+      const txt = isOv && view.ssloss === false && typeof v === 'string' ? v.replace(/\s+and substation loss/i, '') : fmtCell(v, s.nf || 'General');
       // nothing clips: numbers and the longest word of wrapped text shrink to fit their cell (Excel's "shrink to fit")
       let fit = '';
       if (txt) { let cw = 0; for (const cc of vc) if (cc >= c && cc <= (sp ? sp[3] : c)) cw += cwid[cc - 1];
