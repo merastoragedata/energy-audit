@@ -2,7 +2,7 @@
 // The month day by day (energy in and out, average load, loss), the month's load-duration curve,
 // and the whole history since the first reading, month by month.
 import { S } from './state.js';
-import { fmtDate, addDays, iso } from './engine.js';
+import { fmtDate, addDays, iso, LIM } from './engine.js';
 import { BAYS } from './channels.js';
 import { $, $$, esc, icon, toast } from './ui.js';
 import { chart, spark, lossMeter } from './chart.js';
@@ -79,10 +79,10 @@ export function lifetime(e) {
 // ---------- hub ----------
 // each row of the hub is filled to the edge: tiles, then a panel that compares them
 const bars = (items, unit, cls = () => '') => `<div class="hp-b">${items.map(({ name, v, w, href }) => `<a class="hpr" ${href ? `href="${href}"` : ''}><span class="hpn">${esc(name)}</span><span class="hpt"><i class="${cls(v)}" style="width:${Math.max(1, Math.min(100, w)).toFixed(1)}%"></i></span><b class="num">${ok(v) ? v.toFixed(unit === '%' ? 2 : unit === 'MU' ? 3 : 0) : '–'}<small> ${unit}</small></b></a>`).join('')}</div>`;
-const lossC = v => !ok(v) ? '' : Math.abs(v) < 1 ? 'good' : Math.abs(v) < 2 ? 'warn' : 'bad';
+const lossC = v => !ok(v) ? '' : Math.abs(v) < LIM.lo ? 'good' : Math.abs(v) < LIM.hi ? 'warn' : 'bad';
 const ROWS = [
   ['Substation and buses', ['ss', 'b4', 'b2'], (sum, ym) => { const ids = ['ss', 'b4', 'b2', 'ict1', 'ict2'], mx = Math.max(1, ...ids.map(i => Math.abs(sum[i].loss || 0)));
-    return `<div class="card hp"><div class="t-n">Loss this month</div><div class="t-s">Under 1 % is normal</div>${bars(ids.map(i => ({ name: byId[i].name, v: sum[i].loss, w: 100 * Math.abs(sum[i].loss || 0) / mx, href: `#/card/${i}/${ym}` })), '%', lossC)}</div>`; }],
+    return `<div class="card hp"><div class="t-n">Loss this month</div><div class="t-s">Under ${LIM.lo} % is normal</div>${bars(ids.map(i => ({ name: byId[i].name, v: sum[i].loss, w: 100 * Math.abs(sum[i].loss || 0) / mx, href: `#/card/${i}/${ym}` })), '%', lossC)}</div>`; }],
   ['Transformers', ['ict1', 'ict2'], (sum, ym) => { const t = (sum.ict1.I || 0) + (sum.ict2.I || 0) || 1;
     return `<div class="card hp span2"><div class="t-n">ICT-1 and ICT-2 together</div><div class="t-s">Share of the energy through the transformers · ${ymLabel(ym)}</div>
       <div class="share"><i style="width:${(100 * sum.ict1.I / t).toFixed(1)}%"></i><i style="width:${(100 * sum.ict2.I / t).toFixed(1)}%"></i></div>
@@ -113,7 +113,7 @@ export function cardsPage(main, arg) {
   const busy = ENT.filter(e => ok(sum[e.id].ap)).sort((p, q) => sum[q.id].ap - sum[p.id].ap)[0];
   const pkd = ENT.filter(e => ok(sum[e.id].pp)).sort((p, q) => sum[q.id].pp - sum[p.id].pp)[0];
   const nMax = ENT.filter(e => sum[e.id].mr).length, nFlag = ENT.filter(e => sum[e.id].ck === 'bad' || sum[e.id].ck === 'warn').length;
-  const ss = sum.ss, lc = l => Math.abs(l) < 1 ? 'good' : Math.abs(l) < 2 ? 'warn' : 'bad';
+  const ss = sum.ss, lc = l => Math.abs(l) < LIM.lo ? 'good' : Math.abs(l) < LIM.hi ? 'warn' : 'bad';
   const strip = `<div class="hstrip">
     <a class="hs" href="#/entry"><span class="lab">Days entered</span><b class="num">${nDays}<small>/${upto}</small></b><span class="ft">${nDays < upto ? `${upto - nDays} day${upto - nDays > 1 ? 's' : ''} missing` : 'none missing'}</span></a>
     <a class="hs" href="#/card/ss/${ym}"><span class="lab">Substation loss</span><b class="num ${ok(ss.loss) ? lc(ss.loss) + '-t' : ''}">${f(ss.loss)}<small>%</small></b><span class="ft">${f(ss.I - ss.O, 3)} MU</span></a>
@@ -189,14 +189,14 @@ function cardBody(e, ym) {
   const pk = got.reduce((p, r) => !p || r.m.mw > p.m.mw ? r : p, null), lo = got.reduce((p, r) => !p || r.m.mw < p.m.mw ? r : p, null);
   const ch = prevM && ok(prevM.avg) && Math.abs(prevM.avg) > 1 ? 100 * (sAvg - prevM.avg) / Math.abs(prevM.avg) : null;
   const usual = e.kind === 'bal' ? a.norms().avgLoss[e.bal] : null;
-  const hiLoss = isBay ? [] : got.filter(r => ok(r.m.loss) && Math.abs(r.m.loss) >= 1);
+  const hiLoss = isBay ? [] : got.filter(r => ok(r.m.loss) && Math.abs(r.m.loss) >= LIM.lo);
   const outs = isBay ? got.filter(r => r.m.intr) : [];
   const ld = isBay ? (sumI >= sumO ? 'net import into the substation' : 'net export from the substation') : '';
   const say = [
     `${ymLabel(ym)}: ${got.length} of ${md.length} days entered.`,
     `Average load ${f(mwAvg, 0)} MW${ch != null ? `, ${Math.abs(ch).toFixed(1)} % ${ch >= 0 ? 'above' : 'below'} ${ymLabel(ymShift(ym, -1))}` : ''}.`,
     pk ? `Highest ${f(pk.m.mw, 0)} MW on ${fmtDate(pk.d)}, lowest ${f(lo.m.mw, 0)} MW on ${fmtDate(lo.d)}.` : '',
-    !isBay && ok(lossM) ? `Loss for the month ${f(lossM)} % (${f(sumI - sumO, 3)} MU)${usual != null ? `, usual ${f(usual)} %` : ''}; ${hiLoss.length ? `${hiLoss.length} day${hiLoss.length > 1 ? 's' : ''} at 1 % or more.` : 'every day under 1 %.'}` : '',
+    !isBay && ok(lossM) ? `Loss for the month ${f(lossM)} % (${f(sumI - sumO, 3)} MU)${usual != null ? `, usual ${f(usual)} %` : ''}; ${hiLoss.length ? `${hiLoss.length} day${hiLoss.length > 1 ? 's' : ''} at ${LIM.lo} % or more.` : 'every day under 1 %.'}` : '',
     (() => { const su = got.filter(r => new Date(r.d + 'T00:00').getDay() === 0), wk = got.filter(r => new Date(r.d + 'T00:00').getDay() !== 0);
       const a1 = avg(su.map(r => r.m.mw)), a2 = avg(wk.map(r => r.m.mw));
       return su.length && wk.length && ok(a1) && ok(a2) && a2 > 1 && Math.abs(a1 - a2) / a2 > 0.03 ? `Sundays averaged ${f(a1, 0)} MW against ${f(a2, 0)} MW on other days.` : ''; })(),
@@ -210,7 +210,7 @@ function cardBody(e, ym) {
     <div class="ckpis">
       ${k(esc(e.inL), f(sumI, 3), 'MU')}
       ${k(esc(e.outL), f(sumO, 3), 'MU')}
-      ${isBay ? k('Net', f(Math.abs(sumI - sumO), 3), 'MU', sumI >= sumO ? 'into the substation' : 'out of the substation') : k('Loss', f(lossM), '%', `${f(sumI - sumO, 3)} MU`, ok(lossM) ? (Math.abs(lossM) < 1 ? 'good' : Math.abs(lossM) < 2 ? 'warn' : 'bad') : '')}
+      ${isBay ? k('Net', f(Math.abs(sumI - sumO), 3), 'MU', sumI >= sumO ? 'into the substation' : 'out of the substation') : k('Loss', f(lossM), '%', `${f(sumI - sumO, 3)} MU`, ok(lossM) ? (Math.abs(lossM) < LIM.lo ? 'good' : Math.abs(lossM) < LIM.hi ? 'warn' : 'bad') : '')}
       ${k('Average load', f(mwAvg, 0), 'MW', ch != null ? `${ch >= 0 ? '▲' : '▼'} ${Math.abs(ch).toFixed(1)} % on last month` : '')}
       ${k('Highest day', pk ? f(pk.m.mw, 0) : '–', 'MW', pk ? fmtDate(pk.d) : '')}
       ${k('Lowest day', lo ? f(lo.m.mw, 0) : '–', 'MW', lo ? fmtDate(lo.d) : '')}
@@ -282,7 +282,7 @@ function table(e, rows) {
   const got = rows.filter(r => r.m), mx = Math.max(1, ...got.map(r => r.m.mw || 0));
   let tI = 0, tO = 0; got.forEach(r => { tI += r.m.inMU; tO += r.m.outMU; });
   const wd = d => new Date(d + 'T00:00').toLocaleDateString('en-GB', { weekday: 'short' });
-  const lossCls = l => Math.abs(l) < 1 ? 'good' : Math.abs(l) < 2 ? 'warn' : 'bad';
+  const lossCls = l => Math.abs(l) < LIM.lo ? 'good' : Math.abs(l) < LIM.hi ? 'warn' : 'bad';
   // newest day first; days after the last entry are left out
   const body = rows.filter(r => r.d <= last).reverse().map(r => {
     const dc = `<td class="dt"><a href="#/entry/${r.d}"><b>${+r.d.slice(8)}</b> <span>${MON[+r.d.slice(5, 7) - 1]}</span></a><small>${wd(r.d)}</small></td>`;

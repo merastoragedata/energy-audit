@@ -2,7 +2,7 @@
 import { api, store, serviceUrl, account } from './api.js';
 import { SERVICE_VERSION } from './config.js';
 import { vals } from './vals.js';
-import { fmt, fmtDate, iso, addDays, parse } from './engine.js';
+import { fmt, fmtDate, iso, addDays, parse, LIM } from './engine.js';
 import { CHANNELS, CH, AUDIT_BAYS, BAYS } from './channels.js';
 import { $, $$, esc, icon, toast, modal, countUp, typewrite, sparkline, reduced } from './ui.js';
 import { flowSVG } from './viz.js';
@@ -208,7 +208,7 @@ export async function reload() { await load(); badges(); }
 const L4B = ['404', '407', '410', '413'], F2B = ['205', '206', '209', '210', '211', '212'];
 const sumI = (x, bs) => bs.reduce((a, b) => a + (x.inc[b + 'I'] || 0), 0) / 1000, sumE = (x, bs) => bs.reduce((a, b) => a + (x.inc[b + 'E'] || 0), 0) / 1000;
 const p1090 = v => { const s = v.filter(x => x != null && isFinite(x)).sort((a, b) => a - b); return s.length < 5 ? null : [s[Math.floor(s.length * .1)], s[Math.ceil(s.length * .9) - 1]]; };
-export const lossCls = l => l == null ? 'bad' : Math.abs(l) < 1 ? 'good' : Math.abs(l) < 2 ? 'warn' : 'bad';
+export const lossCls = l => l == null ? 'bad' : Math.abs(l) < LIM.lo ? 'good' : Math.abs(l) < LIM.hi ? 'warn' : 'bad';
 function homePage(main) {
   const a = S.audit;
   if (!a.dates.length) { main.innerHTML = top('Overview') + `<div class="card empty">No readings yet. <a href="#/entry">Enter the first day</a>.</div>`; return; }
@@ -222,7 +222,7 @@ function homePage(main) {
   const hour = new Date().getHours(), greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const upcoming = S.plan.filter(p => p.Status !== 'Rejected' && p.Status !== 'Completed' && String(p.From).slice(0, 10) >= addDays(last, -1)).slice(0, 4);
   const items = a.insights(sel), issues = items.filter(i => i.level === 'bad' || i.level === 'warn').length;
-  const L = x.bal.SS.loss, ok = L != null && Math.abs(L) < 1;
+  const L = x.bal.SS.loss, ok = L != null && Math.abs(L) < LIM.lo;
   const head = L == null ? `Substation loss for ${fmtDate(sel)} <em>cannot be worked out</em> yet`
     : ok ? `The substation is <em>balanced</em> at ${L.toFixed(2)} %` : `Substation loss of ${L.toFixed(2)} % <em>needs a look</em>`;
   const say = `${greet}, ${S.user.name}. On ${fmtDate(sel)} the substation carried ${x.loadMW.toFixed(0)} MW on average${ldCh == null ? '' : `, ${Math.abs(ldCh).toFixed(1)} % ${ldCh >= 0 ? 'above' : 'below'} its 7-day average`}. ${issues ? `I found ${issues} point${issues > 1 ? 's' : ''} worth checking.` : 'Every reading sits within its usual range.'}${miss.length ? ` ${miss.length} date${miss.length > 1 ? 's are' : ' is'} still not entered.` : ''}`;
@@ -258,10 +258,10 @@ function homePage(main) {
     </section>
   </div>
   <div class="grid g5 stagger kpis" style="margin-bottom:18px">
-    ${kpi('Substation loss', L, `${x.bal.SS.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.SS.toFixed(2)} %`, spark(series(y => clean(y.bal.SS.loss)), { band: [0, 1] }), lossCls(L), '%', 2, 'ss')}
-    ${kpi('400 kV bus loss', x.bal.B4.loss, `${x.bal.B4.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.B4.toFixed(2)} %`, spark(series(y => clean(y.bal.B4.loss)), { color: 'var(--a2)', band: [0, 1] }), lossCls(x.bal.B4.loss), '%', 2, 'b4')}
-    ${kpi('220 kV bus loss', x.bal.B2.loss, `${x.bal.B2.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.B2.toFixed(2)} %`, spark(series(y => clean(y.bal.B2.loss)), { color: 'var(--a3)', band: [0, 1] }), lossCls(x.bal.B2.loss), '%', 2, 'b2')}
-    ${kpi('ICT loss', x.ict.loss, `${x.ict.lossMU.toFixed(3)} MU · HV ${x.ict.E.toFixed(2)} → LV ${x.ict.I.toFixed(2)}`, spark(series(y => clean(y.ict.loss)), { color: 'var(--a4)', band: [0, 1] }), lossCls(x.ict.loss), '%', 2, 'ict')}
+    ${kpi('Substation loss', L, `${x.bal.SS.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.SS.toFixed(2)} %`, spark(series(y => clean(y.bal.SS.loss)), { band: [0, LIM.lo] }), lossCls(L), '%', 2, 'ss')}
+    ${kpi('400 kV bus loss', x.bal.B4.loss, `${x.bal.B4.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.B4.toFixed(2)} %`, spark(series(y => clean(y.bal.B4.loss)), { color: 'var(--a2)', band: [0, LIM.lo] }), lossCls(x.bal.B4.loss), '%', 2, 'b4')}
+    ${kpi('220 kV bus loss', x.bal.B2.loss, `${x.bal.B2.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.B2.toFixed(2)} %`, spark(series(y => clean(y.bal.B2.loss)), { color: 'var(--a3)', band: [0, LIM.lo] }), lossCls(x.bal.B2.loss), '%', 2, 'b2')}
+    ${kpi('ICT loss', x.ict.loss, `${x.ict.lossMU.toFixed(3)} MU · HV ${x.ict.E.toFixed(2)} → LV ${x.ict.I.toFixed(2)}`, spark(series(y => clean(y.ict.loss)), { color: 'var(--a4)', band: [0, LIM.lo] }), lossCls(x.ict.loss), '%', 2, 'ict')}
     ${kpi('Average loading', x.loadMW, ldCh == null ? 'Substation import ÷ 24 h' : `${ldCh >= 0 ? '▲' : '▼'} ${Math.abs(ldCh).toFixed(1)} % on 7-day (${l7.loadMW.toFixed(0)} MW)`, spark(series(y => y.loadMW), { color: 'var(--amber)' }), '', 'MW', 0, 'mw')}
   </div>
   <div class="grid g21 home-pick" style="margin-bottom:18px">
@@ -297,10 +297,10 @@ function homePage(main) {
   // trend chart with tabs
   const labs = recent.map(y => fmtDate(y.date).replace(/-\d{4}$/, ''));
   const T = {
-    ss: { label: 'Substation loss, %', series: [{ name: 'SS loss', values: recent.map(y => clean(y.bal.SS.loss)), color: 'var(--a1)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], ref: [{ v: nm.avgLoss.SS, label: 'usual ' + nm.avgLoss.SS.toFixed(2) + ' %' }], unit: '%', note: `Green band: 0 to 1 %. Usual substation loss is about ${nm.avgLoss.SS.toFixed(2)} %. Fit scales the axis to the days shown.` },
-    b4: { label: '400 kV bus loss, %', series: [{ name: '400 kV bus', values: recent.map(y => clean(y.bal.B4.loss)), color: 'var(--a2)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], ref: nm.avgLoss.B4 != null ? [{ v: nm.avgLoss.B4, label: 'usual ' + nm.avgLoss.B4.toFixed(2) + ' %' }] : [], unit: '%', note: '400 kV bus: lines plus ICT HV.' },
-    b2: { label: '220 kV bus loss, %', series: [{ name: '220 kV bus', values: recent.map(y => clean(y.bal.B2.loss)), color: 'var(--a3)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], ref: nm.avgLoss.B2 != null ? [{ v: nm.avgLoss.B2, label: 'usual ' + nm.avgLoss.B2.toFixed(2) + ' %' }] : [], unit: '%', note: '220 kV bus: feeders plus ICT LV.' },
-    ict: { label: 'ICT loss, %', series: [{ name: 'ICT loss', values: recent.map(y => clean(y.ict.loss)), color: 'var(--a4)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], ref: nm.avgLoss.ICT != null ? [{ v: nm.avgLoss.ICT, label: 'usual ' + nm.avgLoss.ICT.toFixed(2) + ' %' }] : [], unit: '%', note: 'Both ICTs together: HV energy in against LV energy out.' },
+    ss: { label: 'Substation loss, %', series: [{ name: 'SS loss', values: recent.map(y => clean(y.bal.SS.loss)), color: 'var(--a1)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, LIM.lo], ref: [{ v: nm.avgLoss.SS, label: 'usual ' + nm.avgLoss.SS.toFixed(2) + ' %' }], unit: '%', note: `Green band: 0 to 1 %. Usual substation loss is about ${nm.avgLoss.SS.toFixed(2)} %. Fit scales the axis to the days shown.` },
+    b4: { label: '400 kV bus loss, %', series: [{ name: '400 kV bus', values: recent.map(y => clean(y.bal.B4.loss)), color: 'var(--a2)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, LIM.lo], ref: nm.avgLoss.B4 != null ? [{ v: nm.avgLoss.B4, label: 'usual ' + nm.avgLoss.B4.toFixed(2) + ' %' }] : [], unit: '%', note: '400 kV bus: lines plus ICT HV.' },
+    b2: { label: '220 kV bus loss, %', series: [{ name: '220 kV bus', values: recent.map(y => clean(y.bal.B2.loss)), color: 'var(--a3)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, LIM.lo], ref: nm.avgLoss.B2 != null ? [{ v: nm.avgLoss.B2, label: 'usual ' + nm.avgLoss.B2.toFixed(2) + ' %' }] : [], unit: '%', note: '220 kV bus: feeders plus ICT LV.' },
+    ict: { label: 'ICT loss, %', series: [{ name: 'ICT loss', values: recent.map(y => clean(y.ict.loss)), color: 'var(--a4)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, LIM.lo], ref: nm.avgLoss.ICT != null ? [{ v: nm.avgLoss.ICT, label: 'usual ' + nm.avgLoss.ICT.toFixed(2) + ' %' }] : [], unit: '%', note: 'Both ICTs together: HV energy in against LV energy out.' },
     mw: { label: 'Average loading, MW', series: [{ name: 'Daily energy', values: recent.map(y => y.bal.SS.I), color: 'var(--a3)', type: 'bar', axis: 'r', fmt: v => v.toFixed(2) + ' MU' }, { name: 'Average MW', values: recent.map(y => y.loadMW), color: 'var(--amber)', type: 'line', fmt: v => v.toFixed(0) + ' MW' }],
       fmt: v => v.toFixed(0), unit: 'MW', runit: 'MU', rfmt: v => v.toFixed(1), note: 'Substation import ÷ 24 h. Fit shows the daily swing; From 0 shows its size.' },
   };
@@ -368,7 +368,7 @@ function monthPicker(cur, main) {
     return `<button class="mpc ${m ? lossCls(l) : 'miss'} ${ym === cur ? 'sel' : ''}" data-ym="${ym}" ${m ? '' : 'disabled'} aria-pressed="${ym === cur}"><b>${MONS[k]}</b><span class="num">${m && l != null ? l.toFixed(2) + ' %' : m ? '–' : ''}</span>${m ? `<small>${m.days} days</small>` : ''}</button>`; }).join('');
   const pk = $('#ppick');
   pk.innerHTML = `<div class="mpk"><div class="mph"><button class="btn ghost nav" data-y="-1" ${Y <= first ? 'disabled' : ''} aria-label="Earlier year">‹</button><b>${Y}</b><button class="btn ghost nav" data-y="1" ${Y >= lastY ? 'disabled' : ''} aria-label="Later year">›</button></div><div class="mpg">${cells}</div>
-    <div class="row small muted calkey"><span class="status good">loss under 1 %</span><span class="status warn">1–2 %</span><span class="status bad">2 % +</span></div></div>`;
+    <div class="row small muted calkey"><span class="status good">loss under ${LIM.lo} %</span><span class="status warn">${LIM.lo}–${LIM.hi} %</span><span class="status bad">${LIM.hi} % +</span></div></div>`;
   pk.onclick = e => { const y = e.target.closest('[data-y]'); if (y) { S.pickY = Y + +y.dataset.y; monthPicker(cur, main); return; }
     const b = e.target.closest('[data-ym]'); if (!b || b.disabled) return; S.homeYm = b.dataset.ym; S.pickY = null; homePage(main); wireTop(); };
 }
@@ -376,23 +376,23 @@ const MONS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oc
 // beside the day's notes: the month the day sits in, so far
 function monthSoFar(sel) {
   const a = S.audit, ym = ymOf(sel), m = monthX(ym), xs = a.dates.filter(d => d.startsWith(ym) && d <= sel).map(d => a.day(d)).filter(Boolean);
-  const over = xs.filter(x => x.bal.SS.loss != null && Math.abs(x.bal.SS.loss) >= 2).length;
+  const over = xs.filter(x => x.bal.SS.loss != null && Math.abs(x.bal.SS.loss) >= LIM.lo).length;
   const R = loadingRows(null, ym).filter(r => r.rp != null).sort((p, q) => q.rp - p.rp)[0];
   return `<section class="card msf"><h3>${icon('cal')} ${ymLabel(ym)} so far<span class="sp"></span><a class="small" href="#" id="tomonth">Monthly view ›</a></h3>
     <div class="msf-g"><div><span class="lab">Substation loss</span><b class="num ${lossCls(m?.bal.SS.loss)}-t">${m?.bal.SS.loss != null ? m.bal.SS.loss.toFixed(2) : '–'}<small> %</small></b><span class="small muted">${m ? m.bal.SS.lossMU.toFixed(3) + ' MU' : ''}</span></div>
       <div><span class="lab">Average loading</span><b class="num">${m ? m.loadMW.toFixed(0) : '–'}<small> MW</small></b><span class="small muted">${m ? m.days + ' days entered' : ''}</span></div>
-      <div><span class="lab">Days over 2 %</span><b class="num ${over ? 'bad-t' : ''}">${over}</b><span class="small muted">of ${xs.length} up to ${fmtDate(sel).replace(/-\d{4}$/, '')}</span></div>
+      <div><span class="lab">Days over ${LIM.lo} %</span><b class="num ${over ? 'bad-t' : ''}">${over}</b><span class="small muted">of ${xs.length} up to ${fmtDate(sel).replace(/-\d{4}$/, '')}</span></div>
       <div><span class="lab">Highest maximum</span><b class="num ${R && R.rp > 80 ? 'warn-t' : ''}">${R ? R.rp.toFixed(0) : '–'}<small> %</small></b><span class="small muted">${R ? esc(R.e.name) : 'not in the register'}</span></div></div></section>`;
 }
 
 // ---------- home, the month ----------
 function monthInsights(ym, m, pm, xs, R, ck, miss) {
   const a = S.audit, nm = a.norms(), out = [], L = m.bal.SS.loss;
-  if (L != null) out.push({ level: Math.abs(L) < 1 ? 'good' : Math.abs(L) < 2 ? 'warn' : 'bad', text: `Substation loss for the month is ${L.toFixed(2)} % (${m.bal.SS.lossMU.toFixed(3)} MU); the usual is about ${nm.avgLoss.SS.toFixed(2)} %.` });
+  if (L != null) out.push({ level: Math.abs(L) < LIM.lo ? 'good' : Math.abs(L) < LIM.hi ? 'warn' : 'bad', text: `Substation loss for the month is ${L.toFixed(2)} % (${m.bal.SS.lossMU.toFixed(3)} MU); the usual is about ${nm.avgLoss.SS.toFixed(2)} %.` });
   if (pm && pm.bal.SS.loss != null && L != null) out.push({ level: 'info', text: `Against ${ymLabel(ymShift(ym, -1))}: loss ${L >= pm.bal.SS.loss ? 'up' : 'down'} by ${Math.abs(L - pm.bal.SS.loss).toFixed(2)} points, average load ${m.loadMW >= pm.loadMW ? 'up' : 'down'} ${Math.abs(100 * (m.loadMW - pm.loadMW) / pm.loadMW).toFixed(1)} %.` });
-  const over = xs.filter(x => x.bal.SS.loss != null && Math.abs(x.bal.SS.loss) >= 2);
-  if (over.length) out.push({ level: 'bad', text: `${over.length} day${over.length > 1 ? 's' : ''} over 2 %: ${over.slice(0, 5).map(x => fmtDate(x.date).replace(/-\d{4}$/, '')).join(', ')}${over.length > 5 ? '…' : ''}.` });
-  for (const k of ['B4', 'B2']) { const l = m.bal[k].loss; if (l != null && Math.abs(l) >= 1) out.push({ level: Math.abs(l) >= 2 ? 'bad' : 'warn', text: `${k === 'B4' ? '400' : '220'} kV bus loss for the month is ${l.toFixed(2)} %.` }); }
+  const over = xs.filter(x => x.bal.SS.loss != null && Math.abs(x.bal.SS.loss) >= LIM.lo);
+  if (over.length) out.push({ level: 'bad', text: `${over.length} day${over.length > 1 ? 's' : ''} over ${LIM.lo} %: ${over.slice(0, 5).map(x => fmtDate(x.date).replace(/-\d{4}$/, '')).join(', ')}${over.length > 5 ? '…' : ''}.` });
+  for (const k of ['B4', 'B2']) { const l = m.bal[k].loss; if (l != null && Math.abs(l) >= LIM.lo) out.push({ level: Math.abs(l) >= LIM.hi ? 'bad' : 'warn', text: `${k === 'B4' ? '400' : '220'} kV bus loss for the month is ${l.toFixed(2)} %.` }); }
   if (miss.length) out.push({ level: 'warn', text: `${miss.length} date${miss.length > 1 ? 's are' : ' is'} not entered in this month.` });
   const hi = R.filter(r => r.rp != null).sort((p, q) => q.rp - p.rp);
   if (hi.length) out.push({ level: hi[0].rp > 80 ? 'warn' : 'good', text: `Highest maximum loading: ${hi[0].e.name} at ${hi[0].rp.toFixed(0)} % of rating${hi[0].r.date ? ' on ' + fmtDate(hi[0].r.date) : ''}.` });
@@ -413,14 +413,14 @@ function homeMonth(main) {
   const twelve = months.filter(z => z <= ym).slice(-12), mx = twelve.map(monthX);
   const items = monthInsights(ym, m, pm, xs, R, ck, miss), issues = items.filter(i => i.level === 'bad' || i.level === 'warn').length;
   const hiMax = R.filter(r => r.rp != null).sort((p, q) => q.rp - p.rp)[0];
-  const head = L == null ? `Loss for ${ymLabel(ym)} <em>cannot be worked out</em> yet` : Math.abs(L) < 1 ? `${ymLabel(ym)} is <em>balanced</em> at ${L.toFixed(2)} %` : `Loss of ${L.toFixed(2)} % in ${ymLabel(ym)} <em>needs a look</em>`;
+  const head = L == null ? `Loss for ${ymLabel(ym)} <em>cannot be worked out</em> yet` : Math.abs(L) < LIM.lo ? `${ymLabel(ym)} is <em>balanced</em> at ${L.toFixed(2)} %` : `Loss of ${L.toFixed(2)} % in ${ymLabel(ym)} <em>needs a look</em>`;
   const say = `${greet}, ${S.user.name}. In ${ymLabel(ym)} (${xs.length} of ${nDays} days entered) the substation carried ${m.loadMW.toFixed(0)} MW on average${ldCh == null ? '' : `, ${Math.abs(ldCh).toFixed(1)} % ${ldCh >= 0 ? 'above' : 'below'} the month before`}.${hiMax ? ` The highest maximum was ${hiMax.e.name} at ${hiMax.rp.toFixed(0)} % of rating.` : ''} ${issues ? `I found ${issues} point${issues > 1 ? 's' : ''} worth checking.` : 'Everything sits within its usual range.'}`;
   const kpi = (lab, v, foot, sp, cls, unit = '%', dp = 2, k = '') => `<div class="card kpi ${cls}" ${k ? `data-k="${k}" role="button" tabindex="0" title="Show the 12-month trend"` : ''}><div class="lab">${lab}</div><div class="val"><span data-count="${v ?? ''}" data-dp="${dp}">–</span><small> ${unit}</small></div><div class="foot">${foot}</div>${sp}</div>`;
   const ser = f => mx.map(z => z ? f(z) : null);
   const bar = (p, cls = '') => p == null ? '' : `<i class="lb2"><b style="width:${Math.min(100, p).toFixed(0)}%" class="${p > 80 ? 'w' : cls}"></b></i>`;
   const pc = p => p == null ? '–' : `<span class="${p > 80 ? 'warn-t' : ''}">${p.toFixed(0)} %</span>`;
   const days = Array.from({ length: nDays }, (_, k) => { const d = `${ym}-${String(k + 1).padStart(2, '0')}`, x = a.has(d) ? a.day(d) : null, l = x?.bal.SS.loss;
-    const c = d > last ? 'fut' : !x ? 'na' : l == null ? 'na' : Math.abs(l) < 1 ? 'g' : Math.abs(l) < 2 ? 'w' : 'b';
+    const c = d > last ? 'fut' : !x ? 'na' : l == null ? 'na' : Math.abs(l) < LIM.lo ? 'g' : Math.abs(l) < LIM.hi ? 'w' : 'b';
     return `<button class="hc ${c}" data-day="${d}" ${d > last ? 'disabled' : ''} title="${fmtDate(d)} · ${x ? (l == null ? 'no balance' : l.toFixed(2) + ' %') : d > last ? '' : 'not entered'}">${k + 1}</button>`; }).join('');
   main.innerHTML = top('Overview', `Latest readings: <b>${fmtDate(last)}</b> · showing the month of <b>${ymLabel(ym)}</b>`) +
   (miss.length ? `<div class="alert" role="alert">${icon('alert')}<div><b>${miss.length} date${miss.length > 1 ? 's are' : ' is'} not entered in ${ymLabel(ym)}.</b><div class="chips">${miss.map(d => `<a class="chip" href="#/entry/${d}">${fmtDate(d)}</a>`).join('')}</div></div></div>` : '') +
@@ -448,10 +448,10 @@ function homeMonth(main) {
     </section>
   </div>
   <div class="grid g5 stagger kpis" style="margin-bottom:18px">
-    ${kpi('Substation loss', L, `${m.bal.SS.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.SS.toFixed(2)} %`, spark(ser(y => clean(y.bal.SS.loss)), { band: [0, 1] }), lossCls(L), '%', 2, 'ss')}
-    ${kpi('400 kV bus loss', m.bal.B4.loss, `${m.bal.B4.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.B4.toFixed(2)} %`, spark(ser(y => clean(y.bal.B4.loss)), { color: 'var(--a2)', band: [0, 1] }), lossCls(m.bal.B4.loss), '%', 2, 'b4')}
-    ${kpi('220 kV bus loss', m.bal.B2.loss, `${m.bal.B2.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.B2.toFixed(2)} %`, spark(ser(y => clean(y.bal.B2.loss)), { color: 'var(--a3)', band: [0, 1] }), lossCls(m.bal.B2.loss), '%', 2, 'b2')}
-    ${kpi('ICT loss', m.ict.loss, `${m.ict.lossMU.toFixed(3)} MU · HV ${m.ict.E.toFixed(1)} → LV ${m.ict.I.toFixed(1)}`, spark(ser(y => clean(y.ict.loss)), { color: 'var(--a4)', band: [0, 1] }), lossCls(m.ict.loss), '%', 2, 'ict')}
+    ${kpi('Substation loss', L, `${m.bal.SS.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.SS.toFixed(2)} %`, spark(ser(y => clean(y.bal.SS.loss)), { band: [0, LIM.lo] }), lossCls(L), '%', 2, 'ss')}
+    ${kpi('400 kV bus loss', m.bal.B4.loss, `${m.bal.B4.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.B4.toFixed(2)} %`, spark(ser(y => clean(y.bal.B4.loss)), { color: 'var(--a2)', band: [0, LIM.lo] }), lossCls(m.bal.B4.loss), '%', 2, 'b4')}
+    ${kpi('220 kV bus loss', m.bal.B2.loss, `${m.bal.B2.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.B2.toFixed(2)} %`, spark(ser(y => clean(y.bal.B2.loss)), { color: 'var(--a3)', band: [0, LIM.lo] }), lossCls(m.bal.B2.loss), '%', 2, 'b2')}
+    ${kpi('ICT loss', m.ict.loss, `${m.ict.lossMU.toFixed(3)} MU · HV ${m.ict.E.toFixed(1)} → LV ${m.ict.I.toFixed(1)}`, spark(ser(y => clean(y.ict.loss)), { color: 'var(--a4)', band: [0, LIM.lo] }), lossCls(m.ict.loss), '%', 2, 'ict')}
     ${kpi('Average loading', m.loadMW, ldCh == null ? `${m.days} days` : `${ldCh >= 0 ? '▲' : '▼'} ${Math.abs(ldCh).toFixed(1)} % on ${ymLabel(ymShift(ym, -1))}`, spark(ser(y => y.loadMW), { color: 'var(--amber)' }), '', 'MW', 0, 'mw')}
   </div>
   <section class="card" style="margin-bottom:18px"><h3>${icon('spark')} What I noticed<span class="sp"></span><span class="muted small">${ymLabel(ym)}</span></h3><ul class="insights" id="ins"></ul></section>
@@ -521,8 +521,8 @@ function calendar2(sel) {
       const cls = fut ? 'fut' : !has ? 'miss' : !x ? '' : lossCls(l);
       h += `<button class="d ${cls} ${d === sel ? 'sel' : ''}" data-d="${d}" ${fut ? 'disabled' : ''} title="${fmtDate(d)}${fut ? '' : has ? (l != null ? ` · loss ${l.toFixed(2)} %` : '') : ' · not entered'}" aria-label="${fmtDate(d)}${has && l != null ? `, loss ${l.toFixed(2)} %` : fut ? '' : ', not entered'}" aria-pressed="${d === sel}">${i}</button>`;
     }
-    const st = a.dates.filter(d => ymOf(d) === ym).map(d => a.day(d)).filter(Boolean), worst = st.filter(x => x.bal.SS.loss == null || Math.abs(x.bal.SS.loss) >= 2).length;
-    return `<div class="mo ${ym === active ? 'on' : 'off'}"><div class="mh"><b>${monthName(...ym.split('-').map(Number))}</b><span class="small muted">${st.length} day${st.length === 1 ? '' : 's'}${worst ? ` · <span class="bad-t">${worst} over 2 %</span>` : ''}</span></div><div class="cal">${h}</div></div>`;
+    const st = a.dates.filter(d => ymOf(d) === ym).map(d => a.day(d)).filter(Boolean), worst = st.filter(x => x.bal.SS.loss == null || Math.abs(x.bal.SS.loss) >= LIM.lo).length;
+    return `<div class="mo ${ym === active ? 'on' : 'off'}"><div class="mh"><b>${monthName(...ym.split('-').map(Number))}</b><span class="small muted">${st.length} day${st.length === 1 ? '' : 's'}${worst ? ` · <span class="bad-t">${worst} over ${LIM.lo} %</span>` : ''}</span></div><div class="cal">${h}</div></div>`;
   };
   const c = $('#cal2');
   c.innerHTML = `<div class="cal2"><button class="btn ghost sm nav" data-sh="-1" aria-label="Earlier months">‹</button>${month(Lm)}${month(R)}<button class="btn ghost sm nav" data-sh="1" aria-label="Later months" ${R >= present ? 'disabled' : ''}>›</button></div>`;

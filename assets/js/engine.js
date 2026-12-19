@@ -2,9 +2,10 @@
 // estimates. Pure functions over the readings; the same code runs on live and demo data.
 import { CHANNELS, CH, BALANCES, ICT, SAME_ICT, BAYS } from './channels.js';
 
+export const LIM = { lo: 1.5, hi: 3 };
 export const DEFAULTS = {
   rollover: 4294969, ssAvgLoss: 0.31, b4AvgLoss: 0.055, b2AvgLoss: 0.061,
-  ignoreBelow: 1, alertAbove: 2, ictRatingMVA: 501, pf: 0.98, ratingA400: 1600, ratingA220: 737,
+  ignoreBelow: 1.5, alertAbove: 3, ictRatingMVA: 501, pf: 0.98, ratingA400: 1600, ratingA220: 737,
 };
 const DAY = 864e5;
 export const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
@@ -17,6 +18,7 @@ const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
 export class Audit {
   constructor(rows, opts = {}) {
     this.s = { ...DEFAULTS, ...(opts.settings || {}) };
+    LIM.lo = +this.s.ignoreBelow || 1.5; LIM.hi = Math.max(LIM.lo, +this.s.alertAbove || 3);
     this.intr = opts.interruptions || {};   // date -> { bay: {type, hours, ...} }
     this.byDate = new Map();
     for (const r of rows) {
@@ -105,7 +107,7 @@ export class Audit {
       const r = days.map(x => (x.inc[b] > 500 && x.inc[a] > 0) ? x.inc[a] / x.inc[b] : null).filter(v => v && v > 0.6 && v < 1.6);
       ratio[a + '/' + b] = r.length > 15 ? median(r) : null;
     }
-    const good = days.filter(x => x.bal.SS.loss != null && Math.abs(x.bal.SS.loss) < 1);
+    const good = days.filter(x => x.bal.SS.loss != null && Math.abs(x.bal.SS.loss) < this.s.ignoreBelow);
     // usual loss: the all-time average, energy-weighted (all loss MU ÷ all energy in) over every entered day whose
     // balance is believable (|loss| under 5 %); the settings are used only until there are readings
     const all = this.dates.map(d => this.day(d)).filter(Boolean), wavg = (get, fb) => { let l = 0, i = 0;
@@ -374,7 +376,7 @@ export class Audit {
   // reviews each day and chooses.
   settlePlan(from, to) {
     const n = this.norms(), band = this.s.alertAbove, ign = this.s.ignoreBelow;
-    const avgICT = median(this.dates.slice(-121).map(d => this.day(d)).filter(x => x && Math.abs(x.bal.SS.loss ?? 9) < 1).map(x => x.ict.loss).filter(v => v != null)) ?? 0.3;
+    const avgICT = median(this.dates.slice(-121).map(d => this.day(d)).filter(x => x && Math.abs(x.bal.SS.loss ?? 9) < ign).map(x => x.ict.loss).filter(v => v != null)) ?? 0.3;
     const ref = { SS: n.avgLoss.SS, B4: n.avgLoss.B4, B2: n.avgLoss.B2 };
     const devs = x => x ? ['SS', 'B4', 'B2'].map(b => Math.min(50, Math.abs((x.bal[b].loss ?? 50) - ref[b]))).concat(Math.min(50, Math.abs((x.ict.loss ?? 50) - avgICT))) : [0, 0, 0, 0];
     const cost = (d, ov) => { const nx = this.nextDate(d); return [...devs(this.day(d, ov)), ...devs(nx && this.day(nx, ov))].reduce((a, v) => a + v, 0); };

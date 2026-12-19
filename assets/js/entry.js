@@ -2,7 +2,7 @@
 // Every suggestion shows its effect on loss and on average loading, for this day and
 // the next, before it is applied. Nothing changes until the operator chooses.
 import { api, store } from './api.js';
-import { Audit, fmt, fmtDate, addDays, iso } from './engine.js';
+import { Audit, fmt, fmtDate, addDays, iso, LIM } from './engine.js';
 import { CHANNELS, CH, BAYS, AUDIT_BAYS, BALANCES, colLetter, INTERRUPTION_TYPES, AUX, N_VALS } from './channels.js';
 import { $, $$, esc, icon, toast, modal } from './ui.js';
 import { S, canEdit, isAdmin, today } from './state.js';
@@ -103,7 +103,7 @@ function dupHtml(ent) {
   const lossWith = r => { const o = { [d]: {} }; CHANNELS.forEach(c => { o[d][c.key] = r.vals[c.idx]; }); const x = a.day(d, o); return x ? x.bal.SS.loss : null; };
   const rows = ent.all.map(r => { const L = lossWith(r), use = r.row === p.row, first = r === ent.sheet;
     return `<tr class="${use ? 'mx' : ''}"><td>Row ${r.row}${first ? ' <small class="muted">first · used by the sheet</small>' : ''}</td><td>${esc(r.by || '')}${r.ts ? `<br><small class="muted">${new Date(r.ts).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</small>` : ''}</td>
-      <td class="num ${L == null ? '' : Math.abs(L) < 1 ? 'good-t' : Math.abs(L) < 2 ? 'warn-t' : 'bad-t'}">${L == null ? '–' : L.toFixed(2) + ' %'}</td>
+      <td class="num ${L == null ? '' : Math.abs(L) < LIM.lo ? 'good-t' : Math.abs(L) < LIM.hi ? 'warn-t' : 'bad-t'}">${L == null ? '–' : L.toFixed(2) + ' %'}</td>
       <td>${use ? `<span class="status good">used by the portal</span>` : `<button class="btn sm" type="button" data-pick="${r.row}">Use this row</button>`}</td></tr>`; }).join('');
   const better = p.row !== ent.sheet.row;
   return `<div class="card dupc"><h3>${icon('alert')} ${ent.all.length} rows in the form for ${fmtDate(d)}</h3>
@@ -366,7 +366,7 @@ function refresh(touched = []) {
   const need = CHANNELS.filter(c => c.kind !== 'spare' && c.kind !== 'coupler'), have = need.filter(c => E.work[c.key] != null).length;
   $('#prog').textContent = `${have}/${need.length}`; $('#progb').style.width = (100 * have / need.length) + '%';
   const L = x && have === need.length ? x.bal.SS.loss : null, lb = $('#abloss');
-  lb.className = 'ab-loss ' + (L == null ? '' : Math.abs(L) < 1 ? 'good' : Math.abs(L) < 2 ? 'warn' : 'bad');
+  lb.className = 'ab-loss ' + (L == null ? '' : Math.abs(L) < LIM.lo ? 'good' : Math.abs(L) < LIM.hi ? 'warn' : 'bad');
   lb.innerHTML = `SS loss <b class="num">${L == null ? '–' : L.toFixed(2) + ' %'}</b>`;
   const sv = $('#save span'); if (sv) sv.textContent = n ? `Save ${n}` : 'Save';
   GROUPS.slice(0, 5).forEach(([, bays], gi) => { const ks = bays.flatMap(b => [b + 'I', b + 'E']), dot = $(`[data-gd="${gi}"]`), d2 = $(`[data-gd2="${gi}"]`); if (!dot) return; if (d2) queueMicrotask(() => { d2.className = dot.className; });
@@ -388,7 +388,7 @@ export function changeSetHTML(cs) {
   const v = (x, dp, u) => x == null || !isFinite(x) ? '–' : x.toFixed(dp) + (u === '%' ? ' %' : ' ' + u);
   return `<div class="cset"><div class="small muted">Readings that change</div>${cs.readings.map(r => `<div class="row cs-r"><span>${esc(r.name)}</span><span><span class="num">${reg(r.from)}</span><span class="arrow">→</span><b class="num">${reg(r.v)}</b></span></div>`).join('')}
     ${cs.days.map(dd => `<div class="small muted" style="margin-top:10px">${fmtDate(dd.date)}${dd.next ? ' · next day, closed by the same reading' : ''}</div>
-    ${dd.rows.filter(r => r.moved).map(r => `<div class="row cs-r ${r.loss ? (Math.abs(r.b ?? 99) < 1 ? 'good' : Math.abs(r.b ?? 99) < 2 ? 'warn' : 'bad') : ''}"><span>${esc(r.lab)}${r.ref != null ? ` <small class="muted">(7-day ${r.ref.toFixed(0)})</small>` : ''}</span><span><span class="num">${v(r.a, r.dp, r.u)}</span><span class="arrow">→</span><b class="num">${v(r.b, r.dp, r.u)}</b></span></div>`).join('') || '<div class="small muted">Nothing else moves.</div>'}`).join('')}</div>`;
+    ${dd.rows.filter(r => r.moved).map(r => `<div class="row cs-r ${r.loss ? (Math.abs(r.b ?? 99) < LIM.lo ? 'good' : Math.abs(r.b ?? 99) < LIM.hi ? 'warn' : 'bad') : ''}"><span>${esc(r.lab)}${r.ref != null ? ` <small class="muted">(7-day ${r.ref.toFixed(0)})</small>` : ''}</span><span><span class="num">${v(r.a, r.dp, r.u)}</span><span class="arrow">→</span><b class="num">${v(r.b, r.dp, r.u)}</b></span></div>`).join('') || '<div class="small muted">Nothing else moves.</div>'}`).join('')}</div>`;
 }
 function preview(k, s) {
   const el = $('#impact'); if (!el) return;
@@ -402,7 +402,7 @@ function impact(x, l7) {
   const need = CHANNELS.filter(c => c.kind !== 'spare' && c.kind !== 'coupler'), have = need.filter(c => E.work[c.key] != null).length;
   if (!x || have < need.length) { el.innerHTML = `<p class="small muted">${!x ? 'The previous day must be entered first.' : `${have} of ${need.length} readings entered. The balance and loading appear when all are in.`}</p><div class="bar"><i style="width:${100 * have / need.length}%"></i></div>`; return; }
   const r = (lab, p, q, dp, u) => `<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span>${lab}</span><span>${arrow(p, q, dp, u)}</span></div>`;
-  const ok = l => l == null ? 'bad' : Math.abs(l) < 1 ? 'good' : Math.abs(l) < 2 ? 'warn' : 'bad';
+  const ok = l => l == null ? 'bad' : Math.abs(l) < LIM.lo ? 'good' : Math.abs(l) < LIM.hi ? 'warn' : 'bad';
   el.innerHTML = `<div class="small muted" style="margin-bottom:6px">${E.exists ? 'Saved → with your changes' : 'With the values entered'} · ${fmtDate(E.d)}</div>
    <div class="impact">${r('Substation loss', d0?.bal.SS.loss, x.bal.SS.loss, 2, ' %')}${r('400 kV bus loss', d0?.bal.B4.loss, x.bal.B4.loss, 2, ' %')}${r('220 kV bus loss', d0?.bal.B2.loss, x.bal.B2.loss, 2, ' %')}${r('ICT loss', d0?.ict.loss, x.ict.loss, 2, ' %')}
    ${r('Average loading', d0?.loadMW, x.loadMW, 0, ' MW')}${r('ICT-1 loading', d0?.ictPct[0], x.ictPct[0], 0, ' %')}${r('ICT-2 loading', d0?.ictPct[1], x.ictPct[1], 0, ' %')}</div>
@@ -449,7 +449,7 @@ function live(k, v) {
   if (v == null || Number.isNaN(v) || same(v, E.work[k])) { l.innerHTML = ''; if (E._imp) impact(...E._imp); return; }
   if (k === 'AUX') { const pv = E.ea.val(E.ea.prevDate(E.d), 'AUX', ov()); l.innerHTML = pv == null ? '' : `<span class="lv">Use ${fmt(v - pv, 0)} kWh since the last reading</span>`; return; }
   const cs = E.ea.changeSet(E.d, [{ k, v }], ov());
-  const chip = (r, nx) => { const cls = r.loss ? (Math.abs(r.b ?? 99) < 1 ? 'good' : Math.abs(r.b ?? 99) < 2 ? 'warn' : 'bad') : '';
+  const chip = (r, nx) => { const cls = r.loss ? (Math.abs(r.b ?? 99) < LIM.lo ? 'good' : Math.abs(r.b ?? 99) < LIM.hi ? 'warn' : 'bad') : '';
     return `<span class="lv ${cls}">${nx ? '<i>next day</i> ' : ''}${esc(r.lab.replace(' loss', ''))} <span class="num">${r.a == null ? '–' : r.a.toFixed(r.dp)}</span>→<b class="num">${r.b == null ? '–' : r.b.toFixed(r.dp)}</b>${r.u === '%' ? ' %' : ' ' + r.u}</span>`; };
   l.innerHTML = cs.days.map(dd => dd.rows.filter(r => r.moved && (r.loss || (r.u === 'MW' && /average$/.test(r.lab)))).map(r => chip(r, dd.next)).join('')).join('');
   preview(k, { v, how: 'as typed' });

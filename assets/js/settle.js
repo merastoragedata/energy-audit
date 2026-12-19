@@ -1,7 +1,7 @@
 // Settlement plan: every change that would bring each day's balances back into the band,
 // worked out day by day in date order, with the effect on the day, the next day and the month.
 // Nothing is changed here. Each day opens in the editor, where the operator chooses and saves.
-import { fmt, fmtDate } from './engine.js';
+import { fmt, fmtDate, LIM } from './engine.js';
 import { CH } from './channels.js';
 import { $, esc, icon } from './ui.js';
 import { S } from './state.js';
@@ -11,7 +11,7 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const ymLabel = ym => `${MON[+ym.slice(5) - 1]} ${ym.slice(0, 4)}`;
 const reg = v => v == null ? '–' : String(Number.isInteger(v) ? v : +v.toFixed(2));
 const pc = v => v == null || !isFinite(v) ? '–' : v.toFixed(2) + ' %';
-const cls = v => v == null || !isFinite(v) ? 'bad' : Math.abs(v) < 1 ? 'good' : Math.abs(v) < 2 ? 'warn' : 'bad';
+const cls = v => v == null || !isFinite(v) ? 'bad' : Math.abs(v) < LIM.lo ? 'good' : Math.abs(v) < LIM.hi ? 'warn' : 'bad';
 const lastDay = ym => { const [y, m] = ym.split('-').map(Number); return `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`; };
 
 export function settlePage(main, arg) {

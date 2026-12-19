@@ -31,7 +31,7 @@
 - Operators edit last month and this month. Admin can edit any date.
 
 **Other pages**
-- **Review:** accept or reject flagged readings; days outside ±1 % with the assistant's explanation.
+- **Review:** accept or reject flagged readings; days outside ±1.5 % with the assistant's explanation.
 - **Monthly report:** SS & BUS LOSS summary, energy by bay, daily losses. Export to Excel, CSV and PDF (print).
 - **Interruptions register:** shows each bay's MW that day against its 7-day average.
 - **Outage planning:** request, approve or reject, mark completed.

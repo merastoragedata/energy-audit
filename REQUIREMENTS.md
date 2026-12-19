@@ -39,7 +39,7 @@ Draft 1, 17-Dec-2026. No code is written until this is approved.
 - Twin-circuit comparison: Girawali 1-2, Lonikand 1-2, Jeur 1-2, ICT 1-2.
 - **Loss calendar** for the month: each day coloured by substation loss; click a day to open it.
 - **Missing-date alert (top of the home page, red, cannot be hidden):** every date with no entry is listed with a remark, for example "12-Aug-2026 – not entered. Loss of this day is merged into 13-Aug-2026. Enter from the log book." It stays until the date is entered or the Admin records it as "no reading available" with a reason. Dates missing today: 12-Aug-2026, 14-Aug-2026, 13-Sep-2026, 25-Sep-2026, 21-Nov-2026.
-- Other banners: unverified values pending, a rollover expected soon, a day whose loss is 1 % or more without a reason recorded.
+- Other banners: unverified values pending, a rollover expected soon, a day whose loss is 1.5 % or more without a reason recorded.
 - Space reserved on the home page for the coming modules: today's interruptions, outages planned for the next 7 days.
 
 ### 3. Reading entry
@@ -63,7 +63,7 @@ Draft 1, 17-Dec-2026. No code is written until this is approved.
   3. Same day energy balance (substation, 400 kV bus, 220 kV bus) at the average loss (substation about 0.31 %).
   4. Neighbouring days only as a last resort, marked "estimate".
   If an estimate matches a typing pattern of the typed value, that pattern is shown first, with the exact digits.
-- **Days with loss under 1 % are not flagged for correction.** They are only shown on the dashboard.
+- **Days with loss under 1.5 % are not flagged for correction.** They are only shown on the dashboard.
 - If the 400 kV side balances but the 220 kV side does not and the two-day total is normal, the portal says "reading-time difference between panels" and suggests no change.
 - Nothing is changed automatically. The operator taps an option, which fills the field, or keeps the value with a reason.
 - Comparison is always against the last **good** reading.

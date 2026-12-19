@@ -18,3 +18,6 @@ Code.gs carries SERVICE_VERSION and returns it with the data. When it is older t
 
 ## 36. Several rows for one date
 The portal scores every row of that date: substation loss away from its usual value (counted twice), 400 kV and 220 kV bus losses, on that day and the next; +5 for each register that would run backwards; +0.5 for each blank reading. The first row is kept unless another scores clearly better (by more than 0.2). An admin can fix the choice for a date (setting pick.<date>); other users can choose on their own device. The sheet's MWh Data always reads the first row, so where the portal uses another row the date page says so and offers to copy that row's readings into the first row: the values appear for review and nothing is written until Save. Checked on 30-Nov-2026 (row 463 complete, row 464 holds two readings): row 463 is used in either order.
+
+## 37. Loss limit
+The loss limit is 1.5 %. A loss within ±1.5 % is green and needs no correction. From 1.5 % to 3 % it is yellow; at 3 % or more it is orange/red. "Days over the limit" counts days at 1.5 % or more. Every page, card, download and the review list reads the same two numbers (ignoreBelow 1.5, alertAbove 3). An admin can change them on the Admin page; a value saved there overrides these defaults.

@@ -1,7 +1,7 @@
 // Download: energy flow and loading. The day's and the month's energy flow drawn for paper, the loading of every
 // ICT and line on its rating (average from the energy audit, maximum from the register), and a yearly trend for each.
 import { S } from './state.js';
-import { fmtDate } from './engine.js';
+import { fmtDate, LIM } from './engine.js';
 import { MAXEL, bayFull, split2 } from './channels.js';
 import { esc } from './ui.js';
 import { C, nice, header, foot, xlsx, curveSeries, pointLabels } from './download.js';
@@ -14,7 +14,7 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const ymL = ym => `${MON[+ym.slice(5) - 1]} ${ym.slice(0, 4)}`;
 const ymS = ym => `${MON[+ym.slice(5) - 1]} ${ym.slice(2, 4)}`;
 const wd = d => new Date(d + 'T00:00').toLocaleDateString('en-GB', { weekday: 'long' });
-const lossCls = v => !ok(v) ? '' : Math.abs(v) < 1 ? 'g' : Math.abs(v) >= 2 ? 'r' : '';
+const lossCls = v => !ok(v) ? '' : Math.abs(v) < LIM.lo ? 'g' : Math.abs(v) >= LIM.hi ? 'r' : '';
 const EL = Object.fromEntries(MAXEL.map(e => [e.id, e]));
 const T = (x, y, s, st = '', a = 'middle') => `<text x="${x}" y="${y}" text-anchor="${a}" style="font-family:Arimo Rep,Arial,sans-serif;${st}">${esc(String(s))}</text>`;
 
@@ -58,7 +58,7 @@ function flowSVG(x) {
   for (const [k, y, col, lab] of [['B4', Y4, C.blue, '400 kV bus'], ['B2', Y2, C.vio, '220 kV bus']]) {
     const v = x.bal[k];
     s += `<rect x="20" y="${y - 5}" width="678" height="10" rx="5" fill="${col}"/>` + T(22, y - 10, lab, `font-size:11px;font-weight:700;fill:${col}`, 'start')
-      + T(696, k === 'B4' ? y + 20 : y - 10, `loss ${f(v.loss)} % · ${f(v.lossMU, 3)} MU`, `font-size:10px;font-weight:700;fill:${Math.abs(v.loss) >= 2 ? C.bad : Math.abs(v.loss) < 1 ? C.good : C.ink2}`, 'end');
+      + T(696, k === 'B4' ? y + 20 : y - 10, `loss ${f(v.loss)} % · ${f(v.lossMU, 3)} MU`, `font-size:10px;font-weight:700;fill:${Math.abs(v.loss) >= LIM.hi ? C.bad : Math.abs(v.loss) < LIM.lo ? C.good : C.ink2}`, 'end');
   }
   return s + '</svg>';
 }

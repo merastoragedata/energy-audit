@@ -2,11 +2,12 @@
 // four findings picked from the data, loss health against the band, a loading league,
 // where the energy comes from and goes to, and a card for every element.
 import { esc, icon } from './ui.js';
+import { LIM } from './engine.js';
 import { spark } from './chart.js';
 
 const ok = v => v != null && Number.isFinite(v);
 const f = (v, dp = 2) => ok(v) ? v.toFixed(dp) : '–';
-const sevL = l => !ok(l) ? '' : Math.abs(l) < 1 ? 'good' : Math.abs(l) < 2 ? 'warn' : 'bad';
+const sevL = l => !ok(l) ? '' : Math.abs(l) < LIM.lo ? 'good' : Math.abs(l) < LIM.hi ? 'warn' : 'bad';
 const sevP = p => !ok(p) ? '' : p > 90 ? 'bad' : p > 70 ? 'warn' : 'good';
 const PAL = ['#0ea5a4', '#2563eb', '#16a34a', '#ca8a04', '#ea580c', '#0891b2', '#65a30d', '#d97706', '#0284c7', '#4d7c0f'];
 
@@ -33,7 +34,7 @@ export function hubHTML(c) {
   const lossy = ['b4', 'b2', 'ict1', 'ict2'].filter(i => ok(sum[i].loss)).sort((p, q) => Math.abs(sum[q].loss) - Math.abs(sum[p].loss))[0];
   const bays = ENT.filter(e => e.kind === 'bay');
   const mover = pv ? bays.filter(e => ok(sum[e.id].med) && ok(pv[e.id].med) && pv[e.id].med > 5).map(e => ({ e, d: 100 * (sum[e.id].med - pv[e.id].med) / pv[e.id].med })).sort((p, q) => Math.abs(q.d) - Math.abs(p.d))[0] : null;
-  const L = ss.loss, word = !ok(L) ? 'not worked out yet' : Math.abs(L) < 1 ? 'within the normal band' : Math.abs(L) < 2 ? 'a little above normal' : 'well above normal';
+  const L = ss.loss, word = !ok(L) ? 'not worked out yet' : Math.abs(L) < LIM.lo ? 'within the normal band' : Math.abs(L) < LIM.hi ? 'a little above normal' : 'well above normal';
 
   // the headline
   const ringFr = ok(L) ? Math.min(1, Math.abs(L) / 3) : 0, C = 2 * Math.PI * 54;
