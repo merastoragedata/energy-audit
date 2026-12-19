@@ -187,8 +187,8 @@ export async function adminPage(main) {
   `<div class="grid g2" style="margin-bottom:16px"><section class="card"><h3>${icon('users')} Users<span class="sp"></span><button class="btn sm" id="nu">${icon('plus')} Add user</button></h3><div id="users"><div class="skeleton" style="height:120px"></div></div></section>
    <section class="card"><h3>${icon('cog')} Audit settings</h3><form id="fs" class="grid g2">${SET.map(([k, l]) => `<label class="f">${l}<input class="num" name="${k}" value="${s[k]}"></label>`).join('')}
      <div class="row" style="grid-column:1/-1;justify-content:flex-end"><button class="btn pri">Save settings</button></div></form></section></div>
-  <section class="card" style="margin-bottom:16px"><h3>${icon('bolt')} Data service</h3><div class="row"><input id="url" style="flex:1;min-width:260px" value="${esc(store.url)}" placeholder="Apps Script web app URL"><button class="btn" id="su">Save URL</button></div>
-    <p class="small muted">Writing to: <b>${store.demo ? 'demo data in this browser' : esc(S.target)}</b>. The URL is kept in this browser only. Set TARGET_SHEET in Script properties to write to a copy during a trial.</p></section>
+  <section class="card" style="margin-bottom:16px"><h3>${icon('bolt')} Data service</h3>
+    <p class="small muted">${store.demo ? 'Demo data in this browser.' : `Connected. The link is kept in the database (Supabase, table kea_config) and reaches every device by itself. Writing to: <b>${esc(S.target)}</b>.`} After a new Apps Script deployment with a new link, change it there.</p></section>
   ${store.demo ? '' : `<section class="card" style="margin-bottom:16px"><h3>${icon('lock')} What the portal shows and where changes go</h3>
     <label class="row" style="gap:10px;margin:6px 0"><input type="checkbox" id="mo" ${store.original ? 'checked' : ''}> <span><b>Original data.</b> Read the readings as they were before the portal's corrections${S.original ? ` (from the untouched copy "${esc(S.original)}")` : ''}. Days added since come from the live tab.</span></label>
     <label class="row" style="gap:10px;margin:6px 0"><input type="checkbox" id="ml" ${store.localOnly ? 'checked' : ''}> <span><b>Keep changes in this browser.</b> Saves, interruptions, settings and maximum loading stay on this device; the Google Sheet is not written.</span></label>
@@ -199,7 +199,6 @@ export async function adminPage(main) {
     $('#ml').onchange = async e => { if (!e.target.checked && !confirm(`Write to the Google Sheet?\n\nFrom now on, saves from this browser go to the sheet. The ${journal.get().length} change(s) kept on this device are not sent; they stay here until discarded.`)) { e.target.checked = true; return; } store.localOnly = e.target.checked; await reload(); route(); };
     $('#mx').onclick = async () => { if (!confirm('Discard the changes kept on this device? The portal goes back to the readings in the sheet.')) return; journal.clear(); await reload(); route(); };
   }
-  $('#su').onclick = () => { store.url = $('#url').value.trim(); toast('Saved. Sign in again to use it.', 'good'); };
   $('#fs').onsubmit = async e => { e.preventDefault(); const v = Object.fromEntries([...new FormData(e.target)].map(([k, x]) => [k, +x]));
     if (Object.values(v).some(x => !Number.isFinite(x))) return toast('Every setting must be a number.', 'bad');
     try { await api.run('saveSettings', { settings: v }); toast('Settings saved.', 'good'); await reload(); } catch (err) { toast(err.message, 'bad'); } };

@@ -73,20 +73,16 @@ function loginPage(msg) {
       <div class="hint" id="lmsg" role="alert" style="color:var(--bad)">${esc(msg || '')}</div>
       <label class="chk" style="display:flex;align-items:center;gap:8px;margin:2px 0 4px;cursor:pointer"><input type="checkbox" name="remember" ${store.remember || localStorage.getItem('kea.rememberPick') === '1' ? 'checked' : ''} style="width:18px;height:18px"> Remember me on this device (30 days)</label>
       <button class="btn pri" type="submit">Sign in</button>
-      <details id="svcbox" hidden><summary class="hint" style="cursor:pointer">Data service (not connected yet)</summary>
-        <label class="f" style="margin-top:8px">Web app URL from Apps Script<input name="url" value="${esc(store.url)}" placeholder="https://script.google.com/macros/s/…/exec"></label>
-        <div class="hint">Kept in this browser only. See DEPLOY.md.</div></details>
       <div class="row" style="justify-content:space-between"><span class="hint">No service yet?</span><button class="btn ai sm" type="button" id="demo">${icon('spark')} Explore with demo data</button></div>
     </form></div></main>`;
   const f = $('#lf');
   // the service link comes from Supabase; the box to paste it shows only if that fails and none is saved
-  serviceUrl().then(u => { const bx = $('#svcbox'); if (bx && !u) { bx.hidden = false; bx.open = true; } });
+  serviceUrl();   // the data service link comes from the database
   f.onsubmit = async e => {
     e.preventDefault(); const fd = new FormData(f);
-    if (!$('#svcbox').hidden && fd.get('url')) store.url = String(fd.get('url')).trim();
     const b = f.querySelector('button[type=submit]'); b.disabled = true; b.textContent = 'Signing in…';
     if (!store.url) await serviceUrl();
-    if (!store.url) { $('#svcbox').hidden = false; $('#svcbox').open = true; $('#lmsg').textContent = 'Could not find the data service. Check the internet connection, or paste the link below.'; b.disabled = false; b.textContent = 'Sign in'; return; }
+    if (!store.url) { $('#lmsg').textContent = 'Cannot reach the data service. Check the internet connection and try again.'; b.disabled = false; b.textContent = 'Sign in'; return; }
     const rem = !!fd.get('remember'); localStorage.setItem('kea.rememberPick', rem ? '1' : '0');
     try { await api.login(String(fd.get('name')).trim(), String(fd.get('pin')), false, rem); boot(); }
     catch (err) { $('#lmsg').textContent = err.message; b.disabled = false; b.textContent = 'Sign in'; }

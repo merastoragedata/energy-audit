@@ -14,7 +14,7 @@ The browser talks only to the data service. Its `/exec` link is kept in **Supaba
 - Table `kea_config`, row `key` = `service_url`, `value` = the `/exec` link. Anyone can read that one row; nobody can change it except from the Supabase dashboard. Only a `https://script.google.com/macros/s/…/exec` link is accepted.
 - Set or change it: Supabase dashboard → **Table Editor → kea_config → Insert row** (or edit the row). After a new Apps Script deployment with a new link, change it here; every device picks it up at the next visit.
 - Another Supabase project: change `url` and `key` in `assets/js/config.js` (Project Settings → API: project URL and publishable key), and create the table there with `supabase/kea_config.sql`.
-- If Supabase cannot be reached and the browser has no saved link, the sign-in page shows a box to paste it.
+- The sign-in page has no link box: the link comes only from the database. If Supabase cannot be reached, a browser that signed in before uses the link it used last.
 
 ### Remember me
 
