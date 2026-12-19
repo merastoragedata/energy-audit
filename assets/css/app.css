@@ -3,7 +3,7 @@
    Style: Aurora UI + Glassmorphism (UI UX Pro Max: real-time operations dashboard)
    Type: Fira Sans (UI) / Fira Code (numbers). Motion: 300–450 ms stagger, 12–24 s ambient loops. */
 :root{
-  --bg:#060A14;--bg-2:#0A1122;--ink:#EEF3FA;--ink-2:#C3CEDF;--muted:#8D9BB3;--faint:#5D6B85;
+  --bg:#060A14;--bg-2:#0A1122;--ink:#EEF3FA;--ink-2:#C3CEDF;--muted:#AAB6CA;--faint:#8794AD;
   --glass:rgba(17,26,46,.58);--glass-2:rgba(22,33,58,.72);--glass-hi:rgba(255,255,255,.06);--line:rgba(148,170,210,.14);--line-2:rgba(148,170,210,.26);
   --primary:#2DD4BF;--primary-ink:#04201D;--primary-soft:rgba(45,212,191,.12);
   --a1:#2DD4BF;--a2:#818CF8;--a3:#38BDF8;--a4:#F0ABFC;--amber:#FBBF24;
@@ -16,7 +16,7 @@
   color-scheme:dark;
 }
 [data-theme=light]{
-  --bg:#EEF2F8;--bg-2:#E6ECF5;--ink:#0B1324;--ink-2:#2B3850;--muted:#5B6A84;--faint:#8A97AE;
+  --bg:#EEF2F8;--bg-2:#E6ECF5;--ink:#0B1324;--ink-2:#2B3850;--muted:#3F4C64;--faint:#5E6B82;
   --glass:rgba(255,255,255,.62);--glass-2:rgba(255,255,255,.82);--glass-hi:rgba(255,255,255,.7);--line:rgba(15,30,60,.09);--line-2:rgba(15,30,60,.16);
   --primary:#0F766E;--primary-ink:#FFFFFF;--primary-soft:rgba(15,118,110,.10);
   --a1:#14B8A6;--a2:#6366F1;--a3:#0EA5E9;--a4:#D946EF;
@@ -56,7 +56,7 @@ a{color:var(--a3);text-decoration:none}a:hover{text-decoration:underline}
 .brand .logo{width:40px;height:40px;border-radius:13px;display:grid;place-items:center;color:#fff;background:conic-gradient(from 210deg,var(--a1),var(--a2),var(--a3),var(--a1));box-shadow:0 10px 30px -8px color-mix(in srgb,var(--a2) 70%,transparent),inset 0 0 0 1px rgba(255,255,255,.25);position:relative;overflow:hidden}
 .brand .logo::after{content:"";position:absolute;inset:-40%;background:linear-gradient(115deg,transparent 40%,rgba(255,255,255,.55) 50%,transparent 60%);animation:glint 6s var(--ease) infinite}
 @keyframes glint{0%,70%{transform:translateX(-60%)}100%{transform:translateX(60%)}}
-.brand b{display:block;font-size:17px;letter-spacing:.01em}.brand small{color:var(--muted);font-size:15px}
+.brand b{display:block;font-size:17px;letter-spacing:.01em}.brand small{color:var(--muted);font-size:15px;font-style:italic}
 .nav{position:relative;display:grid;gap:2px}
 .nav .ind{position:absolute;top:0;left:0;right:0;height:42px;border-radius:12px;background:linear-gradient(90deg,color-mix(in srgb,var(--a1) 22%,transparent),color-mix(in srgb,var(--a2) 12%,transparent));border:1px solid color-mix(in srgb,var(--a1) 30%,transparent);transition:transform var(--t-slow) var(--spring),opacity var(--t);pointer-events:none;opacity:0}
 .nav a{position:relative;z-index:1;display:flex;align-items:center;gap:11px;height:42px;padding:0 12px;border-radius:12px;color:var(--ink-2);font-weight:500;font-size:15.5px;transition:color var(--t-fast),background var(--t-fast)}
@@ -69,7 +69,7 @@ a{color:var(--a3);text-decoration:none}a:hover{text-decoration:underline}
 .main{min-width:0;padding:22px clamp(16px,2.6vw,40px) 64px 10px;view-transition-name:main}
 .top{display:flex;align-items:center;gap:12px;margin:6px 0 22px;flex-wrap:wrap}
 .top h1{font-size:29px;margin:0;font-weight:600;letter-spacing:-.02em;background:linear-gradient(100deg,var(--ink) 30%,color-mix(in srgb,var(--a1) 70%,var(--ink)));-webkit-background-clip:text;background-clip:text;color:transparent}
-.top .sub{color:var(--muted);font-size:15px}
+.top .sub{color:var(--muted);font-size:15px;font-style:italic}
 .top .sp,.sp{flex:1}
 .pill{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 12px;border-radius:99px;font-size:15px;border:1px solid var(--line);background:var(--glass);backdrop-filter:var(--blur);color:var(--ink-2)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--good);box-shadow:0 0 0 0 rgba(74,222,128,.6);animation:breathe 2.8s var(--ease) infinite}
@@ -108,8 +108,8 @@ label.f{display:grid;gap:6px;font-size:15px;color:var(--ink-2);font-weight:500}
 .kpi{overflow:hidden}
 .kpi .lab{font-size:14px;color:var(--muted);display:flex;align-items:center;gap:7px;text-transform:uppercase;letter-spacing:.08em}
 .kpi .val{font:600 34px/1.1 var(--mono);letter-spacing:-.03em;margin:10px 0 4px}
-.kpi .val small{font-size:15.5px;color:var(--muted);font-weight:500;letter-spacing:0}
-.kpi .foot{font-size:15px;color:var(--muted)}
+.kpi .val small{font-size:15.5px;color:var(--muted);font-weight:500;letter-spacing:0;font-style:italic}
+.kpi .foot{font-size:15px;color:var(--muted);font-style:italic}
 .kpi.good .val{color:var(--good)}.kpi.warn .val{color:var(--warn)}.kpi.bad .val{color:var(--bad)}
 .kpi .spark{margin:10px -20px -18px;display:block}
 .status{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;font-size:15px;font-weight:500;white-space:nowrap}
@@ -130,7 +130,7 @@ label.f{display:grid;gap:6px;font-size:15px;color:var(--ink-2);font-weight:500}
 .ring svg{width:100%;max-width:250px;height:auto;filter:drop-shadow(0 0 30px color-mix(in srgb,var(--a1) 35%,transparent))}
 .ring .c{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
 .ring .c b{font:600 44px/1 var(--mono);letter-spacing:-.04em}
-.ring .c span{color:var(--muted);font-size:15px;margin-top:6px}
+.ring .c span{color:var(--muted);font-size:15px;margin-top:6px;font-style:italic}
 .ring .trk{stroke:var(--glass-hi);fill:none}
 .ring .arc{fill:none;stroke-linecap:round;transition:stroke-dashoffset 1.6s var(--ease-out)}
 .ring .orbit{fill:none;stroke:url(#rg2);stroke-width:1;stroke-dasharray:2 7;opacity:.6;transform-origin:50% 50%;animation:spin 40s linear infinite}
@@ -149,7 +149,7 @@ label.f{display:grid;gap:6px;font-size:15px;color:var(--ink-2);font-weight:500}
 .flow .node:hover .lk{opacity:.5}
 .flow .halo{animation:halo 3.2s var(--ease) infinite;transform-box:fill-box;transform-origin:center}
 @keyframes halo{0%,100%{opacity:.35}50%{opacity:.85}}
-.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:15px;color:var(--muted)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:15px;color:var(--muted);font-style:italic}
 .legend i{display:inline-block;width:18px;height:3px;border-radius:3px;margin-right:6px;vertical-align:middle}
 
 /* ---------- area chart ---------- */
@@ -236,9 +236,9 @@ label.f{display:grid;gap:6px;font-size:15px;color:var(--ink-2);font-weight:500}
 .field.changed{border-color:color-mix(in srgb,var(--a2) 55%,transparent);background:linear-gradient(90deg,color-mix(in srgb,var(--a2) 10%,var(--glass)),var(--glass))}
 .field.flag-bad{border-color:color-mix(in srgb,var(--bad) 50%,transparent);box-shadow:inset 3px 0 0 var(--bad)}
 .field.flag-warn{border-color:color-mix(in srgb,var(--warn) 45%,transparent);box-shadow:inset 3px 0 0 var(--warn)}
-.field .nm{font-weight:500;font-size:15.5px}.field .nm small{display:block;color:var(--faint);font-weight:400;font-size:15px}
+.field .nm{font-weight:500;font-size:15.5px}.field .nm small{display:block;color:var(--faint);font-weight:400;font-size:15px;font-style:italic}
 .field input{width:100%;text-align:right;font-family:var(--mono);font-size:17px}
-.field .calc{font-size:15px;color:var(--muted);text-align:right;line-height:1.45}
+.field .calc{font-size:15px;color:var(--muted);text-align:right;line-height:1.45;font-style:italic}
 .field .calc b{color:var(--ink);font:600 14px var(--mono)}
 .field .msgs{font-size:15px;display:grid;gap:6px}
 .field .msgs .m{display:flex;gap:7px;align-items:flex-start;color:var(--ink-2)}
@@ -248,13 +248,13 @@ label.f{display:grid;gap:6px;font-size:15px;color:var(--ink-2);font-weight:500}
 .sug:hover{transform:translateY(-2px);box-shadow:0 10px 24px -12px color-mix(in srgb,var(--a2) 80%,transparent)}
 .sug:hover::after{transform:translateX(100%)}
 .sug b{font:600 13px var(--mono)}.sug .icon{color:var(--a1);width:16px;height:16px}
-.sug .eff{color:var(--muted)}
+.sug .eff{color:var(--muted);font-style:italic}
 .tools{display:flex;gap:4px}
 .impact .row{display:flex;justify-content:space-between;align-items:baseline;padding:8px 0;border-bottom:1px dashed var(--line);font-size:15px;gap:10px}
 .impact .row:last-child{border-bottom:0}
-.impact .arrow{color:var(--faint);margin:0 6px}
+.impact .arrow{color:var(--faint);margin:0 6px;font-style:italic}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:16px;position:sticky;top:10px;z-index:5;padding:10px;border-radius:18px;background:var(--glass-2);backdrop-filter:var(--blur);border:1px solid var(--line);box-shadow:var(--shadow-lg)}
-.kbd{font:500 11px var(--mono);padding:1px 6px;border-radius:6px;border:1px solid var(--line-2);color:var(--muted);background:var(--glass-hi)}
+.kbd{font:500 11px var(--mono);padding:1px 6px;border-radius:6px;border:1px solid var(--line-2);color:var(--muted);background:var(--glass-hi);font-style:italic}
 .tbl.intr td{padding:6px 8px}.tbl.intr select,.tbl.intr input{min-height:34px;padding:4px 9px;font-size:15px}.tbl.intr input[type=time]{width:112px}
 
 /* ---------- login ---------- */
@@ -265,9 +265,9 @@ label.f{display:grid;gap:6px;font-size:15px;color:var(--ink-2);font-weight:500}
 .login .pitch .flow{margin-top:26px;opacity:.95}
 .login .box{width:min(430px,100%);padding:30px;justify-self:center}
 .login .box h2{font-size:24.5px;margin:0 0 4px}
-.login .box p{color:var(--muted);margin:0 0 20px;font-size:15.5px}
+.login .box p{color:var(--muted);margin:0 0 20px;font-size:15.5px;font-style:italic}
 .login form{display:grid;gap:14px}
-.hint{font-size:15px;color:var(--muted)}
+.hint{font-size:15px;color:var(--muted);font-style:italic}
 details summary{list-style:none}details summary::-webkit-details-marker{display:none}
 
 /* ---------- motion ---------- */
@@ -297,8 +297,8 @@ details summary{list-style:none}details summary::-webkit-details-marker{display:
 .cmdk .opt .icon{color:var(--a1)}
 .cmdk .opt:hover,.cmdk .opt.on{background:linear-gradient(90deg,color-mix(in srgb,var(--a1) 16%,transparent),transparent)}
 
-.empty{padding:34px;text-align:center;color:var(--muted)}
-.muted{color:var(--muted)}.small{font-size:15px}.right{text-align:right}
+.empty{padding:34px;text-align:center;color:var(--muted);font-style:italic}
+.muted{color:var(--muted);font-style:italic}.small{font-size:15px}.right{text-align:right}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .menu-btn{display:none!important}
 
@@ -309,7 +309,7 @@ html[data-motion=off] *,html[data-motion=off] *::before,html[data-motion=off] *:
 
 /* ---------- segmented tabs and quick actions ---------- */
 .seg{display:inline-flex;gap:2px;padding:3px;border-radius:12px;background:var(--glass-hi);border:1px solid var(--line)}
-.seg button{all:unset;cursor:pointer;padding:6px 12px;border-radius:9px;font-size:15px;color:var(--muted);transition:background var(--t),color var(--t)}
+.seg button{all:unset;cursor:pointer;padding:6px 12px;border-radius:9px;font-size:15px;color:var(--muted);transition:background var(--t),color var(--t);font-style:italic}
 .seg button:hover{color:var(--ink)}
 .seg button[aria-selected=true]{background:linear-gradient(90deg,color-mix(in srgb,var(--a1) 26%,transparent),color-mix(in srgb,var(--a2) 18%,transparent));color:var(--ink)}
 .seg button:focus-visible{outline:2px solid var(--a1);outline-offset:2px}
@@ -317,7 +317,7 @@ html[data-motion=off] *,html[data-motion=off] *::before,html[data-motion=off] *:
 .stat3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:6px;width:100%}
 .stat3 div{text-align:center;padding:8px 4px;border-radius:12px;background:var(--glass-hi)}
 .stat3 b{display:block;font:600 16px var(--mono)}
-.stat3 span{font-size:15px;color:var(--muted)}
+.stat3 span{font-size:15px;color:var(--muted);font-style:italic}
 @media (max-width:860px){.hero h2{font-size:27px}.flow .wrap{overflow-x:auto}.flow svg[role=img]{min-width:640px}}
 .g2t{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
 @media (max-width:560px){.g2t{grid-template-columns:1fr}.stat3 b{font-size:15.5px}}
@@ -336,7 +336,7 @@ html[data-motion=off] *,html[data-motion=off] *::before,html[data-motion=off] *:
 .sld-canvas::before{content:"";position:absolute;inset:0;background-image:radial-gradient(color-mix(in srgb,var(--ink) 9%,transparent) 1px,transparent 1px);background-size:22px 22px;pointer-events:none;mask-image:linear-gradient(#000,transparent 120%)}
 .sld-canvas.drag{cursor:grabbing}
 .sld-canvas svg{position:relative;width:100%;height:100%;display:block}
-.sld-hint{position:absolute;right:12px;bottom:10px;font-size:15px;color:var(--muted);background:var(--glass);padding:4px 10px;border-radius:99px;border:1px solid var(--line);pointer-events:none}
+.sld-hint{position:absolute;right:12px;bottom:10px;font-size:15px;color:var(--muted);background:var(--glass);padding:4px 10px;border-radius:99px;border:1px solid var(--line);pointer-events:none;font-style:italic}
 .sld .v4{color:var(--v4)}.sld .v2{color:var(--v2)}.sld .v3{color:var(--v3)}
 .sld .c{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transition:stroke-width var(--t-fast),opacity var(--t)}
 .sld .c.v4c{stroke:var(--v4)}
@@ -392,7 +392,7 @@ html[data-motion=off] *,html[data-motion=off] *::before,html[data-motion=off] *:
 .sld-panel .eq .chip{font-family:var(--mono);font-size:15px}
 .sld-panel button.chip{cursor:pointer;font:inherit;font-size:15px}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:0;font-size:15px}
-.kv dt{color:var(--muted)}.kv dd{margin:0;text-align:right}
+.kv dt{color:var(--muted);font-style:italic}.kv dd{margin:0;text-align:right}
 .facts{display:grid;gap:12px}
 .facts div{display:grid;grid-template-columns:110px 1fr;gap:12px;font-size:15px}
 .facts b{color:var(--ink)}.facts span{color:var(--ink-2)}
@@ -479,14 +479,14 @@ table.xl td{padding:0 3px;overflow:visible;white-space:nowrap;line-height:1.15}
 .sd:hover i{opacity:.9;transform:scaleY(1.05)}
 .sd.on i{opacity:1;box-shadow:0 0 0 2px var(--ink),0 0 18px color-mix(in srgb,var(--a1) 60%,transparent)}
 .sd:focus-visible{outline:2px solid var(--a1);outline-offset:2px}
-.sd span{position:absolute;bottom:-20px;left:50%;transform:translateX(-50%);font-size:15px;color:var(--faint);white-space:nowrap}
+.sd span{position:absolute;bottom:-20px;left:50%;transform:translateX(-50%);font-size:15px;color:var(--faint);white-space:nowrap;font-style:italic}
 .scrub .axis{height:20px}
 @keyframes grow{from{transform:scaleY(0);opacity:0}}
 .kpi[data-k]{cursor:pointer;transition:transform var(--t-fast) var(--spring),box-shadow var(--t)}
 .kpi[data-k]:hover{transform:translateY(-3px);box-shadow:var(--shadow-lg)}
 .cset .cs-r{justify-content:space-between;flex-wrap:nowrap;gap:10px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:15px}
 .cset .cs-r.good b{color:var(--good)}.cset .cs-r.warn b{color:var(--warn)}.cset .cs-r.bad b{color:var(--bad)}
-.cset .arrow{margin:0 6px;color:var(--faint)}
+.cset .arrow{margin:0 6px;color:var(--faint);font-style:italic}
 /* monthly energy audit main sheet: a clear frame, ruled section bands and soft alternate rows */
 table.xl.xl-main{border:2px solid #0f172a}
 table.xl.xl-main tr.band>td{border-top:1.5px solid #0f172a!important;border-bottom:1px solid #334155!important;letter-spacing:.02em}

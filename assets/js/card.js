@@ -123,15 +123,19 @@ export function cardsPage(main, arg) {
       <select id="hmon" aria-label="Month">${months.map(x => `<option value="${x}" ${x === ym ? 'selected' : ''}>${ymLabel(x)}</option>`).join('')}</select>
       <a class="btn sm" ${ym < lastYm ? `href="#/cards/${ymShift(ym, 1)}"` : 'aria-disabled="true"'} aria-label="Next month">›</a>
       <a class="btn sm" href="#/report/${ym}">${icon('report')}<span>Monthly audit</span></a></div>`) + repSeg('cards') +
-    strip + ROWS.map(([title, ids, panel]) => `<section class="hub-g"><h2 class="hub-h">${esc(title)}</h2><div class="hub hub4">${ids.map(id => byId[id]).map(e => {
+    strip + ROWS.map(([title, ids, panel]) => `<section class="card rg"><header class="rg-h"><h2>${esc(title)}</h2></header>
+      <div class="rg-l" role="list"><div class="rg-r rg-hd" aria-hidden="true"><span>Element</span><span>Average</span><span>Loading on rating · average and peak</span><span>Loss / flow</span><span>Energy, MU</span><span>Last 60 days</span></div>${ids.map(id => byId[id]).map(e => {
       const { mw, I, O, loss, ap, pp, ck } = sum[e.id], net = I - O;
       const sv = recent.map(x => { const m = metric(e, x); return m ? (e.kind === 'bay' ? m.smw : m.mw) : null; });
-      return `<a class="card tile" href="#/card/${e.id}/${ym}" style="--c:${e.color}"><div class="t-n">${esc(e.name)}</div><div class="t-s">${esc(e.sub)}</div>
-        <div class="t-v"><b class="num">${f(mw, 0)}</b><small>MW avg</small>${loss != null ? `<span class="status ${Math.abs(loss) < 1 ? 'good' : Math.abs(loss) < 2 ? 'warn' : 'bad'}">${f(loss)} %</span>` : `<span class="status info">${net >= 0 ? 'net import' : 'net export'}</span>`}</div>
-        ${ok(ap) ? `<div class="t-load" title="Average loading on the rating${ok(pp) ? '; the mark is the month\'s maximum' : ''}"><div class="tl-bar"><i class="${pctCls(ap)}" style="width:${Math.min(100, ap).toFixed(1)}%"></i>${ok(pp) ? `<u class="${pctCls(pp)}" style="left:${Math.min(100, pp).toFixed(1)}%"></u>` : ''}</div>
-          <span class="small"><b>${f(ap, 0)} %</b> avg${ok(pp) ? ` · <b class="${pctCls(pp)}-t">${f(pp, 0)} %</b> peak` : ''}${ck === 'bad' || ck === 'warn' ? ` <span class="status warn">check</span>` : ''}</span></div>` : ''}
-        ${spark(sv, { color: e.color, h: 36 })}<div class="t-f small muted">${e.kind === 'bay' ? `${f(I, 3)} in · ${f(O, 3)} out MU` : `${f(I, 3)} → ${f(O, 3)} MU`}</div></a>`;
-    }).join('')}${panel ? panel(sum, ym) : ''}</div></section>`).join('');
+      return `<a class="rg-r" role="listitem" href="#/card/${e.id}/${ym}" style="--c:${e.color}">
+        <span class="rg-n"><i></i><span><b>${esc(e.name)}</b><small>${esc(e.sub)}</small></span></span>
+        <span class="rg-v"><b class="num">${f(mw, 0)}</b> <small>MW</small></span>
+        <span class="rg-ld">${ok(ap) ? `<span class="tl-bar" title="Average loading on the rating${ok(pp) ? '; the mark is the month\'s maximum' : ''}"><i style="width:${Math.min(100, ap).toFixed(1)}%"></i>${ok(pp) ? `<u style="left:${Math.min(100, pp).toFixed(1)}%"></u>` : ''}</span>
+          <span class="rg-lt"><b>${f(ap, 0)} %</b> avg${ok(pp) ? ` · <b class="${pctCls(pp)}-t">${f(pp, 0)} %</b> peak` : ''}${ck === 'bad' || ck === 'warn' ? ` <span class="status warn">check</span>` : ''}</span>` : '<span class="rg-lt muted">no rating</span>'}</span>
+        <span class="rg-s">${loss != null ? `<span class="status ${Math.abs(loss) < 1 ? 'good' : Math.abs(loss) < 2 ? 'warn' : 'bad'}">${f(loss)} % loss</span>` : `<span class="status info">${net >= 0 ? 'net import' : 'net export'}</span>`}</span>
+        <span class="rg-e num">${e.kind === 'bay' ? `${f(I, 3)} in<br>${f(O, 3)} out` : `${f(I, 3)} in<br>${f(O, 3)} out`}</span>
+        <span class="rg-sp">${spark(sv, { color: e.color, h: 34 })}</span></a>`;
+    }).join('')}</div>${panel ? `<div class="rg-x">${panel(sum, ym).replace(/class="card hp( span2)?"/, 'class="rg-p"')}</div>` : ''}</section>`).join('');
   $('#hmon').onchange = ev => { location.hash = '#/cards/' + ev.target.value; };
   addExport(main, { name: `Report-cards-${ym}`, footer: `Report cards · ${ymLabel(ym)} · 400 kV Karjat` });
 }

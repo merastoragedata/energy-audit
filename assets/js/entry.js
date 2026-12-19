@@ -77,7 +77,9 @@ function render(main) {
      <li>Same-day bus balance at the average loss</li><li>Outage hours entered below</li><li>Neighbouring days, last</li></ol>
      <p class="small muted" style="margin:8px 0 0">If a suggestion matches a typing slip of the typed value (one digit, a digit missing or extra, two digits swapped, decimal point), the exact digits are offered first. A value that would make a register run backwards on either day is never offered.</p></section></aside></div>`;
   const f = $('#fields');
-  f.innerHTML = GROUPS.map(([g, bays], gi) => `<div class="group" id="g-${gi}" data-g="${gi}" ${gi === 5 ? 'hidden' : ''}><header>${g}</header>${bays.flatMap(b => [b + 'I', b + 'E']).map(fieldHtml).join('')}</div>`).join('') + auxHtml() + intrHtml() +
+  // one card per section; inside it one row per bay, its import and export readings side by side
+  f.innerHTML = GROUPS.map(([g, bays], gi) => `<section class="group egrp card" id="g-${gi}" data-g="${gi}" ${gi === 5 ? 'hidden' : ''}><header class="eg-h"><i class="gd" data-gd2="${gi}"></i><h2>${g}</h2><span class="eg-n">${bays.length} bay${bays.length > 1 ? 's' : ''} · import and export</span></header>
+    ${bays.map(b => { const B = BAYS.find(x => x.bay === b) || { name: b }; return `<div class="ebay"><div class="eb-n"><b>${esc(B.name)}</b>${/^\d+$/.test(b) ? `<small>bay ${esc(b)}</small>` : ''}</div><div class="eb-f">${[b + 'I', b + 'E'].map(fieldHtml).join('')}</div></div>`; }).join('')}</section>`).join('') + auxHtml() + intrHtml() +
     `<div class="card" style="margin-top:12px"><label class="f">Note for this save (optional)<input id="note" placeholder="e.g. corrected from log book"></label></div>`;
   wire(main); refresh();
 }
@@ -95,7 +97,7 @@ function formBanner() {
 function fieldHtml(k) {
   const c = CH[k], v = E.work[k], help = formHelp(k);
   return `<div class="field" id="row-${k}" data-k="${k}">
-    <div class="nm">${esc(c.name)}<small>column ${colLetter(c.idx)}${E.exists ? ' · row ' + E.ent.first.row : ''}</small>${help ? `<small class="fh">${esc(help)}</small>` : ''}</div>
+    <div class="nm"><span class="io ${/I$/.test(k) ? 'i' : 'e'}">${/I$/.test(k) ? 'Import' : 'Export'}</span><small>column ${colLetter(c.idx)}${E.exists ? ' · row ' + E.ent.first.row : ''}</small>${help ? `<small class="fh">${esc(help)}</small>` : ''}</div>
     <input class="num" id="f-${k}" inputmode="decimal" autocomplete="off" value="${v == null ? '' : v}" aria-label="${esc(c.name)}" ${E.readonly ? 'readonly' : ''}>
     <div class="calc" id="c-${k}"></div><div class="live" id="l-${k}" aria-live="polite"></div><div class="msgs" id="m-${k}"></div><div class="tools" id="t-${k}"></div></div>`;
 }
@@ -254,7 +256,7 @@ function refresh(touched = []) {
   lb.className = 'ab-loss ' + (L == null ? '' : Math.abs(L) < 1 ? 'good' : Math.abs(L) < 2 ? 'warn' : 'bad');
   lb.innerHTML = `SS loss <b class="num">${L == null ? '–' : L.toFixed(2) + ' %'}</b>`;
   const sv = $('#save span'); if (sv) sv.textContent = n ? `Save ${n}` : 'Save';
-  GROUPS.slice(0, 5).forEach(([, bays], gi) => { const ks = bays.flatMap(b => [b + 'I', b + 'E']), dot = $(`[data-gd="${gi}"]`); if (!dot) return;
+  GROUPS.slice(0, 5).forEach(([, bays], gi) => { const ks = bays.flatMap(b => [b + 'I', b + 'E']), dot = $(`[data-gd="${gi}"]`), d2 = $(`[data-gd2="${gi}"]`); if (!dot) return; if (d2) queueMicrotask(() => { d2.className = dot.className; });
     dot.className = 'gd ' + (ks.some(k => (E.checks[k] || []).some(z => z.level === 'bad')) ? 'bad' : ks.some(k => (E.checks[k] || []).some(z => z.level === 'warn')) ? 'warn' : ks.every(k => E.work[k] != null) ? 'good' : ''); });
 }
 const pct = v => v == null ? '–' : v.toFixed(2) + ' %';

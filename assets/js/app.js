@@ -142,6 +142,9 @@ function wireTop() {
 
 // a solid line where the kind of row changes (400 kV, ICTs, 220 kV, buses, substation): read from the first cell
 const kindOf = t => /substation|\bss\b/i.test(t) ? 'ss' : /\bbus\b/i.test(t) && !/coupler/i.test(t) ? 'bus' : /ict/i.test(t) ? 'ict' : /400/.test(t) ? '400' : /220/.test(t) ? '220' : '';
+const FILL = '.ld>i,.lb2>b,.tl-bar>i,.mlbar>i,.mlb .tr>i,.mlb2>i';
+// a loading fill is painted with the whole green-to-red scale, shown up to its own width
+export function toneFills(root = document) { for (const el of root.querySelectorAll(FILL)) { const w = parseFloat(el.style.width); if (w > 0) el.style.backgroundSize = `${(10000 / Math.max(w, 1)).toFixed(1)}% 100%`; } }
 export function ruleTables(root = document) {
   for (const tb of root.querySelectorAll('.main table:not(.xl):not(.mx-hm) tbody')) {
     let prev = '';
@@ -149,7 +152,7 @@ export function ruleTables(root = document) {
       const k = kindOf(c.textContent || ''); tr.classList.toggle('tchg', !!(k && prev && k !== prev)); if (k) prev = k; }
   }
 }
-let ruleT = 0; const ruleObs = new MutationObserver(() => { clearTimeout(ruleT); ruleT = setTimeout(() => ruleTables(), 120); });
+let ruleT = 0; const ruleObs = new MutationObserver(() => { clearTimeout(ruleT); ruleT = setTimeout(() => { ruleTables(); toneFills(); }, 120); });
 export function route() {
   const [, page0 = 'home', ...rest] = location.hash.split('/'), arg = rest.join('/') || undefined;
   if (page0 === 'more' && $('#main')?.childElementCount) { history.replaceState(null, '', location.pathname + location.search + '#/' + (S.lastPage || 'home')); moreSheet(); return; }

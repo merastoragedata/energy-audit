@@ -255,3 +255,12 @@ Finds the smallest set of changes that settles all losses, considering every fac
 - Text in the pages is at least 15 px (graph axes 12.5 px), the size of the monthly audit page.
 - Portal tables: a frame, a solid line under the header, after the name column and where the kind of row changes (substation, buses, ICTs, 400 kV, 220 kV, group and total rows); dotted lines within a kind.
 - Sign-in: the Apps Script link is read from Supabase (table `kea_config`), so people sign in with name and PIN; Remember me keeps them signed in for 30 days.
+
+## 26. Readability and layout pass
+
+- Loading fills (ICT gauges, line bars, report-card bars) shade green → yellow → red with the fill; the colour at the bar's end matches its percentage.
+- Secondary (muted) text is darker and shown in italic, never in a light weight.
+- The maximum row in each element table is highlighted across the full row.
+- The maximum loading page uses the same text size as the monthly audit page or larger (17–18 px); side cards are compact.
+- Report cards: each section is one ruled list, one row per element (average MW, loading bar, loss/flow, energy in/out, last-60-day trend).
+- Enter readings: each group is one panel; each bay is one row with its Import and Export fields side by side. Flags, IDs and the save flow are unchanged.
