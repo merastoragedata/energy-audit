@@ -19,3 +19,7 @@ alter table public.kea_login_fail enable row level security;
 -- public.kea_epm_login(p_id text, p_hash text) returns jsonb: security definer, reads epm.users,
 -- matches id or name (case-insensitive) and pass_hash, status must be 'approved',
 -- 5 wrong tries lock the ID for 15 minutes. Execute granted to anon, authenticated.
+
+-- Shared account management (migration kea_epm_user_admin): table public.kea_sessions (token, uid, ph, expires; RLS, no client access).
+-- kea_epm_login(p_id, p_hash, p_days) now also returns a session token. A session is valid while the user exists, is approved
+-- and the password is unchanged. Admin-only: kea_users, kea_user_save, kea_user_delete. Any user: kea_change_password, kea_logout.

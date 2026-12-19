@@ -711,3 +711,8 @@ a.rg-r:hover,a.rg-r:focus-visible{background:color-mix(in srgb,var(--c,var(--a2)
 .eb-f>.field input{font-size:19px;min-height:46px;font-weight:600}
 @media (max-width:900px){.ebay{grid-template-columns:1fr}.eb-n{border-right:0;border-bottom:1px dotted var(--line-2);padding:10px 14px;flex-direction:row;align-items:baseline;gap:10px}
   .eb-f>.field{grid-template-columns:1fr 1fr!important;padding:10px 14px}}
+/* EPM accounts panel */
+.tbl.acc td{vertical-align:middle}.tbl.acc select{min-height:40px;font-size:15px;padding:4px 8px;border-radius:8px}
+.tbl.acc .mono{font-family:ui-monospace,Consolas,monospace}
+.loc-u summary{cursor:pointer;padding:6px 0;min-height:32px}
+.tbl-wrap{overflow-x:auto;max-width:100%}

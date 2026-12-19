@@ -47,7 +47,7 @@ function testSheet() {
 }
 
 function doGet() {
-  return json_({ ok: true, service: 'karjat-energy-audit', version: 'v3-epm', time: new Date().toISOString() });
+  return json_({ ok: true, service: 'karjat-energy-audit', version: 'v4-epm-users', time: new Date().toISOString() });
 }
 
 function doPost(e) {
@@ -118,7 +118,7 @@ function sign_(payload) {
   return Utilities.base64EncodeWebSafe(sig);
 }
 function token_(u, remember) {
-  var p = Utilities.base64EncodeWebSafe(JSON.stringify({ n: u.name, r: u.role, x: Date.now() + (remember ? REMEMBER_DAYS * 24 : TOKEN_HOURS) * 3600e3 }));
+  var p = Utilities.base64EncodeWebSafe(JSON.stringify({ n: u.name, r: u.role, s: u.sess || '', o: u.over || '', x: Date.now() + (remember ? REMEMBER_DAYS * 24 : TOKEN_HOURS) * 3600e3 }));
   return p + '.' + sign_(p);
 }
 function verify_(t) {
@@ -127,6 +127,17 @@ function verify_(t) {
   if (sign_(parts[0]) !== parts[1]) return null;
   var o = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(parts[0])).getDataAsString());
   if (o.x < Date.now()) return null;
+  if (o.s) {                // EPM account: follow removals, rejections, password and role changes made in either portal
+    var c = CacheService.getScriptCache(), key = 'ks' + o.s.slice(0, 48), v = c.get(key);
+    if (!v) {
+      var r = rpc_('kea_session_check', { p_session: o.s });
+      if (r.down) return { name: o.n, role: o.r };      // Supabase unreachable: keep working on the signed token
+      v = JSON.stringify(r); c.put(key, v, 120);
+    }
+    var live = JSON.parse(v);
+    if (!live.ok) return null;
+    return { name: live.name || o.n, role: o.o || EPM_ROLE[String(live.role).toLowerCase()] || 'Viewer' };
+  }
   return { name: o.n, role: o.r };
 }
 function iso_(d) { return Utilities.formatDate(d, ss_().getSpreadsheetTimeZone(), 'yyyy-MM-dd'); }
@@ -143,32 +154,34 @@ function epmHash_(p) {
   for (var i = 0; i < p.length; i++) { h = ((h << 5) - h) + p.charCodeAt(i); h |= 0; }
   return 'h' + Math.abs(h).toString(36);
 }
-function epmLogin_(id, pass) {
+function rpc_(fn, args) {
   try {
-    var r = UrlFetchApp.fetch(SUPA_URL + '/rest/v1/rpc/kea_epm_login', {
+    var r = UrlFetchApp.fetch(SUPA_URL + '/rest/v1/rpc/' + fn, {
       method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-      headers: { apikey: SUPA_KEY },
-      payload: JSON.stringify({ p_id: String(id), p_hash: epmHash_(String(pass)) })
+      headers: { apikey: SUPA_KEY }, payload: JSON.stringify(args)
     });
     if (r.getResponseCode() !== 200) return { ok: false, error: 'EPM sign-in service unavailable (' + r.getResponseCode() + ').', down: true };
     return JSON.parse(r.getContentText());
   } catch (e) { return { ok: false, error: 'EPM sign-in service unavailable.', down: true }; }
+}
+function epmLogin_(id, pass, remember) {
+  return rpc_('kea_epm_login', { p_id: String(id), p_hash: epmHash_(String(pass)), p_days: remember ? REMEMBER_DAYS : 1 });
 }
 
 function login_(name, pin, remember) {
   if (!name || !pin) return { ok: false, error: 'Enter user ID and password.' };
   var sh = tab_('users'), v = sh.getDataRange().getValues();
   if (!(v.length === 1 && name === prop_('ADMIN_NAME'))) {
-    var e = epmLogin_(name, pin);
+    var e = epmLogin_(name, pin, remember);
     if (e.ok) {
-      var u0 = { name: e.name, role: EPM_ROLE[String(e.role).toLowerCase()] || 'Viewer' };
+      var u0 = { name: e.name, role: EPM_ROLE[String(e.role).toLowerCase()] || 'Viewer', id: e.id, epmRole: e.role, sess: e.session };
       for (var j = 1; j < v.length; j++) {
         if (String(v[j][0]).toLowerCase() !== String(e.name).toLowerCase() && String(v[j][0]).toLowerCase() !== String(e.id).toLowerCase()) continue;
         if (v[j][4] !== true) return { ok: false, error: 'This user is disabled in the portal.' };
-        u0.role = v[j][1] || u0.role;
+        if (v[j][1]) { u0.role = v[j][1]; u0.over = v[j][1]; }
       }
       log_(u0, 'sign-in', '', 'EPM', '', u0.role, '');
-      return { ok: true, token: token_(u0, remember), user: u0 };
+      return { ok: true, token: token_(u0, remember), user: { name: u0.name, role: u0.role, id: u0.id, epmRole: u0.epmRole, sess: u0.sess } };
     }
     var local = false;
     for (var k = 1; k < v.length; k++) if (String(v[k][0]).toLowerCase() === String(name).toLowerCase()) local = true;

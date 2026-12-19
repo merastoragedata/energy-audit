@@ -82,6 +82,33 @@ export async function serviceUrl() {
   return store.url;   // offline or not set yet: the link this browser used last
 }
 
+// ----- EPM accounts (Supabase, shared with the EPM portal) -----
+/** The password fingerprint the EPM portal uses; both portals must compute it the same way. */
+export function epmHash(p) { let h = 0; for (let i = 0; i < p.length; i++) { h = ((h << 5) - h) + p.charCodeAt(i); h |= 0; } return 'h' + Math.abs(h).toString(36); }
+async function rpc(fn, args) {
+  let r;
+  try { r = await fetch(`${SUPABASE.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: SUPABASE.key, 'Content-Type': 'application/json' }, body: JSON.stringify(args) }); }
+  catch { throw new Error('Cannot reach the account service. Check the internet connection.'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) { const e = new Error(j.error || j.message || `Account service error (${r.status}).`); e.auth = !!j.auth; throw e; }
+  return j;
+}
+let DEMO_USERS = null;
+const demoUsers = () => DEMO_USERS ||= [{ id: 'admin', name: 'Admin', role: 'admin', status: 'approved' }, { id: 'operator', name: 'Operator', role: 'user', status: 'approved' }, { id: 'viewer1', name: 'Viewer One', role: 'viewer', status: 'approved' }, { id: 'newjoin', name: 'New Joinee', role: 'user', status: 'pending' }];
+export const account = {
+  /** True when the signed-in person has an EPM account this portal can manage. */
+  get linked() { return !!(store.user && (store.user.sess || store.demo)); },
+  get isEpmAdmin() { return store.demo ? store.user?.role === 'Admin' : store.user?.epmRole === 'admin'; },
+  async users() { if (store.demo) return demoUsers().map(u => ({ ...u })); return (await rpc('kea_users', { p_session: store.user.sess })).users; },
+  async save({ id, name = null, role = null, status = null, password = null }) {
+    if (store.demo) { const L = demoUsers(), u = L.find(x => x.id.toLowerCase() === String(id).toLowerCase());
+      if (u) Object.assign(u, ...[name && { name }, role && { role }, status && { status }].filter(Boolean)); else { if (!password) throw new Error('Set a password for the new user.'); L.push({ id, name: name || id, role: role || 'user', status: status || 'approved' }); } return; }
+    await rpc('kea_user_save', { p_session: store.user.sess, p_id: id, p_name: name, p_role: role, p_status: status, p_hash: password ? epmHash(password) : null });
+  },
+  async remove(id) { if (store.demo) { DEMO_USERS = demoUsers().filter(u => u.id !== id); return; } await rpc('kea_user_delete', { p_session: store.user.sess, p_id: id }); },
+  async changePassword(oldP, newP) { if (store.demo) return; await rpc('kea_change_password', { p_session: store.user.sess, p_old_hash: epmHash(oldP), p_new_hash: epmHash(newP) }); },
+};
+
 export const api = {
   async login(name, pin, useDemo, remember = false) {
     if (useDemo) { store.remember = false; store.demo = true; const role = /engineer/i.test(name) ? 'Engineer' : /operator/i.test(name) ? 'Operator' : 'Admin'; store.user = { name: name || 'Admin', role }; store.token = 'demo'; return store.user; }
@@ -89,7 +116,7 @@ export const api = {
     store.remember = false; store.token = ''; store.user = null;
     const j = await call('login', { name, pin, remember: !!remember }); store.remember = !!remember; store.token = j.token; store.user = j.user; store.lastName = name; return j.user;
   },
-  logout() { store.token = ''; store.user = null; store.remember = false; sessionStorage.removeItem('kea.demoDb'); },
+  logout() { const sess = store.user?.sess; if (sess && !store.demo) rpc('kea_logout', { p_session: sess }).catch(() => {}); store.token = ''; store.user = null; store.remember = false; sessionStorage.removeItem('kea.demoDb'); },
   run(action, body = {}) { return store.demo ? demo.handle(action, body) : store.localOnly ? local(action, body) : call(action, body); },
 };
 

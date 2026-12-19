@@ -7,6 +7,7 @@ import { S, isStaff, isAdmin, today } from './state.js';
 import { top, reload, route, repSeg } from './app.js';
 import { loadReport, fillReport, sheetHTML, reportXLSX, sheetsPDF, TAB_ORDER, TAB_LABEL, monthName, VIEW, saveView } from './report.js';
 import { saveFile } from './pdf.js';
+import { epmUsersPanel } from './accounts.js';
 
 const bayName = b => BAYS.find(x => x.bay === b)?.name || b;
 const status = s => `<span class="status ${s === 'Open' || s === 'Requested' ? 'warn' : s === 'Accepted' || s === 'Approved' || s === 'Completed' ? 'good' : s === 'Rejected' ? 'bad' : 'info'}">${esc(s)}</span>`;
@@ -184,7 +185,10 @@ export async function adminPage(main) {
   const s = { ...DEFAULTS, ...S.settings };
   const SET = [['ssAvgLoss', 'Substation loss before any readings, %'], ['b4AvgLoss', '400 kV bus loss before any readings, %'], ['b2AvgLoss', '220 kV bus loss before any readings, %'], ['ignoreBelow', 'Ignore days with loss under, %'], ['alertAbove', 'Alert above, %'], ['ictRatingMVA', 'ICT rating, MVA'], ['pf', 'Power factor for ICT loading'], ['rollover', 'Meter rollover constant'], ['ratingA400', 'Line rating, 400 kV Girawali / Lonikand, A'], ['ratingA220', 'Line rating, 220 kV lines, A']];
   main.innerHTML = top('Admin', 'Users, settings, data service and the change log') +
-  `<div class="grid g2" style="margin-bottom:16px"><section class="card"><h3>${icon('users')} Users<span class="sp"></span><button class="btn sm" id="nu">${icon('plus')} Add user</button></h3><div id="users"><div class="skeleton" style="height:120px"></div></div></section>
+  `<div class="grid g2" style="margin-bottom:16px"><section class="card" style="grid-column:1/-1;min-width:0"><h3>${icon('users')} Users<span class="sp"></span><button class="btn sm" id="nu">${icon('plus')} Add user</button></h3><div id="epmu"></div>
+     <details class="loc-u" style="margin-top:12px"><summary class="small"><b>Portal-only PINs and role overrides</b> <span class="muted">(Engineer role, backup sign-in)</span></summary>
+     <div class="row" style="margin:8px 0"><span class="small muted">A row with the same name as an EPM user sets their role here; disabling it blocks them here only.</span><span class="sp"></span><button class="btn sm" id="nu2">${icon('plus')} Add</button></div>
+     <div id="users"><div class="skeleton" style="height:120px"></div></div></details></section>
    <section class="card"><h3>${icon('cog')} Audit settings</h3><form id="fs" class="grid g2">${SET.map(([k, l]) => `<label class="f">${l}<input class="num" name="${k}" value="${s[k]}"></label>`).join('')}
      <div class="row" style="grid-column:1/-1;justify-content:flex-end"><button class="btn pri">Save settings</button></div></form></section></div>
   <section class="card" style="margin-bottom:16px"><h3>${icon('bolt')} Data service</h3>
@@ -202,7 +206,8 @@ export async function adminPage(main) {
   $('#fs').onsubmit = async e => { e.preventDefault(); const v = Object.fromEntries([...new FormData(e.target)].map(([k, x]) => [k, +x]));
     if (Object.values(v).some(x => !Number.isFinite(x))) return toast('Every setting must be a number.', 'bad');
     try { await api.run('saveSettings', { settings: v }); toast('Settings saved.', 'good'); await reload(); } catch (err) { toast(err.message, 'bad'); } };
-  $('#nu').onclick = () => userForm();
+  $('#nu2').onclick = () => userForm();
+  epmUsersPanel($('#epmu'), $('#nu'));
   const users = async () => {
     const j = await api.run('users', { op: 'list' });
     $('#users').innerHTML = `<table class="tbl"><thead><tr><th>Name</th><th>Role</th><th>Active</th><th></th></tr></thead><tbody>${j.users.map(u => `<tr><td>${esc(u.name)}</td><td>${esc(u.role)}</td><td>${u.active ? status('Active') : status('Disabled')}</td>
