@@ -348,7 +348,7 @@ function refresh(touched = []) {
     $('#m-' + k).innerHTML = checks.map(z => `<div class="m"><span class="status ${z.level}">${z.level === 'bad' ? 'Check' : 'Note'}</span><span>${esc(z.text)}</span></div>`).join('') +
       (checks.length && v != null ? parHtml(k, x) : '') +
       (sugs.length && !E.readonly ? `<div class="sugs">${sugs.map((s, i) => sugChip(k, s, i)).join('')}</div>` : '') +
-      (changed && E.exists && !E.readonly ? `<input data-reason="${k}" placeholder="Reason for the change" value="${esc(E.reasons[k] || '')}" style="min-height:30px;font-size:15px">` : '');
+      '';
     $('#t-' + k).innerHTML = E.readonly ? '' :
       (changed && E.exists ? `<button class="btn ghost sm" data-act="revert" data-k="${k}" title="Put the saved value back" aria-label="Revert ${esc(c.name)}">${icon('revert')}</button>` : '') +
       (E.reapply[k] && !same(E.reapply[k].v, v) ? `<button class="btn ghost sm" data-act="reapply" data-k="${k}" title="Apply ${reg(E.reapply[k].v)} again" aria-label="Re-apply">${icon('redo')}</button>` : '');
@@ -418,7 +418,7 @@ function applyAll() {
     const better = Math.abs(e.d?.[bk] ?? 99) <= Math.abs(e.d0?.[bk] ?? 99) - 0.2 || s.exact;
     if (better && gain(e.d0?.[bk], e.d?.[bk]) && (!e.n || gain(e.n0?.[bk], e.n?.[bk]) || Math.abs(e.n[bk]) < 1)) ch.push({ k, from: E.work[k], to: s.v, reason: s.how });
   }
-  if (!ch.length) return toast('No suggestion improves the balance on its own. Choose one by hand, or save with a reason.');
+  if (!ch.length) return toast('No suggestion improves the balance on its own. Choose one by hand, or save as entered.');
   reviewSet(ch, 'suggestion');
 }
 function reviewSet(ch, what, done) {
@@ -464,7 +464,7 @@ function auxRefresh() {
   $('#c-AUX').innerHTML = v == null ? '<span class="muted">–</span>' : `<b>${r.inc == null ? '–' : fmt(r.inc, 0)}</b> kWh<br><span class="muted">normal ${r.typ == null ? '–' : fmt(r.typ, 0)} kWh/day</span>`;
   $('#m-AUX').innerHTML = r.checks.map(z => `<div class="m"><span class="status ${z.level}">Check</span><span>${esc(z.text)}</span></div>`).join('') +
     (E.sugs[k].length && !E.readonly ? `<div class="sugs">${E.sugs[k].map((s, i) => `<button class="sug" data-act="use" data-k="AUX" data-i="${i}" title="${esc(s.how)}">${s.exact ? icon('check') : icon('spark')}<b>${reg(s.v)}</b><span class="how">${esc(s.how)}</span></button>`).join('')}</div>` : '') +
-    (changed && E.exists && !E.readonly ? `<input data-reason="AUX" placeholder="Reason for the change" value="${esc(E.reasons.AUX || '')}" style="min-height:30px;font-size:15px">` : '');
+    '';
   $('#t-AUX').innerHTML = E.readonly || !(changed && E.exists) ? '' : `<button class="btn ghost sm" data-act="revert" data-k="AUX" title="Put the saved value back" aria-label="Revert">${icon('revert')}</button>`;
 }
 
@@ -493,8 +493,8 @@ async function save() {
   };
   if (!open.length) return go({});
   modal(`<h3>${icon('alert')} ${open.length} reading${open.length > 1 ? 's' : ''} still look${open.length > 1 ? '' : 's'} wrong</h3>
-    <p class="small muted">You can save them as entered. Give a reason for each; an engineer will review them in Review.</p>
-    <form id="fr" style="display:grid;gap:10px">${open.map(c => `<label class="f">${esc(c.name)} · ${reg(E.work[c.key])}<span class="small muted">${esc(E.checks[c.key].filter(z => z.level === 'bad').map(z => z.text).join('; '))}</span><input name="${c.key}" required placeholder="Reason, e.g. checked on panel twice"></label>`).join('')}
-    <div class="row" style="justify-content:flex-end"><button class="btn" type="button" data-close>Back to editing</button><button class="btn pri" type="submit">Save with reasons</button></div></form>`,
+    <p class="small muted">You can save them as entered. An engineer will review them in Reading check. A note is optional.</p>
+    <form id="fr" style="display:grid;gap:10px">${open.map(c => `<label class="f">${esc(c.name)} · ${reg(E.work[c.key])}<span class="small muted">${esc(E.checks[c.key].filter(z => z.level === 'bad').map(z => z.text).join('; '))}</span><input name="${c.key}" placeholder="Note (optional)"></label>`).join('')}
+    <div class="row" style="justify-content:flex-end"><button class="btn" type="button" data-close>Back to editing</button><button class="btn pri" type="submit">Save anyway</button></div></form>`,
     (card, close) => { $('#fr', card).onsubmit = e => { e.preventDefault(); const fd = new FormData(e.target); close(); go(Object.fromEntries(fd)); }; });
 }

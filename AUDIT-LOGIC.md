@@ -29,3 +29,10 @@ Where the maximum loading register has no row for an element and month, the page
 1. The workbook *Max Loading Info of ICTs and Lines* on Drive (Script property MAX_FILE_ID). The data service only reads it; the browser reads each element tab's MAX LOADING DETAILS table. It is fetched again only when the file has changed.
 2. A month entered on the portal (Portal_MaxLoading tab) is used where the workbook has no row for that element and month. Where both have it, the workbook is shown and the page counts the months that differ.
 3. Any month still empty shows the highest daily average from the energy readings (section 38).
+
+## 40. Reading check, review and home
+- The Reading check menu opens the Settlement plan first; Review is the second tab. Review has Accept all, which accepts every waiting reading in one go.
+- Changing a reading no longer asks for a reason. A note on a flagged reading is optional.
+- Sign-in returns the data in the same request, the older register is cached on the server for 30 minutes, and this device keeps the last data to show at once while the fresh copy loads.
+- Home: no 30-day loss graphs. A collapsed section at the foot lists the loss status of the 30 days up to the chosen date (today by default), newest first.
+- Bay loading shows average MW and % of rating (lines by Amp rating at rated kV, ICT sides by 501 MVA, at the pf setting) on a bordered bar with an 80 % mark.

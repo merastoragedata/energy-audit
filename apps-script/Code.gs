@@ -60,7 +60,11 @@ function doPost(e) {
   try {
     var req = JSON.parse(e.postData.contents || '{}');
     var a = req.action;
-    if (a === 'login') return json_(login_(req.name, req.pin, req.remember === true));
+    if (a === 'login') {
+      var L = login_(req.name, req.pin, req.remember === true);
+      if (L.ok && req.withData) { try { L.data = data_(L.user, req.original); } catch (x) { } }   // saves a second round trip
+      return json_(L);
+    }
     var user = verify_(req.token);
     if (!user) return json_({ ok: false, error: 'Session expired. Please sign in again.', auth: true });
     if (user.role === 'Viewer' && !READ_ACTIONS[a] && !(a === 'users' && req.op === 'list'))
@@ -76,6 +80,9 @@ function doPost(e) {
       case 'resolveFlag':
         lock.waitLock(20000);
         return json_(resolveFlag_(user, req.row, req.status));
+      case 'resolveFlags':
+        lock.waitLock(20000);
+        return json_(resolveFlags_(user, req.rows || [], req.status));
       case 'users': return json_(users_(user, req));
       case 'log': return json_(readTab_('log', 500));
       case 'saveSettings':
@@ -284,14 +291,26 @@ function data_(user, original) {
     target: sh.getName(), original: orgName, form: formInfo_(sh) };
 }
 var HIST_TAB = 'MWh Data', HIST_ROW = 5;   // dates in column A, readings in B.. in the form's column order (48 registers + MSEDCL)
+// The older register changes rarely: its dates and values are kept in the script cache for 30 minutes,
+// in pieces under the 100 KB limit, so a sign-in does not read about 1,300 rows each time.
+function histCache_(sh, last) {
+  var c = CacheService.getScriptCache(), k = 'hist.' + sh.getSheetId() + '.' + last, n = c.get(k + '.n');
+  if (n) { var parts = c.getAll(Array.apply(null, Array(+n)).map(function (_, i) { return k + '.' + i; })), s = '';
+    for (var i = 0; i < +n; i++) { if (parts[k + '.' + i] == null) { s = null; break; } s += parts[k + '.' + i]; }
+    if (s) return JSON.parse(s); }
+  var v = sh.getRange(HIST_ROW, 1, last - HIST_ROW + 1, 1 + N_READ).getValues().map(function (r) {
+    return [r[0] instanceof Date ? iso_(r[0]) : '', r.slice(1).map(function (x) { return (x === '' || x === null || isNaN(+x)) ? null : +x; })]; });
+  try { var s2 = JSON.stringify(v), put = {}, m = 0; for (var p = 0; p < s2.length; p += 90000) put[k + '.' + (m++)] = s2.slice(p, p + 90000);
+    put[k + '.n'] = String(m); c.putAll(put, 1800); } catch (x) { }
+  return v;
+}
 function histRows_(seen) {
   var sh = ss_().getSheetByName(prop_('HISTORY_SHEET') || HIST_TAB), out = []; if (!sh) return out;
   var last = sh.getLastRow(); if (last < HIST_ROW) return out;
-  var v = sh.getRange(HIST_ROW, 1, last - HIST_ROW + 1, 1 + N_READ).getValues();
+  var v = histCache_(sh, last);
   for (var i = 0; i < v.length; i++) {
-    var d = v[i][0]; if (!(d instanceof Date)) continue;
-    var key = iso_(d); if (seen[key]) continue;
-    var vals = v[i].slice(1).map(function (x) { return (x === '' || x === null || isNaN(+x)) ? null : +x; });
+    var key = v[i][0]; if (!key || seen[key]) continue;
+    var vals = v[i][1];
     if (!vals.some(function (x) { return x !== null; })) continue;
     seen[key] = 1;
     out.push({ row: null, hist: HIST_ROW + i, ts: '', by: '', date: key, vals: vals });
@@ -386,6 +405,15 @@ function resolveFlag_(user, row, status) {
   tab_('flags').getRange(row, 8, 1, 3).setValues([[status, user.name, new Date()]]);
   log_(user, 'flag-' + status, '', 'flag row ' + row, '', '', '');
   return { ok: true };
+}
+
+function resolveFlags_(user, rows, status) {
+  if (user.role === 'Operator') return { ok: false, error: 'Engineer or Admin only' };
+  if (['Accepted', 'Rejected'].indexOf(status) < 0) return { ok: false, error: 'Unknown status' };
+  var sh = tab_('flags'), now = new Date();
+  rows.forEach(function (r) { r = +r; if (r >= 2) sh.getRange(r, 8, 1, 3).setValues([[status, user.name, now]]); });
+  log_(user, 'flag-' + status, '', rows.length + ' flag rows', '', '', '');
+  return { ok: true, n: rows.length };
 }
 
 function saveSettings_(user, s) {

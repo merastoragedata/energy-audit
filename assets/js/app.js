@@ -8,7 +8,7 @@ import { $, $$, esc, icon, toast, modal, countUp, typewrite, sparkline, reduced 
 import { flowSVG } from './viz.js';
 import { monthName } from './report.js';
 import { chart, lossMeter, balanceBars, spark } from './chart.js';
-import { S, load, isAdmin, isStaff } from './state.js';
+import { S, load, isAdmin, isStaff, cachedData } from './state.js';
 import { entryPage } from './entry.js';
 import { sldPage } from './sld.js';
 import { reviewPage, reportPage, intrPage, planPage, adminPage } from './pages.js';
@@ -26,7 +26,7 @@ const NAV = [
   { sec: 'Energy audit' },
   { id: 'home', label: 'Overview', ic: 'home' },
   { id: 'entry', label: 'Enter / edit readings', ic: 'edit' },
-  { id: 'review', label: 'Reading check', ic: 'review', badge: () => S.flags.filter(f => f.Status === 'Open').length },
+  { id: 'review', href: 'settle', label: 'Reading check', ic: 'review', badge: () => S.flags.filter(f => f.Status === 'Open').length },
   { id: 'cards', label: 'Report cards', ic: 'cards' },
   { id: 'report', label: 'Monthly audit', ic: 'report' },
   { id: 'maxload', label: 'Maximum loading', ic: 'gauge' },
@@ -43,9 +43,17 @@ const PAGES = { home: homePage, entry: entryPage, review: reviewPage, report: re
 // ---------- boot ----------
 async function boot() {
   if (!store.token || !store.user) return loginPage();
-  if (!store.demo) await serviceUrl();   // a new deployment's link reaches remembered devices too
-  try { await load(); } catch (e) { if (e.auth) { api.logout(); return loginPage(e.message); } return fatal(e); }
-  shell(); route();
+  if (!store.demo) { if (store.url) serviceUrl(); else await serviceUrl(); }   // a new deployment's link reaches remembered devices too
+  const cached = !api.pre && cachedData();
+  if (cached) {   // show the last copy at once; the fresh copy replaces it a few seconds later
+    let shown = false; try { await load(cached); shell(); route(); shown = true; } catch { }
+    try { await load(); } catch (e) { if (e.auth) { api.logout(); return loginPage(e.message); } return toast('Could not refresh the data: ' + e.message, 'bad', 6000); }
+    const busy = document.activeElement && document.activeElement.closest && document.activeElement.closest('main input, main textarea, main select');
+    if (!shown) { shell(); route(); } else if (!busy) { route(); badges(); } else toast('Latest data loaded. Open the page again to see it.', 'good');
+  } else {
+    try { await load(); } catch (e) { if (e.auth) { api.logout(); return loginPage(e.message); } return fatal(e); }
+    shell(); route();
+  }
   import('./maxload.js').then(m => m.syncMaxFile()).then(ch => { if (ch && /^#\/(maxload|reports|downloads|sld|card)/.test(location.hash)) route(); }).catch(() => { });
 }
 window.addEventListener('hashchange', () => S.audit && route());
@@ -98,7 +106,7 @@ function shell() {
   app.innerHTML = `<div class="shell">
     <aside class="side" id="side" aria-label="Main navigation"><div class="side-in">
       <div class="brand"><div class="logo">${icon('bolt')}</div><div><b>Karjat 400 kV</b><small>Energy audit</small></div></div>
-      <nav class="nav"><span class="ind" aria-hidden="true"></span>${NAV.filter(n => !n.admin || isAdmin()).map(n => n.sec ? `<div class="sec">${n.sec}</div>` : `<a href="#/${n.id}" data-id="${n.id}">${icon(n.ic)}<span>${n.label}</span>${n.badge ? `<span class="soon" data-badge="${n.id}"></span>` : ''}</a>`).join('')}</nav>
+      <nav class="nav"><span class="ind" aria-hidden="true"></span>${NAV.filter(n => !n.admin || isAdmin()).map(n => n.sec ? `<div class="sec">${n.sec}</div>` : `<a href="#/${n.href || n.id}" data-id="${n.id}">${icon(n.ic)}<span>${n.label}</span>${n.badge ? `<span class="soon" data-badge="${n.id}"></span>` : ''}</a>`).join('')}</nav>
       <div class="me"><div class="avatar">${esc(u.name[0] || '?')}</div><div style="flex:1;min-width:0" title="${esc(u.name)}"><b style="display:block">${esc(u.name)}</b><span class="muted small">${esc(u.role)}</span></div><button class="btn ghost sm" id="mypw" aria-label="Change my password" title="Change my password">${icon('lock')}</button><button class="btn ghost sm" id="logout" aria-label="Sign out" title="Sign out">${icon('out')}</button></div>
     </div></aside>
     <main class="main" id="main" tabindex="-1"></main>
@@ -110,7 +118,7 @@ function shell() {
 const TABS = [{ id: 'home', label: 'Home', ic: 'home' }, { id: 'entry', label: 'Enter', ic: 'edit' }, { id: 'cards', label: 'Reports', ic: 'cards' }, { id: 'downloads', label: 'Downloads', ic: 'download' }, { id: 'more', label: 'More', ic: 'menu' }];
 const TAB_OF = { home: 'home', entry: 'entry', cards: 'cards', card: 'cards', report: 'cards', maxload: 'cards', downloads: 'downloads' };
 function moreSheet() {
-  const close = modal(`<div class="sheet"><div class="grab" aria-hidden="true"></div><h3>All pages</h3><div class="sheet-g">${NAV.filter(n => n.id && (!n.admin || isAdmin())).map(n => `<a href="#/${n.id}" data-close>${icon(n.ic)}<span>${n.label}</span>${n.badge && n.badge() ? `<b class="soon">${n.badge()}</b>` : ''}</a>`).join('')}</div>
+  const close = modal(`<div class="sheet"><div class="grab" aria-hidden="true"></div><h3>All pages</h3><div class="sheet-g">${NAV.filter(n => n.id && (!n.admin || isAdmin())).map(n => `<a href="#/${n.href || n.id}" data-close>${icon(n.ic)}<span>${n.label}</span>${n.badge && n.badge() ? `<b class="soon">${n.badge()}</b>` : ''}</a>`).join('')}</div>
     <div class="sheet-me"><div class="avatar">${esc(S.user.name[0] || '?')}</div><div style="flex:1"><b>${esc(S.user.name)}</b><div class="muted small">${esc(S.user.role)}</div></div><button class="btn sm" id="sh-theme">${icon('moon')} Theme</button><button class="btn sm" id="sh-pw">${icon('lock')} Password</button><button class="btn sm" id="sh-out">${icon('out')} Sign out</button></div></div>`, card => {
     card.parentElement.classList.add('as-sheet');
     $('#sh-theme', card).onclick = () => { const d = document.documentElement; d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('kea.theme', d.dataset.theme); };
@@ -125,7 +133,7 @@ const NAV_OF = { settle: 'review' };
 /** Reading check: Review and Settlement plan under one menu entry. */
 export function chkSeg(cur) {
   const n = S.flags.filter(f => f.Status === 'Open').length;
-  const it = [['review', '#/review', 'review', 'Review', n ? `${n} waiting · days outside the band` : 'flags and days outside the band'], ['settle', '#/settle', 'wand', 'Settlement plan', 'changes that settle the losses']];
+  const it = [['settle', '#/settle', 'wand', 'Settlement plan', 'changes that settle the losses'], ['review', '#/review', 'review', 'Review', n ? `${n} waiting · days outside the band` : 'flags and days outside the band']];
   return `<nav class="repseg chkseg" aria-label="Reading check">${it.map(([id, h, ic, t, s]) => `<a href="${h}" ${id === cur ? 'aria-current="page"' : ''}>${icon(ic)}<span><b>${t}</b><small>${s}</small></span></a>`).join('')}</nav>`;
 }
 export function repSeg(cur) {
@@ -228,7 +236,7 @@ function homePage(main) {
     : ok ? `The substation is <em>balanced</em> at ${L.toFixed(2)} %` : `Substation loss of ${L.toFixed(2)} % <em>needs a look</em>`;
   const say = `${greet}, ${S.user.name}. On ${fmtDate(sel)} the substation carried ${x.loadMW.toFixed(0)} MW on average${ldCh == null ? '' : `, ${Math.abs(ldCh).toFixed(1)} % ${ldCh >= 0 ? 'above' : 'below'} its 7-day average`}. ${issues ? `I found ${issues} point${issues > 1 ? 's' : ''} worth checking.` : 'Every reading sits within its usual range.'}${miss.length ? ` ${miss.length} date${miss.length > 1 ? 's are' : ' is'} still not entered.` : ''}`;
   const clean = y => y != null && Math.abs(y) < 5 ? y : null;
-  const kpi = (lab, v, foot, spark, cls, unit = '%', dp = 2, k = '') => `<div class="card kpi ${cls}" ${k ? `data-k="${k}" role="button" tabindex="0" title="Show the 30-day trend"` : ''}><div class="lab">${lab}</div><div class="val"><span data-count="${v ?? ''}" data-dp="${dp}">–</span><small> ${unit}</small></div><div class="foot">${foot}</div>${spark}</div>`;
+  const kpi = (lab, v, foot, spark, cls, unit = '%', dp = 2, k = '') => `<div class="card kpi ${cls}"  ><div class="lab">${lab}</div><div class="val"><span data-count="${v ?? ''}" data-dp="${dp}">–</span><small> ${unit}</small></div><div class="foot">${foot}</div>${spark}</div>`;
   main.innerHTML = top('Overview', `Latest readings: <b>${fmtDate(last)}</b>${sel !== last ? ` · viewing ${fmtDate(sel)} <a href="#/home" id="tolast">back to latest</a>` : ''}`) +
   (miss.length ? `<div class="alert" role="alert">${icon('alert')}<div><b>${miss.length} date${miss.length > 1 ? 's are' : ' is'} not entered.</b> The audit for these days and the day after each cannot be finished until they are entered.
      <div class="chips">${miss.map(d => `<a class="chip" href="#/entry/${d}">${fmtDate(d)}</a>`).join('')}</div></div></div>` : '') +
@@ -259,11 +267,11 @@ function homePage(main) {
     </section>
   </div>
   <div class="grid g5 stagger kpis" style="margin-bottom:18px">
-    ${kpi('Substation loss', L, `${x.bal.SS.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.SS.toFixed(2)} %`, spark(series(y => clean(y.bal.SS.loss)), { band: [0, LIM.lo] }), lossCls(L), '%', 2, 'ss')}
-    ${kpi('400 kV bus loss', x.bal.B4.loss, `${x.bal.B4.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.B4.toFixed(2)} %`, spark(series(y => clean(y.bal.B4.loss)), { color: 'var(--a2)', band: [0, LIM.lo] }), lossCls(x.bal.B4.loss), '%', 2, 'b4')}
-    ${kpi('220 kV bus loss', x.bal.B2.loss, `${x.bal.B2.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.B2.toFixed(2)} %`, spark(series(y => clean(y.bal.B2.loss)), { color: 'var(--a3)', band: [0, LIM.lo] }), lossCls(x.bal.B2.loss), '%', 2, 'b2')}
-    ${kpi('ICT loss', x.ict.loss, `${x.ict.lossMU.toFixed(3)} MU · HV ${x.ict.E.toFixed(2)} → LV ${x.ict.I.toFixed(2)}`, spark(series(y => clean(y.ict.loss)), { color: 'var(--a4)', band: [0, LIM.lo] }), lossCls(x.ict.loss), '%', 2, 'ict')}
-    ${kpi('Average loading', x.loadMW, ldCh == null ? 'Substation import ÷ 24 h' : `${ldCh >= 0 ? '▲' : '▼'} ${Math.abs(ldCh).toFixed(1)} % on 7-day (${l7.loadMW.toFixed(0)} MW)`, spark(series(y => y.loadMW), { color: 'var(--amber)' }), '', 'MW', 0, 'mw')}
+    ${kpi('Substation loss', L, `${x.bal.SS.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.SS.toFixed(2)} %`, '', lossCls(L), '%', 2, 'ss')}
+    ${kpi('400 kV bus loss', x.bal.B4.loss, `${x.bal.B4.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.B4.toFixed(2)} %`, '', lossCls(x.bal.B4.loss), '%', 2, 'b4')}
+    ${kpi('220 kV bus loss', x.bal.B2.loss, `${x.bal.B2.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.B2.toFixed(2)} %`, '', lossCls(x.bal.B2.loss), '%', 2, 'b2')}
+    ${kpi('ICT loss', x.ict.loss, `${x.ict.lossMU.toFixed(3)} MU · HV ${x.ict.E.toFixed(2)} → LV ${x.ict.I.toFixed(2)}`, '', lossCls(x.ict.loss), '%', 2, 'ict')}
+    ${kpi('Average loading', x.loadMW, ldCh == null ? 'Substation import ÷ 24 h' : `${ldCh >= 0 ? '▲' : '▼'} ${Math.abs(ldCh).toFixed(1)} % on 7-day (${l7.loadMW.toFixed(0)} MW)`, '', '', 'MW', 0, 'mw')}
   </div>
   <div class="grid g21 home-pick" style="margin-bottom:18px">
     <section class="card"><h3>${icon('spark')} What I noticed<span class="sp"></span><span class="muted small">${fmtDate(sel)}</span></h3><ul class="insights" id="ins"></ul></section>
@@ -275,11 +283,8 @@ function homePage(main) {
     <div class="wrap">${flowSVG(x.mw, { B4: x.bal.B4.loss, B2: x.bal.B2.loss }, { ictPct: x.ictPct, href: id => `#/card/${id}/${sel.slice(0, 7)}` })}</div>
     <div class="small muted" style="margin-top:6px">Line width follows the average MW. Click a line, a bus or an ICT to open its report card.</div>
   </section>
-  <section class="card" style="margin-bottom:18px"><h3>${icon('report')} Last 30 days<span class="sp"></span>
-    <span class="seg" role="tablist" aria-label="Trend">${[['ss', 'SS loss'], ['b4', '400 kV'], ['b2', '220 kV'], ['ict', 'ICT'], ['mw', 'Loading']].map(([k, t], i) => `<button role="tab" data-k="${k}" aria-selected="${i === 0}">${t}</button>`).join('')}</span></h3>
-    <div id="trend"></div><div class="small muted" id="trendnote" style="margin-top:4px"></div></section>
   <div class="grid g21">
-    <section class="card"><h3>${icon('report')} Bay loading · ${fmtDate(sel)}<span class="sp"></span><span class="muted small">average MW vs 7-day average</span></h3><div class="scroll" style="max-height:460px">${bayTable(x, l7)}</div></section>
+    <section class="card"><h3>${icon('report')} Bay loading · ${fmtDate(sel)}<span class="sp"></span><span class="muted small">average MW and % of rating · mark at 80 %</span></h3><div class="scroll" style="max-height:460px">${bayTable(x, l7)}</div></section>
     <section class="card"><h3>${icon('bolt')} ICT loading <span class="sp"></span><span class="muted small">${fmtDate(sel)}</span></h3>
       <div class="ictl">${x.ictPct.map((p, i) => `<a class="ictl-r" href="#/card/ict${i + 1}/${sel.slice(0, 7)}"><div class="row" style="justify-content:space-between"><b>ICT-${i + 1}</b><span class="num">${x.ictMW[i].toFixed(0)} MW · <b>${p.toFixed(0)} %</b></span></div>
         <div class="ld"><i style="width:${Math.max(0, Math.min(100, p))}%" class="${p > 90 ? 'bad' : p > 80 ? 'warn' : ''}"></i><span class="m80" title="80 % of rating"></span></div><div class="small muted">loading on 501 MVA · mark at 80 %${(() => { const r = rowAt('ict' + (i + 1), sel.slice(0, 7)), q = r ? loadPct(MAXEL[i], r) : null; return q != null ? ` · month maximum <b class="${q > 80 ? 'warn-t' : ''}">${q.toFixed(0)} %</b>${r.date ? ' on ' + fmtDate(r.date) : ''}` : ''; })()}</div></a>`).join('')}</div>
@@ -287,7 +292,7 @@ function homePage(main) {
       <h3 style="margin-top:18px">${icon('users')} Twin circuits · share of the pair</h3><div class="grid g2t">${twins(x)}</div>
       ${upcoming.length ? `<h3 style="margin-top:16px">${icon('cal')} Planned outages</h3>${upcoming.map(p => `<div class="small" style="padding:4px 0">${esc(BAYS.find(b => b.bay === p.Bay)?.name || p.Bay)} · ${esc(String(p.From).replace('T', ' '))} <span class="status ${p.Status === 'Approved' ? 'good' : 'info'}">${esc(p.Status)}</span></div>`).join('')}` : ''}
     </section>
-  </div>`;
+  </div>${loss30Html()}`;
   wirePeriod(main, 'day', sel);
   $('#tomonth').onclick = e => { e.preventDefault(); S.homeMode = 'month'; S.homeYm = sel.slice(0, 7); homePage(main); wireTop(); };
   main.querySelectorAll('[data-count]').forEach(el => countUp(el, el.dataset.count === '' ? null : +el.dataset.count, +el.dataset.dp, 1200));
@@ -295,29 +300,46 @@ function homePage(main) {
   $('#askh').onclick = palette;
   const tl = $('#tolast'); if (tl) tl.onclick = e => { e.preventDefault(); S.sel = null; homePage(main); wireTop(); };
   $('#ins').innerHTML = items.map((it, i) => `<li style="animation-delay:${300 + i * 110}ms"><span class="k ${it.level}"></span><span>${esc(it.text)}${it.key ? ` <a href="#/entry/${sel}" class="small">Check</a>` : ''}</span></li>`).join('');
-  // trend chart with tabs
-  const labs = recent.map(y => fmtDate(y.date).replace(/-\d{4}$/, ''));
-  const T = {
-    ss: { label: 'Substation loss, %', series: [{ name: 'SS loss', values: recent.map(y => clean(y.bal.SS.loss)), color: 'var(--a1)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, LIM.lo], ref: [{ v: nm.avgLoss.SS, label: 'usual ' + nm.avgLoss.SS.toFixed(2) + ' %' }], unit: '%', note: `Green band: 0 to 1 %. Usual substation loss is about ${nm.avgLoss.SS.toFixed(2)} %. Fit scales the axis to the days shown.` },
-    b4: { label: '400 kV bus loss, %', series: [{ name: '400 kV bus', values: recent.map(y => clean(y.bal.B4.loss)), color: 'var(--a2)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, LIM.lo], ref: nm.avgLoss.B4 != null ? [{ v: nm.avgLoss.B4, label: 'usual ' + nm.avgLoss.B4.toFixed(2) + ' %' }] : [], unit: '%', note: '400 kV bus: lines plus ICT HV.' },
-    b2: { label: '220 kV bus loss, %', series: [{ name: '220 kV bus', values: recent.map(y => clean(y.bal.B2.loss)), color: 'var(--a3)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, LIM.lo], ref: nm.avgLoss.B2 != null ? [{ v: nm.avgLoss.B2, label: 'usual ' + nm.avgLoss.B2.toFixed(2) + ' %' }] : [], unit: '%', note: '220 kV bus: feeders plus ICT LV.' },
-    ict: { label: 'ICT loss, %', series: [{ name: 'ICT loss', values: recent.map(y => clean(y.ict.loss)), color: 'var(--a4)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, LIM.lo], ref: nm.avgLoss.ICT != null ? [{ v: nm.avgLoss.ICT, label: 'usual ' + nm.avgLoss.ICT.toFixed(2) + ' %' }] : [], unit: '%', note: 'Both ICTs together: HV energy in against LV energy out.' },
-    mw: { label: 'Average loading, MW', series: [{ name: 'Daily energy', values: recent.map(y => y.bal.SS.I), color: 'var(--a3)', type: 'bar', axis: 'r', fmt: v => v.toFixed(2) + ' MU' }, { name: 'Average MW', values: recent.map(y => y.loadMW), color: 'var(--amber)', type: 'line', fmt: v => v.toFixed(0) + ' MW' }],
-      fmt: v => v.toFixed(0), unit: 'MW', runit: 'MU', rfmt: v => v.toFixed(1), note: 'Substation import ÷ 24 h. Fit shows the daily swing; From 0 shows its size.' },
-  };
-  const show = k => { const t = T[k]; S.homeTrend = k; chart($('#trend'), { labels: labs, tipLabels: recent.map(y => fmtDate(y.date)), h: 260, sel: recent.findIndex(y => y.date === sel), pick: i => { S.sel = recent[i].date; homePage(main); wireTop(); }, fmt: v => +v.toFixed(2) + '', ...t }); $('#trendnote').textContent = t.note; $$('.seg[aria-label=Trend] button', main).forEach(b => b.setAttribute('aria-selected', b.dataset.k === k)); };
-  $$('.seg[aria-label=Trend] button', main).forEach(b => b.onclick = () => show(b.dataset.k)); show(S.homeTrend || 'ss');
-  $$('.kpi[data-k]', main).forEach(c => { const go = () => { S.homeTrend = c.dataset.k; show(c.dataset.k); $('#trend').closest('.card').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'center' }); }; c.onclick = go; c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }; });
+  wireLoss30(main);
 }
+// ---------- loss status, last 30 days (newest first), collapsed at the foot of the home page ----------
+function loss30Html() {
+  const a = S.audit, end = S.loss30 || iso(new Date()), open = sessionStorage.getItem('kea.loss30') === '1';
+  const pc = v => v == null ? '<td class="num muted">–</td>' : `<td class="num ${lossCls(v)}-t">${v.toFixed(2)} %</td>`;
+  const rows = []; let inL = 0, outL = 0, na = 0;
+  for (let i = 0; i < 30; i++) {
+    const d = addDays(end, -i), x = a.has(d) ? a.day(d) : null, L = x?.bal.SS.loss;
+    const st = !a.has(d) ? (na++, '<span class="status info">Not entered</span>') : L == null ? (na++, '<span class="status warn">Cannot work out</span>')
+      : Math.abs(L) < LIM.lo ? (inL++, '<span class="status good">Within limit</span>') : (outL++, `<span class="status ${Math.abs(L) < LIM.hi ? 'warn' : 'bad'}">Above ${LIM.lo} %</span>`);
+    rows.push(`<tr><td class="l"><a href="#/entry/${d}">${fmtDate(d)}</a></td>${pc(L)}<td class="num">${x ? x.bal.SS.lossMU.toFixed(3) : '–'}</td>${pc(x?.bal.B4.loss)}${pc(x?.bal.B2.loss)}${pc(x?.ict.loss)}<td class="num">${x ? x.loadMW.toFixed(0) : '–'}</td><td>${st}</td></tr>`);
+  }
+  return `<details class="card l30" id="l30" ${open ? 'open' : ''} style="margin-top:18px"><summary><b>${icon('report')} Loss status · last 30 days</b><span class="small muted">to ${fmtDate(end)} · ${inL} within ±${LIM.lo} % · <span class="${outL ? 'warn-t' : ''}">${outL} above</span>${na ? ` · ${na} not worked out` : ''}</span></summary>
+    <div class="row l30-ctl"><label class="f">Up to<input type="date" id="l30d" value="${end}" max="${iso(new Date())}"></label>${S.loss30 ? '<button class="btn ghost sm" id="l30t">Today</button>' : ''}</div>
+    <div class="scroll"><table class="tbl"><thead><tr><th class="l">Date</th><th>Substation loss</th><th>Loss MU</th><th>400 kV bus</th><th>220 kV bus</th><th>ICT</th><th>Load MW</th><th>Status</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></details>`;
+}
+function wireLoss30(main) {
+  const d = $('#l30', main); if (!d) return;
+  d.ontoggle = () => sessionStorage.setItem('kea.loss30', d.open ? '1' : '0');
+  const re = () => { d.outerHTML = loss30Html(); wireLoss30(main); };
+  $('#l30d', main).onchange = e => { const v = e.target.value; S.loss30 = v && v !== iso(new Date()) ? v : null; re(); };
+  const t = $('#l30t', main); if (t) t.onclick = () => { S.loss30 = null; re(); };
+}
+// loading of a bay against its rating: lines and feeders by Amp rating at rated kV, ICT sides by 501 MVA, at the pf setting
+function bayPct(b, mw) {
+  const s = S.audit.s, pf = s.pf || 0.98; if (mw == null || b.kind === 'aux') return null;
+  const R = ['ictHV', 'ictLV'].includes(b.kind) ? s.ictRatingMVA * pf : Math.sqrt(3) * b.volt * (b.volt === 400 ? s.ratingA400 : s.ratingA220) * pf / 1000;
+  return R > 0 ? 100 * Math.abs(mw) / R : null;
+}
+const ldCell = p => p == null ? '<td class="ldc"><span class="muted">–</span></td>'
+  : `<td class="ldc"><div class="ldb" title="${p.toFixed(1)} % of rating"><i class="${p > 90 ? 'bad' : p > 80 ? 'warn' : ''}" style="width:${Math.min(100, p).toFixed(1)}%"></i><span class="m80"></span></div><b class="num">${p.toFixed(0)} %</b></td>`;
 function bayTable(x, l7) {
   const rows = AUDIT_BAYS.filter(b => b.kind !== 'coupler').map(b => {
     const ks = [b.bay + 'I', b.bay + 'E'], main = ks.sort((p, q) => (l7.mw[q] || 0) - (l7.mw[p] || 0))[0];
     const now = x.mw[main], avg = l7.mw[main], ch = avg > 1 && now != null ? 100 * (now - avg) / avg : null;
-    const w = Math.min(100, Math.max(2, 100 * (now || 0) / Math.max(avg * 1.6 || 1, 1)));
     return `<tr><td>${['ictHV', 'ictLV'].includes(b.kind) ? esc(b.name) : `<a href="#/card/${b.bay}/${x.date.slice(0, 7)}">${esc(b.name)}</a>`}<div class="small muted">${CH[main].dir === 'I' ? 'import' : 'export'}</div></td><td class="r num">${fmt(now, 1)}</td><td class="r num muted">${fmt(avg, 1)}</td>
-      <td class="r num ${ch == null ? '' : Math.abs(ch) > 25 ? 'down' : ''}">${ch == null ? '–' : (ch >= 0 ? '+' : '') + ch.toFixed(0) + ' %'}</td><td style="width:28%"><div class="bar"><i style="width:${w}%"></i></div></td></tr>`;
+      <td class="r num ${ch == null ? '' : Math.abs(ch) > 25 ? 'down' : ''}">${ch == null ? '–' : (ch >= 0 ? '+' : '') + ch.toFixed(0) + ' %'}</td>${ldCell(bayPct(b, now))}</tr>`;
   }).join('');
-  return `<table class="tbl"><thead><tr><th>Bay</th><th class="r">MW</th><th class="r">7-day</th><th class="r">Change</th><th>Loading</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return `<table class="tbl"><thead><tr><th>Bay</th><th class="r">Avg MW</th><th class="r">7-day avg MW</th><th class="r">Change</th><th>% loading</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 function twins(x) {
   const pairs = [['404', '407', 'I', '400 kV Girawali–Karjat Ckt-1 / Ckt-2'], ['410', '413', 'E', '400 kV Lonikand–Karjat Ckt-1 / Ckt-2'], ['H1', 'H2', 'E', '501 MVA ICT-1 / ICT-2 HV'], ['211', '212', 'E', '220 kV Karjat–Jeur Ckt-1 / Ckt-2']];
@@ -471,7 +493,7 @@ function homeMonth(main) {
       <td>${r.lf != null ? r.lf.toFixed(0) + ' %' : '–'}</td><td class="c-max">${r.all ? `${r.all.A != null ? r.all.A.toFixed(0) : '–'} · ${r.allp != null ? r.allp.toFixed(0) : '–'} %` : '–'}</td></tr>`).join('')}</tbody></table></div>
     <p class="small muted" style="margin:8px 2px 0">Average from the energy audit; maximum from the maximum loading register. Load factor = average ÷ maximum MW. <a href="#/maxload/${ym}">Maximum loading page ›</a></p></section>
   <div class="grid g21">
-    <section class="card"><h3>${icon('report')} Bay loading · ${ymLabel(ym)}<span class="sp"></span><span class="muted small">average MW vs ${ymLabel(ymShift(ym, -1))}</span></h3><div class="scroll" style="max-height:460px">${bayTableM(m, pm, ym)}</div></section>
+    <section class="card"><h3>${icon('report')} Bay loading · ${ymLabel(ym)}<span class="sp"></span><span class="muted small">average MW, change on ${ymLabel(ymShift(ym, -1))}, % of rating</span></h3><div class="scroll" style="max-height:460px">${bayTableM(m, pm, ym)}</div></section>
     <section class="card"><h3>${icon('bolt')} ICT loading <span class="sp"></span><span class="muted small">${ymLabel(ym)}</span></h3>
       <div class="ictl">${[0, 1].map(i => { const r = R[i], ap = r.mp, mp2 = r.rp; return `<a class="ictl-r" href="#/card/ict${i + 1}/${ym}"><div class="row" style="justify-content:space-between"><b>${esc(r.e.name)}</b></div>
         <div class="c-avg"><div class="row small" style="justify-content:space-between"><span>Average</span><span class="num">${m.ictMW[i].toFixed(0)} MW · <b>${ap != null ? ap.toFixed(0) : '–'} %</b></span></div><div class="ld"><i style="width:${Math.max(0, Math.min(100, ap || 0))}%" class="${ap > 80 ? 'warn' : ''}"></i><span class="m80"></span></div></div>
@@ -479,8 +501,8 @@ function homeMonth(main) {
       <div class="small muted" style="margin-top:12px">ICT loss ${m.ict.loss == null ? '–' : m.ict.loss.toFixed(2) + ' %'} · ${m.ict.lossMU.toFixed(3)} MU · rating 501 MVA, mark at 80 %</div>
       <h3 style="margin-top:18px">${icon('users')} Twin circuits · share of the pair</h3><div class="grid g2t">${twins(m)}</div>
     </section>
-  </div>`;
-  wirePeriod(main, 'month', ym); bindLv(main);
+  </div>${loss30Html()}`;
+  wirePeriod(main, 'month', ym); bindLv(main); wireLoss30(main);
   main.querySelectorAll('[data-count]').forEach(el => countUp(el, el.dataset.count === '' ? null : +el.dataset.count, +el.dataset.dp, 1200));
   typewrite($('#say'), say, 10);
   $('#askh').onclick = palette;
@@ -499,11 +521,10 @@ function bayTableM(m, pm, ym) {
   const rows = AUDIT_BAYS.filter(b => b.kind !== 'coupler').map(b => {
     const ks = [b.bay + 'I', b.bay + 'E'], main = ks.sort((p, q) => (m.mw[q] || 0) - (m.mw[p] || 0))[0];
     const now = m.mw[main], prev = pm?.mw[main], ch = prev > 1 && now != null ? 100 * (now - prev) / prev : null;
-    const w = Math.min(100, Math.max(2, 100 * (now || 0) / Math.max(prev * 1.6 || now * 1.6 || 1, 1)));
     return `<tr><td class="l">${['ictHV', 'ictLV'].includes(b.kind) ? esc(b.name) : `<a href="#/card/${b.bay}/${ym}">${esc(b.name)}</a>`}<div class="small muted">${CH[main].dir === 'I' ? 'import' : 'export'}</div></td><td class="r num">${fmt(now, 1)}</td><td class="r num muted">${fmt(prev, 1)}</td>
-      <td class="r num ${ch == null ? '' : Math.abs(ch) > 25 ? 'down' : ''}">${ch == null ? '–' : (ch >= 0 ? '+' : '') + ch.toFixed(0) + ' %'}</td><td style="width:24%"><div class="bar"><i style="width:${w}%"></i></div></td></tr>`;
+      <td class="r num ${ch == null ? '' : Math.abs(ch) > 25 ? 'down' : ''}">${ch == null ? '–' : (ch >= 0 ? '+' : '') + ch.toFixed(0) + ' %'}</td>${ldCell(bayPct(b, now))}</tr>`;
   }).join('');
-  return `<table class="tbl"><thead><tr><th class="l">Bay</th><th class="r">MW</th><th class="r">Month before</th><th class="r">Change</th><th>Loading</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return `<table class="tbl"><thead><tr><th class="l">Bay</th><th class="r">Avg MW</th><th class="r">Last month</th><th class="r">Change</th><th>% loading</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 // two months side by side: the previous month and the present one. The month holding the chosen day is

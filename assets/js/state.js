@@ -21,8 +21,15 @@ export function intrMap(rows) {
   for (const r of rows) { const d = String(r.Date || '').slice(0, 10); if (!d) continue; (m[d] ||= {})[r.Bay] = { type: r.Type, hours: +r['Hours out'] || 0, from: r.From, to: r.To, relay: r['Relay / reason'], ptw: r['PTW / permit'], remarks: r.Remarks }; }
   return m;
 }
-export async function load() {
-  const j = await api.run('data');
+const CK = 'kea.dataCache';
+/** The last data this device received, to show the pages at once while the fresh copy loads. */
+export function cachedData() {
+  if (store.demo || store.localOnly) return null;
+  try { const c = JSON.parse(localStorage.getItem(CK) || 'null'); return c && c.user === store.user?.name && c.orig === !!store.original && c.j ? c.j : null; } catch { return null; }
+}
+export async function load(j0) {
+  const j = j0 || api.takePre() || await api.run('data');
+  if (!j0 && !store.demo && !store.localOnly) try { localStorage.setItem(CK, JSON.stringify({ user: store.user?.name, orig: !!store.original, t: Date.now(), j })); } catch { try { localStorage.removeItem(CK); } catch { } }
   S.user = j.user || store.user; S.rows = j.rows || []; S.target = j.target || ''; S.original = j.original || ''; S.local = j.local || 0; S.form = j.form && !j.form.error ? j.form : null; S.header = j.header || []; S.history = j.history || ''; S.version = j.version || '';
   S.settings = {};
   for (const r of rowsOf(j.settings)) if (r.Key in DEFAULTS && r.Value !== '' && Number.isFinite(+r.Value)) S.settings[r.Key] = +r.Value;

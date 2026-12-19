@@ -25,7 +25,7 @@ export const journal = {
   add(e) { const j = this.get(); j.push(e); localStorage.setItem(JK, JSON.stringify(j)); },
   clear() { localStorage.removeItem(JK); },
 };
-const WRITES = new Set(['save', 'saveInterruptions', 'resolveFlag', 'saveSettings', 'saveMaxLoad', 'savePlan']);
+const WRITES = new Set(['save', 'saveInterruptions', 'resolveFlag', 'resolveFlags', 'saveSettings', 'saveMaxLoad', 'savePlan']);
 
 async function call(action, body = {}) {
   if (!store.url) throw new Error('Data service is not connected.');
@@ -58,6 +58,7 @@ const demo = {
         this.persist(); return { ok: true, row: r.row, changes };
       }
       case 'saveInterruptions': db.intr = db.intr.filter(x => x.Date !== b.date).concat(b.items.map(it => ({ Id: Math.random().toString(36).slice(2, 8), Date: b.date, Bay: it.bay, Type: it.type, From: it.from, To: it.to, 'Hours out': it.hours, 'Relay / reason': it.relay, 'PTW / permit': it.ptw, Remarks: it.remarks, User: u.name }))); this.persist(); return { ok: true };
+      case 'resolveFlags': { for (const f of db.flags) if (b.rows.includes(f._row)) { f.Status = b.status; f['Reviewed by'] = u.name; } this.persist(); return { ok: true }; }
       case 'resolveFlag': { const f = db.flags.find(x => x._row === b.row); if (f) { f.Status = b.status; f['Reviewed by'] = u.name; } this.persist(); return { ok: true }; }
       case 'users': if (b.op === 'list') return { ok: true, users: db.users }; { const x = db.users.find(z => z.name.toLowerCase() === b.user.name.toLowerCase()); if (x) Object.assign(x, { role: b.user.role || x.role, active: b.user.active ?? x.active }); else db.users.push({ name: b.user.name, role: b.user.role || 'Operator', active: true }); this.persist(); return { ok: true }; }
       case 'log': return { ok: true, rows: db.log.slice(-500) };
@@ -115,9 +116,10 @@ export const api = {
     if (useDemo) { store.remember = false; store.demo = true; const role = /engineer/i.test(name) ? 'Engineer' : /operator/i.test(name) ? 'Operator' : 'Admin'; store.user = { name: name || 'Admin', role }; store.token = 'demo'; return store.user; }
     store.demo = false;
     store.remember = false; store.token = ''; store.user = null;
-    const j = await call('login', { name, pin, remember: !!remember }); store.remember = !!remember; store.token = j.token; store.user = j.user; store.lastName = name; return j.user;
+    const j = await call('login', { name, pin, remember: !!remember, withData: !store.localOnly, original: store.original }); this.pre = j.data && j.data.ok ? j.data : null; store.remember = !!remember; store.token = j.token; store.user = j.user; store.lastName = name; return j.user;
   },
-  logout() { const sess = store.user?.sess; if (sess && !store.demo) rpc('kea_logout', { p_session: sess }).catch(() => {}); store.token = ''; store.user = null; store.remember = false; sessionStorage.removeItem('kea.demoDb'); },
+  takePre() { const p = this.pre; this.pre = null; return p; },
+  logout() { try { localStorage.removeItem('kea.dataCache'); } catch { } this.pre = null; const sess = store.user?.sess; if (sess && !store.demo) rpc('kea_logout', { p_session: sess }).catch(() => {}); store.token = ''; store.user = null; store.remember = false; sessionStorage.removeItem('kea.demoDb'); },
   run(action, body = {}) { return store.demo ? demo.handle(action, body) : store.localOnly ? local(action, body) : call(action, body); },
 };
 

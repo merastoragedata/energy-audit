@@ -49,7 +49,7 @@ export function reviewPage(main) {
     <div class="calkey small muted"><span><i class="hc g"></i>under ${a.s.ignoreBelow} %</span><span><i class="hc w"></i>${a.s.ignoreBelow}–${a.s.alertAbove} %</span><span><i class="hc b"></i>${a.s.alertAbove} % or more</span><span><i class="hc na"></i>not entered</span></div></details>`;
   main.innerHTML = top('Reading check', 'Review: readings saved with a reason, and days outside the band') + chkSeg('review') +
   strip([['Waiting for review', open.length, open.length ? 'an engineer decides' : 'nothing waiting'], ['Days outside the band', days.length, 'last 90 days', days.length ? 'warn-t' : ''], ['Days in the band', inBand, `of ${entered} entered`], ['Reviewed', S.flags.length - open.length, 'all time']]) + heat +
-  `<section class="card" style="margin-bottom:16px"><h3>${icon('review')} Waiting for review <span class="status warn">${open.length}</span><span class="sp"></span><span class="small muted">${isStaff() ? 'Accept keeps the value. Reject: open the date and correct it.' : 'An engineer reviews these.'}</span></h3>
+  `<section class="card" style="margin-bottom:16px"><h3>${icon('review')} Waiting for review <span class="status warn">${open.length}</span><span class="sp"></span><span class="small muted">${isStaff() ? 'Accept keeps the value. Reject: open the date and correct it.' : 'An engineer reviews these.'}</span>${isStaff() && open.length > 1 ? `<button class="btn pri sm" id="accAll" style="margin-left:10px">${icon('check')} Accept all ${open.length}</button>` : ''}</h3>
    ${open.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Reading</th><th class="r">Value</th><th>Check</th><th>Reason</th><th>Status</th><th></th></tr></thead><tbody>${open.map(flagRow).join('')}</tbody></table></div>` : '<div class="empty">Nothing waiting. Calm waters.</div>'}</section>
   <section class="card" style="margin-bottom:16px"><h3>${icon('alert')} Days outside ±${a.s.ignoreBelow} % · last 90 days <span class="sp"></span><span class="small muted">days under ${a.s.ignoreBelow} % are not listed</span></h3>
    <div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th class="r">Substation</th><th class="r">400 kV bus</th><th class="r">220 kV bus</th><th class="r">Loading</th><th>Assistant</th></tr></thead><tbody>
@@ -57,6 +57,9 @@ export function reviewPage(main) {
   ${done.length ? `<section class="card"><h3>${icon('check')} Reviewed</h3><div class="scroll"><table class="tbl"><tbody>${done.map(flagRow).join('')}</tbody></table></div></section>` : ''}`;
   const rc = $('#rvcal'); if (rc) rc.ontoggle = () => sessionStorage.setItem('kea.rvcal', rc.open ? '1' : '0');
   main.onclick = async e => {
+    const all = e.target.closest('#accAll');
+    if (all) { if (!confirm(`Accept all ${open.length} readings waiting for review? Each keeps its value as entered.`)) return; all.disabled = true; all.textContent = 'Accepting…';
+      try { const j = await api.run('resolveFlags', { rows: open.map(f => +f._row), status: 'Accepted' }); if (j && j.ok === false) throw new Error(j.error); toast(`Accepted ${open.length} readings.`, 'good'); await reload(); route(); } catch (err) { toast(err.message, 'bad'); all.disabled = false; } return; }
     const b = e.target.closest('[data-fl]'); if (!b) return;
     b.disabled = true;
     try { await api.run('resolveFlag', { row: +b.dataset.fl, status: b.dataset.s }); toast(`Marked ${b.dataset.s.toLowerCase()}.`, 'good'); await reload(); route(); } catch (err) { toast(err.message, 'bad'); b.disabled = false; }
