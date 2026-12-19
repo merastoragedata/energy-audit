@@ -86,3 +86,8 @@ The first sign-in registers you as Admin. Then open **Admin → Users** and add 
 ## 4. Without the service
 
 Press **Explore with demo data** on the sign-in page. It uses synthetic data kept in that browser tab only.
+
+
+## Sign-in with EPM accounts
+
+People sign in with the **same user ID and password as EPM**. The data service asks the Supabase function `public.kea_epm_login` (project msetcl-prod), which checks `epm.users` (approved users only) and locks a user ID for 15 minutes after 5 wrong passwords. Roles: EPM admin → Admin, user → Operator, viewer → Viewer (view only). To give someone a different role, add them under Admin → Users with the same name; that row's role wins. Disabling the row blocks the person here without touching EPM. The admin name/PIN in Script properties still works as a backup.

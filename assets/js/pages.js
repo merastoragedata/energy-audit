@@ -211,10 +211,10 @@ export async function adminPage(main) {
   };
   const userForm = u => modal(`<h3>${u ? 'Edit ' + esc(u.name) : 'Add user'}</h3><form id="fu" style="display:grid;gap:10px">
     <label class="f">Name<input name="name" value="${esc(u?.name || '')}" ${u ? 'readonly' : 'required'}></label>
-    <label class="f">Role<select name="role">${['Operator', 'Engineer', 'Admin'].map(r => `<option ${u?.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
+    <label class="f">Role<select name="role">${['Viewer', 'Operator', 'Engineer', 'Admin'].map(r => `<option ${u?.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
     <label class="f">${u ? 'New PIN (leave blank to keep)' : 'PIN'}<input name="pin" type="password" inputmode="numeric" minlength="4" ${u ? '' : 'required'}></label>
     ${u ? `<label class="row small"><input type="checkbox" name="active" ${u.active ? 'checked' : ''} style="min-height:auto"> Active</label>` : ''}
-    <p class="small muted">Operators enter and correct readings for last month and this month. Engineers also review flags and approve outages. Admin can change any date.</p>
+    <p class="small muted">Operators enter and correct readings for last month and this month. Engineers also review flags and approve outages. Admin can change any date. Viewers only look. EPM users sign in with their EPM user ID and password; a row here overrides their EPM role.</p>
     <div class="row" style="justify-content:flex-end"><button class="btn" type="button" data-close>Cancel</button><button class="btn pri">Save</button></div></form>`, (card, close) => {
     $('#fu', card).onsubmit = async e => { e.preventDefault(); const fd = new FormData(e.target), user = { name: fd.get('name'), role: fd.get('role') };
       if (fd.get('pin')) user.pin = fd.get('pin'); if (u) user.active = fd.get('active') === 'on';

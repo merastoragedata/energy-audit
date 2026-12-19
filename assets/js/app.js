@@ -66,10 +66,10 @@ function loginPage(msg) {
     </section>
     <div class="card box enter">
     <div class="eyebrow"><span class="orb" aria-hidden="true"></span>Secure sign-in</div>
-    <h2 style="margin:10px 0 4px;font-size:26px;letter-spacing:-.02em">Welcome back</h2><p class="muted" style="margin:0 0 8px">Sign in with your name and PIN.</p>
+    <h2 style="margin:10px 0 4px;font-size:26px;letter-spacing:-.02em">Welcome back</h2><p class="muted" style="margin:0 0 8px">Sign in with your EPM user ID and password.</p>
     <form id="lf" autocomplete="on">
-      <label class="f">Name<input name="name" autocomplete="username" value="${esc(store.lastName)}" required></label>
-      <label class="f">PIN<input name="pin" type="password" inputmode="numeric" autocomplete="current-password" required></label>
+      <label class="f">User ID<input name="name" autocomplete="username" placeholder="Same as EPM" value="${esc(store.lastName)}" required></label>
+      <label class="f">Password<input name="pin" type="password" autocomplete="current-password" placeholder="EPM password" required></label>
       <div class="hint" id="lmsg" role="alert" style="color:var(--bad)">${esc(msg || '')}</div>
       <label class="chk" style="display:flex;align-items:center;gap:8px;margin:2px 0 4px;cursor:pointer"><input type="checkbox" name="remember" ${store.remember || localStorage.getItem('kea.rememberPick') === '1' ? 'checked' : ''} style="width:18px;height:18px"> Remember me on this device (30 days)</label>
       <button class="btn pri" type="submit">Sign in</button>

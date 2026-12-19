@@ -8,7 +8,9 @@ export const rowsOf = x => Array.isArray(x) ? x : (x && x.rows) || [];
 export const today = () => iso(new Date());
 export const isStaff = () => S.user && (S.user.role === 'Admin' || S.user.role === 'Engineer');
 export const isAdmin = () => S.user && S.user.role === 'Admin';
+export const isViewer = () => S.user && S.user.role === 'Viewer';
 export function canEdit(d) {
+  if (isViewer()) return false;
   if (isAdmin()) return true;
   const n = new Date(), start = iso(new Date(n.getFullYear(), n.getMonth() - 1, 1));
   return d >= start && d <= today();

@@ -8,6 +8,12 @@
  *   ADMIN_NAME   name of the first admin, e.g. "Admin"
  *   ADMIN_PIN    first admin PIN (used only while Portal_Users is empty)
  *   TOKEN_SECRET any long random text (signs session tokens)
+ *   SHEET_ID     the sheet's ID, needed when this script is not opened from the sheet
+ *
+ * Sign-in: EPM users (Supabase project msetcl-prod, table epm.users) sign in with their
+ * EPM user ID and password, checked by the Supabase function kea_epm_login. EPM roles map
+ * to admin -> Admin, user -> Operator, viewer -> Viewer (view only). A Portal_Users row with
+ * the same name overrides that role. The admin name/PIN and Portal_Users PINs still work.
  *   TARGET_SHEET optional: tab name to write to (default "Form Responses 2").
  *                Set it to a copy of the tab for the trial period.
  *   ORIGINAL_SHEET optional: the untouched copy of the tab kept before any correction
@@ -20,6 +26,10 @@ var FIRST_COL = 4;          // column D = first reading
 var N_READ = 49;            // D..AZ (48 bay registers + MSEDCL kWh)
 var TOKEN_HOURS = 12;
 var REMEMBER_DAYS = 30;     // "Remember me on this device"
+var SUPA_URL = 'https://vjakvbaxkspozyplpnan.supabase.co';            // public project URL
+var SUPA_KEY = 'sb_publishable_qVSvP7DYEKpgP_YcfKvszQ_42Q_r5jE';       // publishable key (public by design)
+var EPM_ROLE = { admin: 'Admin', user: 'Operator', viewer: 'Viewer' };
+var READ_ACTIONS = { data: 1, log: 1 };
 var TABS = {
   users: ['Portal_Users', ['Name', 'Role', 'Salt', 'PinHash', 'Active', 'Created', 'FailCount', 'LockedUntil']],
   log: ['Portal_Log', ['Time', 'User', 'Action', 'Date', 'Cell', 'Old value', 'New value', 'Reason']],
@@ -37,7 +47,7 @@ function testSheet() {
 }
 
 function doGet() {
-  return json_({ ok: true, service: 'karjat-energy-audit', version: 'v2-sheetid', time: new Date().toISOString() });
+  return json_({ ok: true, service: 'karjat-energy-audit', version: 'v3-epm', time: new Date().toISOString() });
 }
 
 function doPost(e) {
@@ -48,6 +58,8 @@ function doPost(e) {
     if (a === 'login') return json_(login_(req.name, req.pin, req.remember === true));
     var user = verify_(req.token);
     if (!user) return json_({ ok: false, error: 'Session expired. Please sign in again.', auth: true });
+    if (user.role === 'Viewer' && !READ_ACTIONS[a] && !(a === 'users' && req.op === 'list'))
+      return json_({ ok: false, error: 'View-only user: changes are not allowed.' });
     switch (a) {
       case 'data': return json_(data_(user, req.original));
       case 'save':
@@ -125,9 +137,43 @@ function log_(user, action, date, cell, oldv, newv, reason) {
 function colLetter_(c) { var s = ''; while (c > 0) { var m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = (c - m - 1) / 26; } return s; }
 
 /* ---------- users and login ---------- */
+/* EPM password fingerprint: the same function the EPM portal uses. */
+function epmHash_(p) {
+  var h = 0;
+  for (var i = 0; i < p.length; i++) { h = ((h << 5) - h) + p.charCodeAt(i); h |= 0; }
+  return 'h' + Math.abs(h).toString(36);
+}
+function epmLogin_(id, pass) {
+  try {
+    var r = UrlFetchApp.fetch(SUPA_URL + '/rest/v1/rpc/kea_epm_login', {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { apikey: SUPA_KEY },
+      payload: JSON.stringify({ p_id: String(id), p_hash: epmHash_(String(pass)) })
+    });
+    if (r.getResponseCode() !== 200) return { ok: false, error: 'EPM sign-in service unavailable (' + r.getResponseCode() + ').', down: true };
+    return JSON.parse(r.getContentText());
+  } catch (e) { return { ok: false, error: 'EPM sign-in service unavailable.', down: true }; }
+}
+
 function login_(name, pin, remember) {
-  if (!name || !pin) return { ok: false, error: 'Enter name and PIN.' };
+  if (!name || !pin) return { ok: false, error: 'Enter user ID and password.' };
   var sh = tab_('users'), v = sh.getDataRange().getValues();
+  if (!(v.length === 1 && name === prop_('ADMIN_NAME'))) {
+    var e = epmLogin_(name, pin);
+    if (e.ok) {
+      var u0 = { name: e.name, role: EPM_ROLE[String(e.role).toLowerCase()] || 'Viewer' };
+      for (var j = 1; j < v.length; j++) {
+        if (String(v[j][0]).toLowerCase() !== String(e.name).toLowerCase() && String(v[j][0]).toLowerCase() !== String(e.id).toLowerCase()) continue;
+        if (v[j][4] !== true) return { ok: false, error: 'This user is disabled in the portal.' };
+        u0.role = v[j][1] || u0.role;
+      }
+      log_(u0, 'sign-in', '', 'EPM', '', u0.role, '');
+      return { ok: true, token: token_(u0, remember), user: u0 };
+    }
+    var local = false;
+    for (var k = 1; k < v.length; k++) if (String(v[k][0]).toLowerCase() === String(name).toLowerCase()) local = true;
+    if (!local) return { ok: false, error: e.error || 'Wrong user ID or password.' };
+  }
   if (v.length === 1) {       // bootstrap the first admin from script properties
     if (name === prop_('ADMIN_NAME') && String(pin) === prop_('ADMIN_PIN')) {
       var salt = Utilities.getUuid();
