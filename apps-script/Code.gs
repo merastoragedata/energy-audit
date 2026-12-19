@@ -30,8 +30,14 @@ var TABS = {
   maxload: ['Portal_MaxLoading', ['Element', 'Month', 'Amp', 'MW', 'Date', 'Time', 'MVAr', 'kV', 'Avg MW (sheet)', 'User', 'Saved at']]
 };
 
+/** Run this once from the editor (select testSheet, press Run): it authorises access and shows which sheet is used. */
+function testSheet() {
+  var s = ss_();
+  Logger.log('OK: ' + s.getName() + ' — tabs: ' + s.getSheets().map(function (x) { return x.getName(); }).join(', '));
+}
+
 function doGet() {
-  return json_({ ok: true, service: 'karjat-energy-audit', time: new Date().toISOString() });
+  return json_({ ok: true, service: 'karjat-energy-audit', version: 'v2-sheetid', time: new Date().toISOString() });
 }
 
 function doPost(e) {
