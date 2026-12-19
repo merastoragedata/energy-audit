@@ -286,3 +286,17 @@ Issues and their severity use green → yellow → orange everywhere: green with
 - "Biggest moves": the five largest changes in loading against the month before, in % points.
 - "Headroom of every ICT and line": ranked by the month's maximum, on a 0–120 % scale with bands under 60, 60–80 and over 80 %. The dot is the energy audit average on the same scale (load factor × maximum loading), the thin tick the month before, the diamond the all-time maximum.
 - The 12-month heat map, the details table and the checks are unchanged. Nothing is changed automatically.
+
+## 29. Phones and tablets
+
+Every page is planned for phones first (up to 860 px wide), with extra rules for small phones (up to 400 px) and phones held sideways. The rules are at the end of `assets/css/v3.css` under "Mobile plan".
+- **Touch:** every button, link, tab and field is at least 44 px tall. Fields use 16 px text, so the phone does not zoom in when you type.
+- **Text:** nothing on screen is under 15 px. Document previews keep their paper size.
+- **Header:** the title takes the first line. Ask and Values sit at the top right; the page's own actions wrap below.
+- **Sections:** the Reports areas (Report cards, Monthly audit, Maximum loading) and the Maximum loading tabs are one row of pills that scrolls sideways.
+- **Tables and diagrams:** a wide table scrolls sideways with a shadow at the edge that has more, and its first column stays in view.
+- **Enter readings:** the import and export of a bay sit side by side; a reading with a message takes the full width.
+- **Interruptions and Outage planning:** the bay name gets its own line, or stays in view while the days scroll.
+- **Graphs:** values on a narrow graph are spaced so they do not overlap; the others are in the tooltip.
+- **Previews (Downloads, Maximum loading report):** the page is shrunk to fit. "Show at full size to read" shows it at A4 size to scroll, and one more tap fits it again.
+- **Tablets (761–1180 px):** the hub figures sit two by two, and the Maximum loading panels stack.

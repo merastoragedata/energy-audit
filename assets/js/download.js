@@ -504,11 +504,17 @@ document.addEventListener('kea:lv', () => { if (DL && location.hash.startsWith('
 // on a phone the A4 page is scaled to the screen width; pinch to zoom
 function fitPaper() {
   const box = $('.dlprev'), p = $('#dlpaper'); if (!box || !p) return;
-  const w = box.clientWidth, z = Math.min(1, (w - 8) / 794);
+  const w = box.clientWidth, fit = Math.min(1, (w - 8) / 794), full = box.classList.contains('full'), z = full ? 1 : fit;
   p.style.transform = z < 1 ? `scale(${z})` : ''; p.style.transformOrigin = 'top left';
   box.style.height = z < 1 ? `${p.scrollHeight * z + 10}px` : '';
+  // on a phone the page is shrunk to fit; one tap shows it at full size, to read by scrolling sideways
+  let zb = box.previousElementSibling?.classList.contains('dlzoom') ? box.previousElementSibling : null;
+  if (fit < 0.9) {
+    if (!zb) { zb = document.createElement('button'); zb.type = 'button'; zb.className = 'btn sm dlzoom'; box.before(zb); zb.onclick = () => { box.classList.toggle('full'); fitPaper(); zb.scrollIntoView({ block: 'nearest' }); }; }
+    zb.setAttribute('aria-pressed', full); zb.innerHTML = full ? 'Fit the page to the screen' : 'Show at full size to read · scroll sideways';
+  } else { zb?.remove(); box.classList.remove('full'); }
 }
-addEventListener('resize', () => { if (location.hash.startsWith('#/downloads')) fitPaper(); });
+addEventListener('resize', () => { if (location.hash.startsWith('#/downloads') || location.hash.startsWith('#/maxload/report')) fitPaper(); });
 
 // Excel from the same pages as the preview and the PDF (drawn at full size, like the PDF)
 async function xlOf() {

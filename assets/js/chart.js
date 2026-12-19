@@ -207,9 +207,9 @@ function valueLabels(c, n, bw, X, Yl, Yr, dl, dr, fl, fr, P, ih, mob) {
   const fmts = ser.map(lab);
   let wmax = 0; ser.forEach((sr, j) => sr.values.forEach(v => { if (ok(v)) wmax = Math.max(wmax, String(fmts[j](v)).length); }));
   let s = '<g class="vls">';
-  if (n > 40 || bw < wmax * (mob ? 6.4 : 6.9) + 8) {
+  if (n > 40 || bw < wmax * (mob ? 8.2 : 7.2) + 8) {
     // close points: the values stay level and alternate between two heights, so neighbours do not touch
-    const tw = wmax * 6.1 + 4, step = Math.max(1, Math.ceil(tw / (2 * bw)));   // above and below take turns
+    const tw = wmax * (mob ? 8.2 : 7.2) + 6, step = Math.max(1, Math.ceil(tw / ((mob ? 1.15 : 2) * bw)));   // above and below take turns
     for (let i = 0, q = 0; i < n; i += step, q++) {
       const pts = ser.map((sr, j) => { const v = sr.values[i], d = sr.axis === 'r' ? dr : dl, Y = sr.axis === 'r' ? Yr : Yl;
         return ok(v) && v >= d.lo && v <= d.hi ? { y: Y(v), t: fmts[j](v), col: ser.length > 1 ? sr.color : null } : null; }).filter(Boolean).sort((a, b) => a.y - b.y);

@@ -896,3 +896,96 @@ a.rg-r:hover,a.rg-r:focus-visible{background:color-mix(in srgb,var(--c,var(--a2)
 .mx-kp .mx-d{text-transform:none!important;letter-spacing:0!important;font-weight:500!important;font-style:italic;color:var(--muted);font-size:15px!important;line-height:1.3;white-space:normal}
 .mx-kp .mx-d.up{color:var(--bad)}.mx-kp .mx-d.dn{color:var(--good)}
 .mx-kp a{min-width:0}
+
+/* ===================================================================
+   Mobile plan (phones up to 860 px, small phones up to 400 px).
+   Every tap target at least 44 px, no text under 15 px, inputs at 16 px
+   or more so the phone does not zoom, wide content scrolls with a hint.
+   =================================================================== */
+@media (max-width:860px){
+  /* header: Ask and Values sit top right beside the title */
+  .top>div:nth-child(2){padding-right:104px}
+  .top #vals{position:absolute;top:2px;right:52px}
+  .top #vals span{display:none}
+  .top #ask,.top #vals{min-width:44px;min-height:44px;padding:0}
+  .top>.btn,.top>select,.top>a.btn{flex:0 0 auto}
+
+  /* touch targets */
+  .main .btn,.main .btn.sm{min-height:44px}
+  .main .btn.sm{padding:0 14px}
+  .main .btn.ghost.sm,.main .btn.sm[aria-label]{min-width:44px}
+  .main select,.main input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),.main textarea{min-height:44px;font-size:16px}
+  .main input[type=checkbox],.main input[type=radio]{width:22px;height:22px}
+  .ch-tg button,.lvt button,.lv-tg button,.rh-flt button,.seg button,.seg a{min-height:40px;font-size:15px}
+  .mpick .btn,.mx-nav .btn{min-width:44px;min-height:44px}
+  .chip,a.chip{min-height:36px;display:inline-flex;align-items:center;font-size:15px}
+  .main summary{min-height:44px;padding-block:6px;box-sizing:border-box}
+
+  /* no text under 15 px on screen (document previews keep their paper size) */
+  .main :is(.eyebrow,.lab,.rh-eye,.rh-lab,.rt-k,.rk,.lp,.h,th,small,.chip,.rh-flt button,label,.maj,.kbd):not(.dd *){font-size:15px}
+  .main :is(.lm-sc span):not(.dd *){font-size:15px}
+  .main .xl td:not(.dd *){font-size:15px!important}
+  .main :is(.lm .ndl b,.rh-scale span,.group>header,.btn,.btn span):not(.dd *){font-size:15px}
+  .main .card p a:not(.btn),.main .small a:not(.btn),.main .foot a:not(.btn){display:inline-block;padding:10px 0;margin:-10px 0}
+
+  /* sections: report areas and tabs as one compact row */
+  .repseg{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -14px 14px;padding:2px 14px}
+  .repseg::-webkit-scrollbar{display:none}
+  .repseg a{flex:0 0 auto;flex-direction:row!important;align-items:center!important;gap:8px!important;padding:0 14px!important;min-height:46px;border-radius:999px}
+  .repseg a svg{width:18px;height:18px}
+  .repseg small{display:none}
+  .mlseg{display:flex!important;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;max-width:calc(100% + 28px);margin:0 -14px 14px;padding:2px 14px}
+  .mlseg::-webkit-scrollbar{display:none}
+  .mlseg a{flex:0 0 auto;min-height:44px;padding:0 14px;box-sizing:border-box;white-space:nowrap}
+
+  /* wide content: shadows at the edges say there is more to scroll */
+  .scroll,.flow .wrap,.tblw{background:linear-gradient(90deg,var(--card-bg,#fff) 30%,transparent) left/24px 100% no-repeat local,linear-gradient(270deg,var(--card-bg,#fff) 30%,transparent) right/24px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,rgba(15,30,60,.16),transparent) left/12px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,rgba(15,30,60,.16),transparent) right/12px 100% no-repeat scroll;-webkit-overflow-scrolling:touch}
+  [data-theme=dark] :is(.scroll,.flow .wrap,.tblw){--card-bg:#101827}
+  .main .scroll table tbody td:first-child,.main .scroll table thead th:first-child{position:sticky;left:0;z-index:1;background:var(--card-bg,#fff)}
+  [data-theme=dark] .main .scroll table :is(td,th):first-child{background:#101827}
+  .main .scroll table tr.grp td:first-child{position:static}
+  .main .mlt td.l:first-child,.main .mlt th.l:first-child{min-width:170px!important}
+
+  /* Enter readings: import and export of a bay side by side */
+  .eb-f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .eb-f>.field{grid-template-columns:1fr!important;gap:6px!important;padding:10px 12px}
+  .eb-f>.field+.field{border-top:0;border-left:1px dotted var(--line-2)}
+  .eb-f>.field:nth-child(2n+1):not(:first-child){border-top:1px dotted var(--line-2)}
+  .eb-f>.field .calc{text-align:left}
+  .eb-f>.field input{width:100%;box-sizing:border-box}
+  .eg-h{flex-wrap:wrap;row-gap:2px;padding:12px 14px}.eg-h h2{white-space:nowrap}.eg-h .eg-n{margin-left:21px;flex-basis:100%}
+  .rh-ring,.rh-ring:hover{text-decoration:none}
+  .eb-f>.field:is(.flag-bad,.flag-warn){grid-column:1/-1;grid-template-columns:1fr 1fr!important;border-left:0}
+  .eb-f>.field:is(.flag-bad,.flag-warn) .nm{grid-column:1/-1}
+  .eb-f>.field:only-child{grid-column:1/-1}
+
+  /* Interruptions: bay name on its own line, strip and count below */
+  .br{grid-template-columns:minmax(0,1fr) auto!important;row-gap:4px}
+  .br-n{grid-column:1/-1}.br-n b{white-space:normal}
+  .br-s{grid-column:1}
+  /* Outage planning: bay names stay in view while the days scroll */
+  .otl{min-width:640px}
+  .otl-h,.otl-r{grid-template-columns:132px repeat(var(--n),minmax(14px,1fr))}
+  .otl-n,.otl-h>span:first-child{position:sticky;left:0;z-index:1;background:var(--card-bg,#fff);padding-right:6px}
+
+  /* previews: one tap to read at full size */
+  .dlzoom{width:100%;margin:0 0 10px;justify-content:center}
+  .dlprev.full{overflow-x:auto;-webkit-overflow-scrolling:touch}
+
+  /* modals fill the phone */
+  .modal>.card{width:calc(100vw - 16px);max-height:calc(100dvh - 24px);overflow:auto}
+}
+@media (max-width:400px){
+  .main{padding-left:10px;padding-right:10px}
+  .repseg,.mlseg,.gnav{margin-left:-10px;margin-right:-10px;padding-left:10px;padding-right:10px}
+  .rep-tabs{margin-right:-10px;padding-right:10px}
+  .card{padding:12px}
+  .top h1{font-size:21px}
+  .rh-kp b,.kpi .val{font-size:22px}
+}
+/* phone held sideways: short screen, keep the tab bar slim */
+@media (max-width:960px) and (max-height:500px) and (orientation:landscape){
+  .tabbar{height:calc(52px + env(safe-area-inset-bottom))}
+  .rh-ring{width:150px;height:150px}
+}
+@media (min-width:761px) and (max-width:1180px){.rh-kp:not(.mx-kp){grid-template-columns:repeat(2,minmax(0,1fr))}}
