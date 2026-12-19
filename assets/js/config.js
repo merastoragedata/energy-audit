@@ -7,3 +7,6 @@ export const SUPABASE = {
   url: 'https://vjakvbaxkspozyplpnan.supabase.co',
   key: 'sb_publishable_qVSvP7DYEKpgP_YcfKvszQ_42Q_r5jE'
 };
+
+// The Code.gs version this site expects (SERVICE_VERSION in apps-script/Code.gs).
+export const SERVICE_VERSION = '2026-12-19c';

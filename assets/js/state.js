@@ -22,7 +22,7 @@ export function intrMap(rows) {
 }
 export async function load() {
   const j = await api.run('data');
-  S.user = j.user || store.user; S.rows = j.rows || []; S.target = j.target || ''; S.original = j.original || ''; S.local = j.local || 0; S.form = j.form && !j.form.error ? j.form : null; S.header = j.header || []; S.history = j.history || '';
+  S.user = j.user || store.user; S.rows = j.rows || []; S.target = j.target || ''; S.original = j.original || ''; S.local = j.local || 0; S.form = j.form && !j.form.error ? j.form : null; S.header = j.header || []; S.history = j.history || ''; S.version = j.version || '';
   S.settings = {};
   for (const r of rowsOf(j.settings)) if (r.Key in DEFAULTS && r.Value !== '' && Number.isFinite(+r.Value)) S.settings[r.Key] = +r.Value;
   // meter details per bay, kept in the settings tab as meter.<bay> = {"make","serial","mf","note"}

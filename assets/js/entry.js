@@ -67,7 +67,7 @@ function render(main) {
        <button class="btn sm ai" id="applyAll" title="Use the best suggestion for every reading marked red">${icon('wand')} Use all suggestions</button>
        <button class="btn sm" id="revertAll" title="Put every saved value back">${icon('revert')} Revert all</button>
        <button class="btn sm" id="reapplyAll" title="Apply again what Revert all took back">${icon('redo')} Re-apply all</button>
-       <label class="small row sw"><input type="checkbox" id="spare"> Spare bays</label><label class="small row sw"><input type="checkbox" id="autonx"> Move to the next box when a reading is complete</label></div>
+       <label class="small row sw"><input type="checkbox" id="spare"> Spare bays</label><label class="small row sw" title="Move to the next box when a reading is complete"><input type="checkbox" id="autonx"> Auto next box</label></div>
      <button class="btn sm ab-next" id="nextb" type="button" title="Go to the next empty reading">Next ›</button>
      <button class="btn ghost sm ic ab-more" id="abmore" aria-label="More tools" aria-expanded="false" aria-controls="abtools">${icon('dots')}</button>
      <span class="sp"></span><span class="small muted ab-chg" id="chg"></span>
@@ -83,7 +83,8 @@ function render(main) {
   f.innerHTML = GROUPS.map(([g, bays], gi) => `<section class="group egrp card" id="g-${gi}" data-g="${gi}" ${gi === 5 ? 'hidden' : ''}><header class="eg-h"><i class="gd" data-gd2="${gi}"></i><h2>${g}</h2><span class="eg-n">${bays.length} bay${bays.length > 1 ? 's' : ''} · import and export</span></header>
     ${bays.map(b => { const B = BAYS.find(x => x.bay === b) || { name: b }; return `<div class="ebay"><div class="eb-n"><b>${esc(B.name)}</b>${/^\d+$/.test(b) ? `<small>bay ${esc(b)}</small>` : ''}${meterLine(b)}</div><div class="eb-f">${[b + 'I', b + 'E'].map(fieldHtml).join('')}</div></div>`; }).join('')}</section>`).join('') + auxHtml() + intrHtml() +
     `<div class="card" style="margin-top:12px"><label class="f">Note for this save (optional)<input id="note" placeholder="e.g. corrected from log book"></label></div>`;
-  wire(main); refresh();
+  wire(main); refresh(); draftRestore(); guardLeave();
+  $('#note')?.addEventListener('input', draftSave);
 }
 
 // the Google Form's own guidance for a column, matched by the question title (= sheet header)
@@ -220,6 +221,7 @@ function wire(main) {
   let liveT = 0;
   $('#fields').addEventListener('input', e => {
     const inp = e.target.closest('input.num[id^="f-"]'); if (!inp) return;
+    draftSave();
     clearTimeout(liveT); liveT = setTimeout(() => live(inp.id.slice(2), num(inp.value)), 140);
     if (autoNext() && e.inputType !== 'deleteContentBackward' && complete(inp.id.slice(2), inp.value)) setTimeout(() => { if (document.activeElement === inp) focusNext(inp); }, 250);
   });
@@ -264,7 +266,43 @@ function wire(main) {
 
 // ---------- checks, suggestions, impact ----------
 const ov = () => ({ [E.d]: E.work });
+// ---------- draft: every keystroke is kept on this device until the day is saved ----------
+const DK = d => 'kea.draft.' + d;
+function draftSave() {
+  if (!E || E.readonly) return;
+  const vals = {};
+  $$('input.num[id^="f-"]').forEach(i => { const k = i.id.slice(2), b = E.base[k] == null ? '' : String(E.base[k]); if (i.value.trim() !== b) vals[k] = i.value; });
+  const intr = JSON.stringify(E.intr) !== E.intr0 ? E.intr : null, note = ($('#note')?.value || '').trim();
+  try {
+    if (!Object.keys(vals).length && !intr && !note) { localStorage.removeItem(DK(E.d)); return; }
+    localStorage.setItem(DK(E.d), JSON.stringify({ vals, reasons: E.reasons, intr, note, t: new Date().toISOString(), by: S.user?.name || '' }));
+  } catch { }
+}
+function draftRestore() {
+  if (E.readonly) return;
+  let dr = null; try { dr = JSON.parse(localStorage.getItem(DK(E.d)) || 'null'); } catch { }
+  if (!dr) return;
+  const ch = [];
+  for (const [k, v] of Object.entries(dr.vals || {})) { if (!(k in E.base)) continue; const n = num(v); if (Number.isNaN(n)) continue; if (!same(n, E.work[k])) ch.push({ k, from: E.work[k], to: n }); }
+  Object.assign(E.reasons, dr.reasons || {});
+  if (dr.intr) { E.intr = dr.intr; redrawIntr(); }
+  if (dr.note && $('#note')) $('#note').value = dr.note;
+  if (ch.length) apply(ch, 'restored draft');
+  const n = ch.length + (dr.intr ? 1 : 0); if (!n && !dr.note) return;
+  const t = new Date(dr.t), when = t.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+  const b = document.createElement('div'); b.className = 'banner draftb'; b.id = 'draftb';
+  b.innerHTML = `${icon('save')}<span><b>Unsaved work restored:</b> ${ch.length ? `${ch.length} reading${ch.length > 1 ? 's' : ''}` : ''}${dr.intr ? `${ch.length ? ' and ' : ''}the interruptions` : ''}${!n ? 'the note' : ''} typed ${dr.by ? 'by ' + esc(dr.by) + ' ' : ''}on ${when}. Kept on this device until you save.</span><button class="btn ghost sm" id="draftx" type="button">Discard</button>`;
+  $('.top')?.after(b);
+  $('#draftx').onclick = () => { if (!confirm('Discard the unsaved readings for ' + fmtDate(E.d) + '?')) return; localStorage.removeItem(DK(E.d)); route(); };
+}
+let leaveHook = false;
+function guardLeave() {
+  if (leaveHook) return; leaveHook = true;
+  window.addEventListener('beforeunload', e => { if (/^#\/entry/.test(location.hash) && E && !E.readonly && localStorage.getItem(DK(E.d))) { e.preventDefault(); e.returnValue = ''; } });
+}
+
 function refresh(touched = []) {
+  queueMicrotask(draftSave);
   const a = E.ea, o = ov(), l7 = a.loading7(E.d), x = a.day(E.d, o);
   E.sugs = {}; E.checks = {};
   for (const c of CHANNELS) {
@@ -423,6 +461,7 @@ async function save() {
     try {
       if (changed.length || !E.exists) { const r = await api.run('save', { date: E.d, values, reasons, flags, note: $('#note').value }); toast(`Saved ${fmtDate(E.d)}: ${r.changes} value${r.changes === 1 ? '' : 's'} written.`, 'good'); if (S.form?.confirmation) toast(S.form.confirmation, 'good', 6000); }
       if (intrChanged) { await api.run('saveInterruptions', { date: E.d, items: Object.entries(E.intr).filter(([, x]) => x.type !== 'No interruption').map(([bay, x]) => ({ bay, ...x })) }); toast('Interruptions saved.', 'good'); }
+      try { localStorage.removeItem(DK(E.d)); } catch { }
       await reload(); route();
     } catch (err) { toast(err.message, 'bad', 6000); b.disabled = false; b.innerHTML = icon('save') + '<span>Save</span>'; }
   };

@@ -1,5 +1,6 @@
 // Shell, router, sign-in, home page and the command palette.
-import { api, store, serviceUrl } from './api.js';
+import { api, store, serviceUrl, account } from './api.js';
+import { SERVICE_VERSION } from './config.js';
 import { vals } from './vals.js';
 import { fmt, fmtDate, iso, addDays, parse } from './engine.js';
 import { CHANNELS, CH, AUDIT_BAYS, BAYS } from './channels.js';
@@ -138,9 +139,26 @@ export function top(title, sub, extra = '') {
     <button class="btn sm" id="ask" title="Ask or jump (Ctrl+K)">${icon('search')}<span>Ask</span><span class="kbd">Ctrl K</span></button>
     <button class="btn sm vals-tg" id="vals" aria-pressed="${vals.on}" title="Write the values on the graphs">${icon('chart')}<span>Values: <b>${vals.on ? 'Yes' : 'No'}</b></span></button>
     <button class="btn ghost sm" id="motion" aria-label="Animations on or off" title="Animations ${document.documentElement.dataset.motion === 'off' ? 'off' : 'on'}" aria-pressed="${document.documentElement.dataset.motion !== 'off'}">${icon('spark')}</button>
-    <button class="btn ghost sm" id="theme" aria-label="Switch theme">${icon(dark ? 'sun' : 'moon')}</button></header>`;
+    <button class="btn ghost sm" id="theme" aria-label="Switch theme">${icon(dark ? 'sun' : 'moon')}</button></header>${svcBanner()}`;
+}
+// the deployed data service is older than this site expects: say exactly how to fix it
+function svcBanner() {
+  if (store.demo || !S.user || S.version === SERVICE_VERSION || sessionStorage.getItem('kea.svcHide') === SERVICE_VERSION) return '';
+  const adm = account.isEpmAdmin;
+  return `<div class="alert svc-old" role="alert">${icon('alert')}<div><b>The data service is an older version${S.version ? ` (${esc(S.version)})` : ''}; this site needs ${SERVICE_VERSION}.</b>
+    Some fixes (newest dates, the older register in MWh Data) work only after it is updated.
+    ${adm ? `<ol class="svc-steps"><li>In Apps Script, paste the latest <b>Code.gs</b> and save.</li><li><b>Deploy → Manage deployments → ✏ Edit → Version: New version → Deploy.</b> This keeps the same link.</li>
+      <li>If you used <b>New deployment</b> instead, it made a new link: paste it here.</li></ol>
+      <form class="row svc-f" id="svcf"><input name="u" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" aria-label="Web app link"><button class="btn sm pri">${icon('save')} Use this link</button><button class="btn sm ghost" type="button" id="svcx">Hide for now</button></form>`
+    : ' Ask the admin to deploy the latest Code.gs as a new version.'}</div></div>`;
+}
+function wireSvc() {
+  const f = $('#svcf'); if (f) f.onsubmit = async e => { e.preventDefault();
+    try { await account.setServiceUrl(f.u.value); toast('Link saved. Reloading the data…', 'good'); await reload(); route(); } catch (err) { toast(err.message, 'bad'); } };
+  const x = $('#svcx'); if (x) x.onclick = () => { sessionStorage.setItem('kea.svcHide', SERVICE_VERSION); $('.svc-old')?.remove(); };
 }
 function wireTop() {
+  wireSvc();
   const t = $('#theme'); if (t) t.onclick = () => { const d = document.documentElement; d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('kea.theme', d.dataset.theme); t.innerHTML = icon(d.dataset.theme === 'dark' ? 'sun' : 'moon'); };
   const a = $('#ask'); if (a) a.onclick = palette;
   const mo = $('#motion'); if (mo) mo.onclick = () => { const d = document.documentElement, on = d.dataset.motion === 'off'; d.dataset.motion = on ? 'on' : 'off'; localStorage.setItem('kea.motion', d.dataset.motion); mo.setAttribute('aria-pressed', on); mo.title = 'Animations ' + (on ? 'on' : 'off'); toast(on ? 'Animations on.' : 'Animations off.', 'info'); };

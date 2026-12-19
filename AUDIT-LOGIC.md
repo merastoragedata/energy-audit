@@ -9,3 +9,9 @@ A row of the "FR2 backup" copy is used only when it holds the same date as the l
 A one-key slip is offered when it lies within 6 % of the day's MU of the best estimate and keeps the register between the day before and the day after.
 
 Checked against the sheet's MUs tab (1-5 Aug 2025, 12-18 Dec 2026): substation loss and every bay MU agree exactly. The sheet counts a blank reading as 0 (e.g. TBC on 1-Aug-2025 gives -0.129 MU); the portal leaves blank readings out.
+
+## 34. Unsaved readings are never lost
+Every keystroke on Enter readings is written at once to this device (localStorage, key kea.draft.<date>): the typed values, reasons, interruptions and note. Opening that date again restores them with a banner and a Discard button; a successful save clears the draft; leaving the page with a draft asks first.
+
+## 35. Data service version
+Code.gs carries SERVICE_VERSION and returns it with the data. When it is older than the version in config.js, every page says so and shows the admin how to deploy a new version; an EPM admin can also paste a new /exec link there (Supabase function kea_set_service_url, admin only, /exec links only).

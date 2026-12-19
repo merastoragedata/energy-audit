@@ -105,6 +105,7 @@ export const account = {
       if (u) Object.assign(u, ...[name && { name }, role && { role }, status && { status }].filter(Boolean)); else { if (!password) throw new Error('Set a password for the new user.'); L.push({ id, name: name || id, role: role || 'user', status: status || 'approved' }); } return; }
     await rpc('kea_user_save', { p_session: store.user.sess, p_id: id, p_name: name, p_role: role, p_status: status, p_hash: password ? epmHash(password) : null });
   },
+  async setServiceUrl(url) { await rpc('kea_set_service_url', { p_session: store.user.sess, p_url: url }); store.url = url.trim(); },
   async remove(id) { if (store.demo) { DEMO_USERS = demoUsers().filter(u => u.id !== id); return; } await rpc('kea_user_delete', { p_session: store.user.sess, p_id: id }); },
   async changePassword(oldP, newP) { if (store.demo) return; await rpc('kea_change_password', { p_session: store.user.sess, p_old_hash: epmHash(oldP), p_new_hash: epmHash(newP) }); },
 };

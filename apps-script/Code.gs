@@ -21,6 +21,7 @@
  *                asks for the original data, every row that copy holds is read from it,
  *                and rows added since come from the live tab. Nothing is written to it.
  */
+var SERVICE_VERSION = '2026-12-19c';   // the portal warns when the deployed service is older than this
 var FORM_TAB = 'Form Responses 2';
 var FIRST_COL = 4;          // column D = first reading
 var N_READ = 49;            // D..AZ (48 bay registers + MSEDCL kWh)
@@ -50,7 +51,7 @@ function testSheet() {
 }
 
 function doGet() {
-  return json_({ ok: true, service: 'karjat-energy-audit', version: 'v4-epm-users', time: new Date().toISOString() });
+  return json_({ ok: true, service: 'karjat-energy-audit', version: SERVICE_VERSION, time: new Date().toISOString() });
 }
 
 function doPost(e) {
@@ -276,7 +277,7 @@ function data_(user, original) {
   // form began): every date the form does not have is added, read only. From the form's start that tab only mirrors the form.
   var seen = {}; rows.forEach(function (r) { seen[r.date] = 1; });
   var hist = histRows_(seen); rows = hist.concat(rows);
-  return { ok: true, user: user, rows: rows, header: v[0].slice(FIRST_COL - 1).map(String), history: hist.length ? HIST_TAB : '',
+  return { ok: true, version: SERVICE_VERSION, user: user, rows: rows, header: v[0].slice(FIRST_COL - 1).map(String), history: hist.length ? HIST_TAB : '',
     settings: readTab_('settings').rows, interruptions: readTab_('intr').rows, flags: readTab_('flags').rows, plan: readTab_('plan').rows, maxload: readMaxLoad_(),
     target: sh.getName(), original: orgName, form: formInfo_(sh) };
 }
