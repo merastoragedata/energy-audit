@@ -645,11 +645,12 @@ body.exporting .top .vals-tg{display:none!important}
 .ch .vl.vs{font-size:12.5px;stroke-width:2.5px}
 .mx-side .kpi .sub,.mx-side .kpi .ft,.mx-side .kpi p{font-size:15px}
 /* tables: a frame, solid lines under the header and where the kind of row changes, dotted lines within a kind */
-.main table:not(.xl):not(.mx-hm){border:1.5px solid var(--line-2);border-radius:0}
-.main table:not(.xl):not(.mx-hm) td{border-bottom:1px dotted var(--line-2);border-right:1px dotted var(--line-2)}
-.main table:not(.xl):not(.mx-hm) th{border-right:1px solid var(--line-2)}
+:root{--tline:rgba(160,180,215,.42)}[data-theme=light]{--tline:rgba(15,30,60,.34)}
+.main table:not(.xl):not(.mx-hm){border:1.5px solid var(--tline);border-radius:0}
+.main table:not(.xl):not(.mx-hm) td{border-bottom:1px dotted var(--tline);border-right:1px dotted var(--tline)}
+.main table:not(.xl):not(.mx-hm) th{border-right:1px solid var(--tline)}
 .main table:not(.xl):not(.mx-hm) thead tr:last-child th{border-bottom:2px solid var(--muted)}
-.main table:not(.xl):not(.mx-hm) tbody td:first-child{border-right:1.5px solid var(--line-2)}
+.main table:not(.xl):not(.mx-hm) tbody td:first-child{border-right:1.5px solid var(--tline)}
 .main table:not(.xl):not(.mx-hm) tr> :is(th,td):last-child{border-right:0}
 .main table:not(.xl):not(.mx-hm) :is(tr.grp,tr.sec,tr.tot,tr.tchg)> :is(td,th),.main table:not(.xl):not(.mx-hm) tfoot tr:first-child> *{border-top:2px solid var(--muted)}
 .muted,.hint,.top .sub{font-style:italic;font-weight:500}

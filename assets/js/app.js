@@ -441,8 +441,7 @@ function homeMonth(main) {
     <div class="wrap">${flowSVG(m.mw, { B4: m.bal.B4.loss, B2: m.bal.B2.loss }, { ictPct: m.ictPct, href: id => `#/card/${id}/${ym}` })}</div>
     <div class="small muted" style="margin-top:6px">The month's energy ÷ the hours of its audit days. Click a line, a bus or an ICT to open its report card.</div>
   </section>
-  <section class="card" style="margin-bottom:18px"><h3>${icon('report')} Month by month<span class="sp"></span>
-    <span class="seg" role="tablist" aria-label="Trend">${[['ss', 'SS loss'], ['b4', '400 kV'], ['b2', '220 kV'], ['ict', 'ICT'], ['mw', 'Loading']].map(([k, t]) => `<button role="tab" data-k="${k}" aria-selected="false">${t}</button>`).join('')}</span></h3>
+  <section class="card" style="margin-bottom:18px"><h3>${icon('report')} Loading, month by month<span class="sp"></span><span class="muted small">average and highest day · tap a month to open it</span></h3>
     <div id="trend"></div><div class="small muted" id="trendnote" style="margin-top:4px"></div></section>
   <section class="card" style="margin-bottom:18px"><h3>${icon('gauge')} Loading of ICTs and lines · ${ymLabel(ym)}<span class="sp"></span>${lvToggle()}</h3>
     <div class="scroll"><table class="tbl ldt"><thead><tr><th class="l">Element</th><th>Rating</th><th class="c-avg">Average<small>MW</small></th><th class="c-avg">Average<small>% rating</small></th><th class="c-max">Maximum<small>A · MW</small></th><th class="c-max">Maximum<small>% rating</small></th><th class="c-max">When</th><th>Load factor</th><th class="c-max">All-time maximum<small>A · %</small></th></tr></thead><tbody>
@@ -467,16 +466,13 @@ function homeMonth(main) {
   $('#tosld').onclick = () => { S.sldMode = 'month'; S.sldYm = ym; };
   $('#ins').innerHTML = items.map((it, i) => `<li style="animation-delay:${300 + i * 110}ms"><span class="k ${it.level}"></span><span>${esc(it.text)}</span></li>`).join('');
   const labs = twelve.map(z => `${MONS[+z.slice(5) - 1]} ${z.slice(2, 4)}`), tips = twelve.map(ymLabel);
-  const T = {
-    ss: { label: 'Substation loss, %', series: [{ name: 'SS loss', values: ser(y => clean(y.bal.SS.loss)), color: 'var(--a1)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], ref: [{ v: nm.avgLoss.SS, label: 'usual ' + nm.avgLoss.SS.toFixed(2) + ' %' }], unit: '%', note: 'Each month: its energy in against its energy out. Green band: 0 to 1 %. Tap a month to show it.' },
-    b4: { label: '400 kV bus loss, %', series: [{ name: '400 kV bus', values: ser(y => clean(y.bal.B4.loss)), color: 'var(--a2)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], ref: nm.avgLoss.B4 != null ? [{ v: nm.avgLoss.B4, label: 'usual ' + nm.avgLoss.B4.toFixed(2) + ' %' }] : [], unit: '%', note: '400 kV bus: lines plus ICT HV, month by month.' },
-    b2: { label: '220 kV bus loss, %', series: [{ name: '220 kV bus', values: ser(y => clean(y.bal.B2.loss)), color: 'var(--a3)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], ref: nm.avgLoss.B2 != null ? [{ v: nm.avgLoss.B2, label: 'usual ' + nm.avgLoss.B2.toFixed(2) + ' %' }] : [], unit: '%', note: '220 kV bus: feeders plus ICT LV, month by month.' },
-    ict: { label: 'ICT loss, %', series: [{ name: 'ICT loss', values: ser(y => clean(y.ict.loss)), color: 'var(--a4)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], ref: nm.avgLoss.ICT != null ? [{ v: nm.avgLoss.ICT, label: 'usual ' + nm.avgLoss.ICT.toFixed(2) + ' %' }] : [], unit: '%', note: 'Both ICTs together, month by month.' },
-    mw: { label: 'Average loading, MW', series: [{ name: 'Average MW', values: ser(y => y.loadMW), color: 'var(--amber)', type: 'area', fmt: v => v.toFixed(0) + ' MW' }], fmt: v => v.toFixed(0), unit: 'MW', note: 'Substation import ÷ the hours of the month\'s audit days.' },
-  };
-  const show = k => { const t = T[k]; S.homeTrendM = k; chart($('#trend'), { labels: labs, tipLabels: tips, h: 260, sel: twelve.indexOf(ym), pick: i => { S.homeYm = twelve[i]; homePage(main); wireTop(); }, fmt: v => +v.toFixed(2) + '', ...t }); $('#trendnote').textContent = t.note; $$('.seg[aria-label=Trend] button', main).forEach(b => b.setAttribute('aria-selected', b.dataset.k === k)); };
-  $$('.seg[aria-label=Trend] button', main).forEach(b => b.onclick = () => show(b.dataset.k)); show(S.homeTrendM || 'ss');
-  $$('.kpi[data-k]', main).forEach(c => { const go = () => { show(c.dataset.k); $('#trend').closest('.card').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'center' }); }; c.onclick = go; c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }; });
+  const dayMax = twelve.map(z => { const v = a.dates.filter(d => d.startsWith(z)).map(d => a.day(d)?.loadMW).filter(Number.isFinite); return v.length ? Math.max(...v) : null; });
+  const show = () => { chart($('#trend'), { labels: labs, tipLabels: tips, h: 260, sel: twelve.indexOf(ym), pick: i => { S.homeYm = twelve[i]; homePage(main); wireTop(); },
+    series: [{ name: 'Average MW', values: ser(y => y.loadMW), color: 'var(--a1)', type: 'area', fmt: v => v.toFixed(0) + ' MW' }, { name: 'Highest day, MW', values: dayMax, color: 'var(--amber)', type: 'line', fmt: v => v.toFixed(0) + ' MW' }],
+    fmt: v => v.toFixed(0), unit: 'MW' });
+    $('#trendnote').textContent = "Average: the month's substation import divided by the hours of its audit days. Highest day: the day with the largest average load in that month."; };
+  show();
+  $$('.kpi[data-k]', main).forEach(c => { const go = () => { $('#trend').closest('.card').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'center' }); }; c.onclick = go; c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }; });
 }
 function bayTableM(m, pm, ym) {
   const rows = AUDIT_BAYS.filter(b => b.kind !== 'coupler').map(b => {
