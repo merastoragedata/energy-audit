@@ -1080,3 +1080,4 @@ details.l30 td.num,details.l30 th{text-align:center}
 
 /* hit areas behind the flow labels are invisible wherever the diagram is drawn (the login page has no links) */
 .flow .hit{fill:transparent;stroke:none}
+.st-b{gap:8px;flex-wrap:wrap;justify-content:flex-end}

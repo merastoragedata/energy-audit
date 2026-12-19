@@ -53,3 +53,9 @@ Where the maximum loading register has no row for an element and month, the page
 - While a save is waiting in the outbox, a sheet copy of the same row does not overwrite it.
 - The sheet link to Supabase uses a key that only the data service holds (Script property SYNC_KEY, made automatically; Supabase keeps only its SHA-256).
 - If Supabase cannot be reached at sign-in, the portal falls back to the data service, as before.
+
+## 43. Settlement plan: accept from the list
+Each day with proposed changes has **Accept changes**. It lists every reading, its value now and the new value, and saves only after **Save these readings** is pressed. The save goes to the first row for that date, like a save from the editor, and the log records "Settlement plan: <reason>". Days should be accepted oldest first, because later days are worked out with the earlier changes in place. Viewers, and users outside their editing window, see only Open in editor.
+
+## 44. Loading speed
+All page modules are fetched in parallel (modulepreload in index.html) instead of one after another, and the web font no longer holds up the first paint. Sign-in with the master database is one request, and the last data on this device is shown while the fresh copy loads.
