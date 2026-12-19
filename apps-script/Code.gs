@@ -75,7 +75,14 @@ function doPost(e) {
 
 /* ---------- helpers ---------- */
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
-function ss_() { return SpreadsheetApp.getActiveSpreadsheet(); }
+var SS_;
+function ss_() {
+  if (SS_) return SS_;
+  var id = prop_('SHEET_ID');
+  SS_ = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+  if (!SS_) throw new Error('Spreadsheet not found. Set the Script Property SHEET_ID to the ID of the energy audit sheet (Project Settings → Script Properties), or open this script from the sheet via Extensions → Apps Script.');
+  return SS_;
+}
 function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
 function tab_(key) {
   var def = TABS[key], sh = ss_().getSheetByName(def[0]);

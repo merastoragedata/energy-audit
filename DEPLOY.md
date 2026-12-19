@@ -32,6 +32,7 @@ Ticking **Remember me on this device** keeps the person signed in for 30 days on
    | `ADMIN_NAME` | the first admin's name, e.g. `Admin` |
    | `ADMIN_PIN` | the first admin's PIN (used only for the very first sign-in) |
    | `TOKEN_SECRET` | any long random text, e.g. 40 characters (signs session tokens) |
+   | `SHEET_ID` | needed if the script was created at script.google.com (not from the sheet's Extensions → Apps Script): the long ID in the sheet's address, between `/d/` and `/edit` |
    | `TARGET_SHEET` | optional, see *Trial* below |
 
 5. **Deploy → New deployment → Web app**
