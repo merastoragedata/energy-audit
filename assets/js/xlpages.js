@@ -33,8 +33,8 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleShe
 <fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/></patternFill></fill></fills>
 <borders count="4"><border/>
 <border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom></border>
-<border><left style="thin"><color rgb="FFBFDBFE"/></left><right style="thin"><color rgb="FFBFDBFE"/></right><top style="thin"><color rgb="FFBFDBFE"/></top><bottom style="medium"><color rgb="FF2563EB"/></bottom></border>
-<border><bottom style="medium"><color rgb="FF2563EB"/></bottom></border></borders>
+<border><left style="thin"><color rgb="FFBFDBFE"/></left><right style="thin"><color rgb="FFBFDBFE"/></right><top style="thin"><color rgb="FFBFDBFE"/></top><bottom style="thin"><color rgb="FF2563EB"/></bottom></border>
+<border><bottom style="thin"><color rgb="FF2563EB"/></bottom></border></borders>
 <cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="19">
 <xf fontId="0"/>
 <xf fontId="1" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf>
@@ -47,10 +47,10 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleShe
 <xf fontId="5" borderId="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
 <xf fontId="6" fillId="2" borderId="2" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
 <xf fontId="0" borderId="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
-<xf fontId="0" borderId="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
+<xf fontId="0" borderId="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1" indent="1"/></xf>
 <xf fontId="8" fillId="3" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
 <xf fontId="9" fillId="4" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-<xf fontId="6" fillId="5" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+<xf fontId="6" fillId="5" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
 <xf fontId="4" fillId="6" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
 <xf fontId="4" applyFont="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>
 <xf fontId="4" borderId="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
@@ -166,7 +166,7 @@ export async function pagesXLSX(pages, names, opt = {}) {
       }
     };
     await walk(pg);
-    const ft = scr ? null : pg.querySelector('.ft'); if (ft) { line([]); line([{ v: T(ft), s: 18 }]); }
+    const ft = scr ? null : pg.querySelector('.ft'); if (ft) { line([]); line([{ v: [...ft.children].map(T).filter(Boolean).join('  ·  ') || T(ft), s: 18 }]); }
     if (scr && opt.footer) { line([]); line([{ v: `${opt.footer} · exported ${new Date().toLocaleString('en-IN')}`, s: 18 }]); }
     sheets.push({ name: names?.[pi] || (() => { const h1 = T(pg.querySelector('h1')), same = pages.filter(x => T(x.querySelector('h1')) === h1).length > 1; return `${pi + 1} ${same ? T(pg.querySelector('h2')) || h1 : h1}`.slice(0, 31); })(), widths, rows, merges, images, heights, pxPerChar });
   }
@@ -215,7 +215,7 @@ function book(sheets) {
     }
   });
   const nf = '<numFmts count="2"><numFmt numFmtId="164" formatCode="0.0"/><numFmt numFmtId="165" formatCode="0.000"/></numFmts>';
-  const base = [...STYLES.matchAll(/<xf [^>]*?(?:\/>|>.*?<\/xf>)/gs)].slice(1).map(m => m[0]);
+  const base = [...STYLES.split('<cellXfs')[1].matchAll(/<xf [^>]*?(?:\/>|>.*?<\/xf>)/gs)].map(m => m[0]);   // cellXfs only, index = style number
   const xtra = extra.map(x => base[x.s].replace(/^<xf /, `<xf numFmtId="${fmtId(x.dp)}" applyNumberFormat="1" `));
   const styles = STYLES.replace('<fonts', nf + '<fonts').replace(/<cellXfs count="\d+">/, `<cellXfs count="${19 + xtra.length}">`).replace('</cellXfs>', xtra.join('') + '</cellXfs>');
   files.unshift(

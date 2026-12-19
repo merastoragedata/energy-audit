@@ -7,6 +7,7 @@ import { CHANNELS, CH, BAYS, AUDIT_BAYS, BALANCES, colLetter, INTERRUPTION_TYPES
 import { $, $$, esc, icon, toast, modal } from './ui.js';
 import { S, canEdit, isAdmin, today } from './state.js';
 import { top, reload, route } from './app.js';
+import { intrForm, card } from './intr.js';
 
 const GROUPS = [
   ['400 kV lines', ['404', '407', '410', '413']],
@@ -66,7 +67,8 @@ function render(main) {
        <button class="btn sm ai" id="applyAll" title="Use the best suggestion for every reading marked red">${icon('wand')} Use all suggestions</button>
        <button class="btn sm" id="revertAll" title="Put every saved value back">${icon('revert')} Revert all</button>
        <button class="btn sm" id="reapplyAll" title="Apply again what Revert all took back">${icon('redo')} Re-apply all</button>
-       <label class="small row sw"><input type="checkbox" id="spare"> Spare bays</label></div>
+       <label class="small row sw"><input type="checkbox" id="spare"> Spare bays</label><label class="small row sw"><input type="checkbox" id="autonx"> Move to the next box when a reading is complete</label></div>
+     <button class="btn sm ab-next" id="nextb" type="button" title="Go to the next empty reading">Next ›</button>
      <button class="btn ghost sm ic ab-more" id="abmore" aria-label="More tools" aria-expanded="false" aria-controls="abtools">${icon('dots')}</button>
      <span class="sp"></span><span class="small muted ab-chg" id="chg"></span>
      <button class="btn pri" id="save">${icon('save')}<span>Save</span></button></div>
@@ -79,7 +81,7 @@ function render(main) {
   const f = $('#fields');
   // one card per section; inside it one row per bay, its import and export readings side by side
   f.innerHTML = GROUPS.map(([g, bays], gi) => `<section class="group egrp card" id="g-${gi}" data-g="${gi}" ${gi === 5 ? 'hidden' : ''}><header class="eg-h"><i class="gd" data-gd2="${gi}"></i><h2>${g}</h2><span class="eg-n">${bays.length} bay${bays.length > 1 ? 's' : ''} · import and export</span></header>
-    ${bays.map(b => { const B = BAYS.find(x => x.bay === b) || { name: b }; return `<div class="ebay"><div class="eb-n"><b>${esc(B.name)}</b>${/^\d+$/.test(b) ? `<small>bay ${esc(b)}</small>` : ''}</div><div class="eb-f">${[b + 'I', b + 'E'].map(fieldHtml).join('')}</div></div>`; }).join('')}</section>`).join('') + auxHtml() + intrHtml() +
+    ${bays.map(b => { const B = BAYS.find(x => x.bay === b) || { name: b }; return `<div class="ebay"><div class="eb-n"><b>${esc(B.name)}</b>${/^\d+$/.test(b) ? `<small>bay ${esc(b)}</small>` : ''}${meterLine(b)}</div><div class="eb-f">${[b + 'I', b + 'E'].map(fieldHtml).join('')}</div></div>`; }).join('')}</section>`).join('') + auxHtml() + intrHtml() +
     `<div class="card" style="margin-top:12px"><label class="f">Note for this save (optional)<input id="note" placeholder="e.g. corrected from log book"></label></div>`;
   wire(main); refresh();
 }
@@ -94,11 +96,51 @@ function formBanner() {
   const f = S.form; if (!f || !(f.description || '').trim()) return '';
   return `<details class="banner formnote" open><summary>${icon('info')}<b>From the Google Form · ${esc(f.title || '')}</b></summary><div class="fn-b">${esc(f.description).replace(/\n/g, '<br>')}</div></details>`;
 }
+function meterLine(b) {
+  const m = S.meters[b], hasHelp = S.form && [b + 'I', b + 'E'].some(k => CH[k] && formHelp(k));
+  const t = m ? [m.make, m.serial && `Sr ${m.serial}`, m.mf && `MF ${m.mf}`].filter(Boolean).join(' · ') : '';
+  return `<button type="button" class="eb-m" data-meter="${esc(b)}" title="Meter details and form help">${icon('info')}<span>${t ? esc(t) : isAdmin() ? 'Add meter details' : hasHelp ? 'Form help' : 'Meter details'}</span></button>`;
+}
+function meterModal(b) {
+  const B = BAYS.find(x => x.bay === b) || { name: b }, m = S.meters[b] || {}, ks = [b + 'I', b + 'E'].filter(k => CH[k]);
+  const help = ks.map(k => { const h = formHelp(k); return `<div class="mm-h"><b>${/I$/.test(k) ? 'Import' : 'Export'} · column ${colLetter(CH[k].idx)}</b><div>${h ? esc(h).replace(/\n/g, '<br>') : '<span class="muted">No help text in the Google Form for this question.</span>'}</div><small class="muted">${esc(String(S.header[CH[k].idx] || ''))}</small></div>`; }).join('');
+  const prevD = addDays(E.d, -1), pe = S.audit.entry(prevD);
+  const last = ks.map(k => `<span>${/I$/.test(k) ? 'Import' : 'Export'} on ${fmtDate(prevD)}: <b class="num">${reg(pe ? pe.first.vals[CH[k].idx] : null)}</b></span>`).join('');
+  modal(`<h3>${icon('info')} ${esc(B.name)}</h3>
+    <div class="mm-g"><div><span class="lab">Make</span><b>${esc(m.make || '–')}</b></div><div><span class="lab">Meter serial</span><b class="num">${esc(m.serial || '–')}</b></div><div><span class="lab">Multiplying factor</span><b class="num">${esc(m.mf || '1')}</b></div></div>
+    ${m.note ? `<p class="small">${esc(m.note)}</p>` : ''}<div class="mm-l small">${last}</div>
+    <h4 class="mm-t">From the Google Form</h4>${S.form ? help : '<p class="muted small">The form help appears here once the data service reads the linked Google Form.</p>'}
+    ${isAdmin() ? `<details class="mm-e"><summary>${icon('edit')} Edit meter details (Admin)</summary><form id="mmf" class="irf-g2" style="margin-top:10px">
+      <label class="f">Make<input name="make" value="${esc(m.make || '')}" placeholder="e.g. ABT / MFM"></label><label class="f">Meter serial<input name="serial" value="${esc(m.serial || '')}"></label>
+      <label class="f">Multiplying factor<input name="mf" inputmode="decimal" value="${esc(m.mf || '')}" placeholder="1"></label><label class="f">Note<input name="note" value="${esc(m.note || '')}" placeholder="e.g. CT 1000/1, PT 400 kV/110 V"></label>
+      <div class="row" style="grid-column:1/-1;justify-content:flex-end"><button class="btn pri">${icon('save')} Save meter details</button></div></form></details>` : ''}
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" data-close>Close</button></div>`, (c, close) => {
+    const f = $('#mmf', c); if (!f) return;
+    f.onsubmit = async e => { e.preventDefault(); const v = {}; for (const [k, x] of new FormData(f)) if (String(x).trim()) v[k] = String(x).trim();
+      try { await api.run('saveSettings', { settings: { ['meter.' + b]: JSON.stringify(v) } }); S.meters[b] = v; toast('Meter details saved.', 'good'); close(); $$(`[data-meter="${b}"]`).forEach(x => x.outerHTML = meterLine(b)); } catch (err) { toast(err.message, 'bad'); } };
+  });
+}
+// a reading is complete when it has two decimals and at least as many whole digits as the day before
+function complete(k, s) {
+  const m = String(s).trim().match(/^(\d+)(?:\.(\d*))?$/); if (!m) return false;
+  const pe = S.audit.entry(addDays(E.d, -1)), p = pe ? pe.first.vals[CH[k].idx] : null;
+  if (p == null) return m[2] != null && m[2].length === 2;              // no earlier reading: wait for two decimals
+  const pw = String(Math.floor(Math.abs(p))).length, pDec = !Number.isInteger(p);
+  if (m[1].length < pw) return false;
+  return pDec ? m[2] != null && m[2].length === 2 : m[2] == null || m[2].length === 2;
+}
+const autoNext = () => localStorage.getItem('kea.autonext') !== 'off';
+function focusNext(from) {
+  const all = $$('input.num[id^="f-"]', $('#fields')).filter(x => x.offsetParent && !x.readOnly), i = all.indexOf(from);
+  const nx = all.slice(i + 1).find(x => x.value === '') || all[i + 1];
+  if (nx) { nx.focus(); nx.select?.(); nx.scrollIntoView({ block: 'center', behavior: 'smooth' }); } else $('#save')?.focus();
+}
+
 function fieldHtml(k) {
   const c = CH[k], v = E.work[k], help = formHelp(k);
   return `<div class="field" id="row-${k}" data-k="${k}">
     <div class="nm"><span class="io ${/I$/.test(k) ? 'i' : 'e'}">${/I$/.test(k) ? 'Import' : 'Export'}</span><small>column ${colLetter(c.idx)}${E.exists ? ' · row ' + E.ent.first.row : ''}</small>${help ? `<small class="fh">${esc(help)}</small>` : ''}</div>
-    <input class="num" id="f-${k}" inputmode="decimal" autocomplete="off" value="${v == null ? '' : v}" aria-label="${esc(c.name)}" ${E.readonly ? 'readonly' : ''}>
+    <input class="num" id="f-${k}" inputmode="decimal" enterkeyhint="next" autocomplete="off" value="${v == null ? '' : v}" aria-label="${esc(c.name)}" ${E.readonly ? 'readonly' : ''}>
     <div class="calc" id="c-${k}"></div><div class="live" id="l-${k}" aria-live="polite"></div><div class="msgs" id="m-${k}"></div><div class="tools" id="t-${k}"></div></div>`;
 }
 function auxHtml() {
@@ -111,20 +153,23 @@ function pendingHtml() {
   return `<div class="banner ai" id="pend">${icon('wand')}<span><b>Settlement plan: ${p.changes.length} change${p.changes.length > 1 ? 's' : ''} proposed for this date</b> (${p.changes.map(c => esc(CH[c.k].name)).join(', ')}). Nothing is changed until you choose.</span>
     <span class="row"><button class="btn sm ai" id="pendGo">Review the changes</button><button class="btn ghost sm" id="pendX">Dismiss</button></span></div>`;
 }
-function intrRow(b) {
-  const x = E.intr[b.bay], on = x.type !== 'No interruption', dis = E.readonly ? 'disabled' : '';
-  return `<tr data-bay="${b.bay}"><td>${esc(b.name)}</td>
-    <td><select data-f="type" ${dis} aria-label="Interruption on ${esc(b.name)}">${INTERRUPTION_TYPES.map(t => `<option ${t === x.type ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
-    ${on ? `<td><input data-f="from" type="time" value="${esc((x.from || '').slice(-5))}" ${dis} aria-label="From"> <input data-f="to" type="time" value="${esc((x.to || '').slice(-5))}" ${dis} aria-label="To"></td>
-    <td><input data-f="hours" class="num" style="width:72px" value="${esc(x.hours || '')}" ${dis} aria-label="Hours out"></td>
-    <td><input data-f="relay" value="${esc(x.relay || '')}" ${dis} placeholder="relay / reason" aria-label="Relay or reason"></td>`
-    : '<td colspan="3" class="muted small">in service all day</td>'}</tr>`;
-}
 function intrHtml() {
-  return `<div class="group" id="g-intr"><header>${icon('flash')} Interruptions on this day <span class="muted small" style="font-weight:400">· default: no interruption. An outage tells the checks why a bay and its twin differ.</span></header>
-  <div class="card" style="padding:6px 12px"><table class="tbl intr"><thead><tr><th>Bay</th><th>Interruption</th><th>From – to</th><th>Hours</th><th>Relay / reason</th></tr></thead><tbody>
-  ${AUDIT_BAYS.map(intrRow).join('')}</tbody></table></div></div>`;
+  const on = AUDIT_BAYS.filter(b => E.intr[b.bay].type !== 'No interruption');
+  return `<div class="group" id="g-intr"><section class="card egrp irsec"><header class="eg-h"><i class="gd ${on.length ? 'warn' : 'good'}"></i><h2>${icon('flash')} Interruptions on this day</h2><span class="eg-n">${on.length ? `${on.length} bay${on.length > 1 ? 's' : ''} out of service` : 'every bay in service'}</span></header>
+    <div class="ir-list">${on.map(b => intrCard(b.bay)).join('') || `<p class="muted ir-none">No interruption recorded. If a bay was out, record it: the checks then know why the bay and its twin differ.</p>`}</div>
+    ${E.readonly ? '' : `<div class="ir-add"><button class="btn" type="button" id="iradd">${icon('plus')} Record an interruption</button></div>`}</section></div>`;
 }
+function intrCard(bay) {
+  const B = AUDIT_BAYS.find(b => b.bay === bay);
+  return card(B.name, E.intr[bay], E.d, E.readonly ? '' : `<button class="btn sm" type="button" data-ire="${bay}">${icon('edit')} Edit</button><button class="btn sm ghost" type="button" data-ird="${bay}" aria-label="Remove">${icon('trash')}</button>`);
+}
+function intrOpen(bay) {
+  const x = bay ? E.intr[bay] : {};
+  intrForm(bay ? x : {}, { date: E.d, bay, fixedDate: true, bays: bay ? AUDIT_BAYS : AUDIT_BAYS.filter(b => E.intr[b.bay].type === 'No interruption'),
+    onSave: it => { E.intr[it.bay] = { type: it.type, from: it.from, to: it.to, hours: it.hours, relay: it.relay, ptw: it.ptw, remarks: it.remarks }; redrawIntr(); refresh(); },
+    onDelete: bay ? () => { E.intr[bay] = { type: 'No interruption' }; redrawIntr(); refresh(); } : null });
+}
+function redrawIntr() { const g = $('#g-intr'); if (g) g.outerHTML = intrHtml(); }
 
 // ---------- changes, undo / redo ----------
 function apply(changes, label) {
@@ -151,6 +196,10 @@ function wire(main) {
     modal(`<h3 style="margin-top:0">Impact before you save</h3><div class="impact-m">${$('#impact').innerHTML}</div><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" data-close>Close</button></div>`);
   };
   $('#spare').onchange = e => { $('[data-g="5"]').hidden = !e.target.checked; };
+  $('#autonx').checked = autoNext(); $('#autonx').onchange = e => localStorage.setItem('kea.autonext', e.target.checked ? 'on' : 'off');
+  let lastInp = null; $('#fields').addEventListener('focusin', e => { if (e.target.matches('input.num[id^="f-"]')) lastInp = e.target; });
+  $('#nextb').onmousedown = e => e.preventDefault();
+  $('#nextb').onclick = () => { const cur = document.activeElement?.matches('input.num[id^="f-"]') ? document.activeElement : lastInp; if (cur) focusNext(cur); else { const first = $$('input.num[id^="f-"]').find(x => x.offsetParent && x.value === ''); first?.focus(); first?.scrollIntoView({ block: 'center', behavior: 'smooth' }); } };
   $('#applyAll').onclick = applyAll;
   $('#revertAll').onclick = () => {
     const ch = KEYS.filter(k => !same(E.work[k], E.base[k])).map(k => ({ k, from: E.work[k], to: E.base[k] }));
@@ -172,6 +221,7 @@ function wire(main) {
   $('#fields').addEventListener('input', e => {
     const inp = e.target.closest('input.num[id^="f-"]'); if (!inp) return;
     clearTimeout(liveT); liveT = setTimeout(() => live(inp.id.slice(2), num(inp.value)), 140);
+    if (autoNext() && e.inputType !== 'deleteContentBackward' && complete(inp.id.slice(2), inp.value)) setTimeout(() => { if (document.activeElement === inp) focusNext(inp); }, 250);
   });
   const f = $('#fields');
   f.addEventListener('change', e => {
@@ -182,7 +232,7 @@ function wire(main) {
   });
   f.addEventListener('keydown', e => {
     if (e.key !== 'Enter' || !e.target.matches('input.num[id^="f-"]')) return;
-    e.preventDefault(); const all = $$('input.num[id^="f-"]', f).filter(x => x.offsetParent); const i = all.indexOf(e.target); (all[i + 1] || all[i]).focus();
+    e.preventDefault(); focusNext(e.target);
   });
   f.addEventListener('click', e => {
     const b = e.target.closest('[data-act]'); if (!b || E.readonly) return;
@@ -196,12 +246,11 @@ function wire(main) {
   const unhov = e => { if (e.target.closest('.sug[data-act=use]') && E._imp) impact(...E._imp); };
   f.addEventListener('mouseover', hov); f.addEventListener('focusin', hov); f.addEventListener('mouseout', unhov); f.addEventListener('focusout', unhov);
   f.addEventListener('input', e => { const r = e.target.closest('[data-reason]'); if (r) E.reasons[r.dataset.reason] = r.value; });
-  f.addEventListener('change', e => {
-    const tr = e.target.closest('tr[data-bay]'); if (!tr) return;
-    const x = E.intr[tr.dataset.bay], fld = e.target.dataset.f; x[fld] = e.target.value;
-    if (fld === 'type') { if (x.type === 'No interruption') Object.assign(x, { hours: '', from: '', to: '', relay: '' }); else if (!x.hours) x.hours = '24'; tr.outerHTML = intrRow(AUDIT_BAYS.find(b => b.bay === tr.dataset.bay)); }
-    if ((fld === 'from' || fld === 'to') && x.from && x.to) { const [h1, m1] = x.from.split(':').map(Number), [h2, m2] = x.to.split(':').map(Number); let h = (h2 * 60 + m2 - h1 * 60 - m1) / 60; if (h < 0) h += 24; x.hours = h.toFixed(2); tr.querySelector('[data-f="hours"]').value = x.hours; }
-    refresh();
+  f.addEventListener('click', e => {
+    const mb = e.target.closest('[data-meter]'); if (mb) return meterModal(mb.dataset.meter);
+    if (e.target.closest('#iradd')) return intrOpen(null);
+    const ed = e.target.closest('[data-ire]'); if (ed) return intrOpen(ed.dataset.ire);
+    const dl = e.target.closest('[data-ird]'); if (dl && confirm('Remove this interruption?')) { E.intr[dl.dataset.ird] = { type: 'No interruption' }; redrawIntr(); refresh(); }
   });
   document.onkeydown = e => {
     if (!location.hash.startsWith('#/entry') || !E) return;

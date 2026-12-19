@@ -1,7 +1,7 @@
 // Data service client. Live mode talks to the Apps Script web app; demo mode keeps
 // everything in this browser. The service URL is entered once and kept in localStorage.
-import { demoRows, demoMax } from './demo.js';
-import { N_VALS } from './channels.js';
+import { demoRows, demoMax, demoMeters, demoForm } from './demo.js';
+import { N_VALS, CHANNELS, AUX } from './channels.js';
 import { SUPABASE } from './config.js';
 
 const LS = { url: 'kea.serviceUrl', token: 'kea.token', user: 'kea.user', demo: 'kea.demo' };
@@ -41,7 +41,7 @@ const demo = {
   init() {
     if (this.db) return;
     const saved = sessionStorage.getItem('kea.demoDb');
-    this.db = saved ? JSON.parse(saved) : { rows: demoRows(), log: [], flags: [], intr: [], plan: [], settings: [], users: [{ name: 'Admin', role: 'Admin', active: true }, { name: 'Operator', role: 'Operator', active: true }, { name: 'Engineer', role: 'Engineer', active: true }] };
+    this.db = saved ? JSON.parse(saved) : { rows: demoRows(), log: [], flags: [], intr: [], plan: [], settings: demoMeters(), users: [{ name: 'Admin', role: 'Admin', active: true }, { name: 'Operator', role: 'Operator', active: true }, { name: 'Engineer', role: 'Engineer', active: true }] };
   },
   persist() { if (!this.ext) sessionStorage.setItem('kea.demoDb', JSON.stringify(this.db)); },
   async handle(action, b, ext, user) {
@@ -49,7 +49,7 @@ const demo = {
     const db = ext || this.db, u = user || store.user || { name: 'Admin', role: 'Admin' };
     const stamp = () => new Date().toISOString();
     switch (action) {
-      case 'data': if (!db.maxload) { const own = !ext && localStorage.getItem('kea.demoMax'); db.maxload = own ? JSON.parse(own) : demoMax(db.rows); db.maxSrc = own ? 'imported' : 'demo'; this.persist(); } return { ok: true, user: u, maxload: db.maxload, maxSrc: db.maxSrc || 'demo', rows: db.rows, settings: { rows: db.settings }, interruptions: { rows: db.intr }, flags: { rows: db.flags }, plan: { rows: db.plan }, target: 'Demo data (this browser only)' };
+      case 'data': if (!db.maxload) { const own = !ext && localStorage.getItem('kea.demoMax'); db.maxload = own ? JSON.parse(own) : demoMax(db.rows); db.maxSrc = own ? 'imported' : 'demo'; this.persist(); } return { ok: true, user: u, maxload: db.maxload, maxSrc: db.maxSrc || 'demo', rows: db.rows, settings: { rows: db.settings }, interruptions: { rows: db.intr }, flags: { rows: db.flags }, plan: { rows: db.plan }, target: 'Demo data (this browser only)', header: CHANNELS.map(c => c.name).concat(AUX.name), form: demoForm() };
       case 'save': {
         let r = db.rows.find(x => x.date === b.date), changes = 0;
         if (!r) { r = { row: db.rows.length + 2, ts: stamp(), by: u.name, date: b.date, vals: Array(N_VALS).fill(null) }; db.rows.push(r); db.rows.sort((a, z) => a.date.localeCompare(z.date)); }

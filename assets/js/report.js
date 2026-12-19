@@ -372,7 +372,7 @@ export async function reportXLSX(rep, filled, view = VIEW) {
       [...el.childNodes].forEach(n => { if (n !== fEl) el.removeChild(n); });
       el.removeAttribute('t');
       if (str) { el.setAttribute('t', 'inlineStr'); const is = doc.createElementNS(NS, 'is'), tt = doc.createElementNS(NS, 't'); tt.textContent = v; is.appendChild(tt); el.appendChild(is); }
-      else { const vEl = doc.createElementNS(NS, 'v'); vEl.textContent = String(+v.toPrecision(15)); el.appendChild(vEl); }
+      else { const vEl = doc.createElementNS(NS, 'v'); vEl.textContent = String(Math.round(v * 1e6) / 1e6); el.appendChild(vEl); }
     }
     // the view's hidden spare rows and meter column are hidden in the file too
     const { hr, hc } = hiddenOf(sh, view);
@@ -383,6 +383,10 @@ export async function reportXLSX(rep, filled, view = VIEW) {
       for (const ce of colsEl.getElementsByTagNameNS(NS, 'col')) if (ce.getAttribute('min') === '2' && ce.getAttribute('max') === '2') ce.setAttribute('width', (+ce.getAttribute('width') + add).toFixed(2)); }
     f.data = enc.encode(new XMLSerializer().serializeToString(doc));
   }
+  // plain borders and fonts every computer has: thin lines only, Oswald → Arial Narrow, Arimo → Arial
+  const st = files.find(x => x.name === 'xl/styles.xml');
+  if (st) st.data = enc.encode(dec.decode(st.data).replace(/style="(medium|thick|double|mediumDashed|slantDashDot|mediumDashDot|mediumDashDotDot)"/g, 'style="thin"')
+    .replace(/<name val="Oswald[^"]*"\/>/g, '<name val="Arial Narrow"/>').replace(/<name val="Arimo[^"]*"\/>/g, '<name val="Arial"/>').replace(/<family val="\d+"\/>(?=\s*<\/font>)/g, ''));
   return zip(files);
 }
 

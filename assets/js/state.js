@@ -2,7 +2,7 @@
 import { api, store } from './api.js';
 import { Audit, iso, DEFAULTS } from './engine.js';
 
-export const S = { user: null, form: null, header: [], rows: [], audit: null, intr: {}, intrRows: [], flags: [], plan: [], maxload: [], settings: {}, target: '', sel: null };
+export const S = { user: null, form: null, header: [], rows: [], audit: null, intr: {}, intrRows: [], meters: {}, flags: [], plan: [], maxload: [], settings: {}, target: '', sel: null };
 const num = x => x === '' || x == null || !Number.isFinite(+x) ? null : +x;
 export const rowsOf = x => Array.isArray(x) ? x : (x && x.rows) || [];
 export const today = () => iso(new Date());
@@ -25,6 +25,8 @@ export async function load() {
   S.user = j.user || store.user; S.rows = j.rows || []; S.target = j.target || ''; S.original = j.original || ''; S.local = j.local || 0; S.form = j.form && !j.form.error ? j.form : null; S.header = j.header || [];
   S.settings = {};
   for (const r of rowsOf(j.settings)) if (r.Key in DEFAULTS && r.Value !== '' && Number.isFinite(+r.Value)) S.settings[r.Key] = +r.Value;
+  // meter details per bay, kept in the settings tab as meter.<bay> = {"make","serial","mf","note"}
+  S.meters = {}; for (const r of rowsOf(j.settings)) if (/^meter\./.test(r.Key)) { try { S.meters[r.Key.slice(6)] = JSON.parse(r.Value); } catch { } }
   S.intrRows = rowsOf(j.interruptions); S.intr = intrMap(S.intrRows);
   S.flags = rowsOf(j.flags); S.plan = rowsOf(j.plan); S.maxload = (j.maxload || []).map(r => ({ ...r, A: num(r.A), MW: num(r.MW), MVAr: num(r.MVAr), kV: num(r.kV), avg: num(r.avg) })); S.maxSrc = j.maxSrc || (store.demo ? 'demo' : 'live');
   S.audit = new Audit(S.rows, { settings: S.settings, interruptions: S.intr });

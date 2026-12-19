@@ -66,3 +66,13 @@ export function demoMax(rows) {
   return out;
 }
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// generic demo meter details and form help (no real serials)
+export function demoMeters() {
+  return ['404', '407', 'H1', 'L1', '205'].map((b, i) => ({ Key: 'meter.' + b, Value: JSON.stringify({ make: 'Demo ABT meter', serial: 'DEMO-' + String(i + 1).padStart(4, '0'), mf: '1', note: 'Sample details for the demo' }) }));
+}
+export function demoForm() {
+  const items = CHANNELS.map(c => ({ title: c.name, help: `Enter the cumulative ${c.dir === 'I' ? 'import' : 'export'} MWh shown on the meter, with two decimals (for example 12345.67).` }));
+  items.push({ title: AUX.name, help: 'Enter the cumulative kWh on the station-supply meter.' });
+  return { title: 'Daily meter readings (demo)', description: '', items };
+}
