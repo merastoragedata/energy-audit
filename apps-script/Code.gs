@@ -42,8 +42,11 @@ var TABS = {
 
 /** Run this once from the editor (select testSheet, press Run): it authorises access and shows which sheet is used. */
 function testSheet() {
-  var s = ss_();
-  Logger.log('OK: ' + s.getName() + ' — tabs: ' + s.getSheets().map(function (x) { return x.getName(); }).join(', '));
+  var s = ss_(), name = prop_('TARGET_SHEET') || FORM_TAB;
+  Logger.log('Spreadsheet: ' + s.getName() + (prop_('SHEET_ID') ? ' (from SHEET_ID)' : ' (the sheet this script is bound to)'));
+  Logger.log('Tabs: ' + s.getSheets().map(function (x) { return x.getName(); }).join(', '));
+  Logger.log(s.getSheetByName(name) ? 'OK: readings tab "' + name + '" found.' : 'PROBLEM: readings tab "' + name + '" is NOT in this spreadsheet. Fix SHEET_ID / TARGET_SHEET.');
+  Logger.log('Portal_Users: ' + (s.getSheetByName(TABS.users[0]) ? 'present' : 'not created yet (made at the first sign-in)'));
 }
 
 function doGet() {
@@ -109,7 +112,13 @@ function tab_(key) {
 }
 // reads never create a tab: a missing tab reads as empty, so opening the portal writes nothing to the sheet
 function peek_(key) { return ss_().getSheetByName(TABS[key][0]); }
-function target_() { return ss_().getSheetByName(prop_('TARGET_SHEET') || FORM_TAB); }
+function target_() {
+  var name = prop_('TARGET_SHEET') || FORM_TAB, sh = ss_().getSheetByName(name);
+  if (!sh) throw new Error('The tab "' + name + '" is not in the spreadsheet "' + ss_().getName() + '" (tabs: ' +
+    ss_().getSheets().map(function (x) { return x.getName(); }).join(', ') + '). Check the Script properties SHEET_ID' +
+    (prop_('TARGET_SHEET') ? ' and TARGET_SHEET' : '') + ' (Project Settings → Script properties), then run testSheet.');
+  return sh;
+}
 function hash_(s) {
   return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
 }
@@ -170,9 +179,10 @@ function epmLogin_(id, pass, remember) {
 
 function login_(name, pin, remember) {
   if (!name || !pin) return { ok: false, error: 'Enter user ID and password.' };
-  var sh = tab_('users'), v = sh.getDataRange().getValues();
+  name = String(name).trim();   // phones often add a space after the user ID
+  var sh = tab_('users'), v = sh.getDataRange().getValues(), epmTried = false, epmDown = false;
   if (!(v.length === 1 && name === prop_('ADMIN_NAME'))) {
-    var e = epmLogin_(name, pin, remember);
+    var e = epmLogin_(name, pin, remember); epmTried = true; epmDown = !!e.down;
     if (e.ok) {
       var u0 = { name: e.name, role: EPM_ROLE[String(e.role).toLowerCase()] || 'Viewer', id: e.id, epmRole: e.role, sess: e.session };
       for (var j = 1; j < v.length; j++) {
@@ -202,7 +212,8 @@ function login_(name, pin, remember) {
     if (hash_(v[i][2] + pin) !== v[i][3]) {
       var f = (+v[i][6] || 0) + 1;
       sh.getRange(i + 1, 7, 1, 2).setValues([[f, f >= 5 ? new Date(Date.now() + 15 * 60e3) : '']]);
-      return { ok: false, error: 'Wrong PIN.' + (f >= 5 ? ' Locked for 15 minutes.' : '') };
+      // the same name is both an EPM account and a portal user: the password matched neither
+      return { ok: false, error: (epmTried ? (epmDown ? 'EPM sign-in is unreachable just now, and this is not the portal PIN for ' + v[i][0] + '.' : 'Wrong user ID or password (it matches neither the EPM password nor the portal PIN).') : 'Wrong PIN.') + (f >= 5 ? ' Locked for 15 minutes.' : '') };
     }
     sh.getRange(i + 1, 7, 1, 2).setValues([[0, '']]);
     var u = { name: v[i][0], role: v[i][1] };
