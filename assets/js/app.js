@@ -434,11 +434,7 @@ function homeMonth(main) {
     ${kpi('ICT loss', m.ict.loss, `${m.ict.lossMU.toFixed(3)} MU · HV ${m.ict.E.toFixed(1)} → LV ${m.ict.I.toFixed(1)}`, spark(ser(y => clean(y.ict.loss)), { color: 'var(--a4)', band: [0, 1] }), lossCls(m.ict.loss), '%', 2, 'ict')}
     ${kpi('Average loading', m.loadMW, ldCh == null ? `${m.days} days` : `${ldCh >= 0 ? '▲' : '▼'} ${Math.abs(ldCh).toFixed(1)} % on ${ymLabel(ymShift(ym, -1))}`, spark(ser(y => y.loadMW), { color: 'var(--amber)' }), '', 'MW', 0, 'mw')}
   </div>
-  <div class="grid g21 home-pick" style="margin-bottom:18px">
-    <section class="card"><h3>${icon('spark')} What I noticed<span class="sp"></span><span class="muted small">${ymLabel(ym)}</span></h3><ul class="insights" id="ins"></ul></section>
-    <section class="card"><h3>${icon('cal')} Day by day<span class="sp"></span><span class="muted small">tap a day to open it</span></h3><div class="heat hm-days">${days}</div>
-      <div class="calkey small muted"><span><i class="hc g"></i>under 1 %</span><span><i class="hc w"></i>1–2 %</span><span><i class="hc b"></i>2 % or more</span><span><i class="hc na"></i>not entered</span></div></section>
-  </div>
+  <section class="card" style="margin-bottom:18px"><h3>${icon('spark')} What I noticed<span class="sp"></span><span class="muted small">${ymLabel(ym)}</span></h3><ul class="insights" id="ins"></ul></section>
   <section class="card flow" style="margin-bottom:18px" aria-label="Energy flow">
     <h3>${icon('bolt')} Energy flow · average MW over ${ymLabel(ym)}<span class="sp"></span>
       <span class="legend"><span><i style="background:var(--a1)"></i>import</span><span><i style="background:var(--a3)"></i>export</span><span><i style="background:var(--a2)"></i>transformation</span><span><i style="background:var(--amber)"></i>reverse flow</span></span></h3>
@@ -470,7 +466,6 @@ function homeMonth(main) {
   $('#askh').onclick = palette;
   $('#tosld').onclick = () => { S.sldMode = 'month'; S.sldYm = ym; };
   $('#ins').innerHTML = items.map((it, i) => `<li style="animation-delay:${300 + i * 110}ms"><span class="k ${it.level}"></span><span>${esc(it.text)}</span></li>`).join('');
-  main.querySelector('.hm-days').onclick = e => { const b = e.target.closest('[data-day]'); if (!b || b.disabled) return; if (!a.has(b.dataset.day)) { location.hash = '#/entry/' + b.dataset.day; return; } S.homeMode = 'day'; S.sel = b.dataset.day; homePage(main); wireTop(); };
   const labs = twelve.map(z => `${MONS[+z.slice(5) - 1]} ${z.slice(2, 4)}`), tips = twelve.map(ymLabel);
   const T = {
     ss: { label: 'Substation loss, %', series: [{ name: 'SS loss', values: ser(y => clean(y.bal.SS.loss)), color: 'var(--a1)', type: 'area', fmt: v => v.toFixed(2) + ' %' }], band: [0, 1], ref: [{ v: nm.avgLoss.SS, label: 'usual ' + nm.avgLoss.SS.toFixed(2) + ' %' }], unit: '%', note: 'Each month: its energy in against its energy out. Green band: 0 to 1 %. Tap a month to show it.' },

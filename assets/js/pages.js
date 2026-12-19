@@ -25,10 +25,21 @@ export function reviewPage(main) {
     <td>${f.Status === 'Open' && isStaff() ? `<div class="row"><button class="btn sm" data-fl="${f._row}" data-s="Accepted">${icon('check')} Accept</button><button class="btn sm" data-fl="${f._row}" data-s="Rejected">${icon('x')} Reject</button></div>` : `<a class="btn ghost sm" href="#/entry/${String(f.Date).slice(0, 10)}">Open</a>`}</td></tr>`;
   const last = a.dates.at(-1) || today(), span = dayList(last, 90), inBand = span.filter(d => { const x = a.has(d) && a.day(d); return x && x.bal.SS.loss != null && Math.abs(x.bal.SS.loss) < a.s.ignoreBelow; }).length;
   const entered = span.filter(d => a.has(d)).length;
-  const heat = `<section class="card" style="margin-bottom:16px"><h3>${icon('cal')} Substation loss, day by day · last 90 days<span class="sp"></span><span class="small muted">click a day to open it</span></h3>
-    <div class="heat">${span.map(d => { const x = a.has(d) && a.day(d), l = x ? x.bal.SS.loss : null;
-      const c = !x ? 'na' : l == null ? 'na' : Math.abs(l) < a.s.ignoreBelow ? 'g' : Math.abs(l) < a.s.alertAbove ? 'w' : 'b';
-      return `<a class="hc ${c}" href="#/entry/${d}" title="${fmtDate(d)} · ${x ? (l == null ? 'no balance' : l.toFixed(2) + ' %') : 'not entered'}"><span>${+d.slice(8)}</span></a>`; }).join('')}</div>
+  const lc = l => l == null ? 'miss' : Math.abs(l) < a.s.ignoreBelow ? 'good' : Math.abs(l) < a.s.alertAbove ? 'warn' : 'bad';
+  const ymOf = d => d.slice(0, 7), shiftYm = (ym, n) => { const [y, m] = ym.split('-').map(Number), t = new Date(y, m - 1 + n, 1); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`; };
+  const monthCal = ym => {
+    const [y, m] = ym.split('-').map(Number), n = new Date(y, m, 0).getDate(), pad = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+    let h = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="h">${d}</div>`).join('') + '<div></div>'.repeat(pad), out = 0, got = 0;
+    for (let k = 1; k <= n; k++) {
+      const d = `${ym}-${String(k).padStart(2, '0')}`, fut = d > last, x = !fut && a.has(d) ? a.day(d) : null, l = x ? x.bal.SS.loss : null;
+      if (x) { got++; if (lc(l) === 'bad' || lc(l) === 'miss') out++; }
+      h += fut ? `<span class="d fut">${k}</span>` : `<a class="d ${x ? lc(l) : 'miss'}" href="#/entry/${d}" title="${fmtDate(d)} · ${x ? (l == null ? 'no balance' : l.toFixed(2) + ' %') : 'not entered'}" aria-label="${fmtDate(d)}, ${x ? (l == null ? 'no balance' : 'loss ' + l.toFixed(2) + ' %') : 'not entered'}"><b>${k}</b>${x && l != null ? `<small>${Math.abs(l) >= 100 ? (l > 0 ? '>99' : '<-99') : Math.abs(l) >= 10 ? l.toFixed(1) : l.toFixed(2)}</small>` : ''}</a>`;
+    }
+    return `<div class="mo"><div class="mh"><b>${monthName(y, m)}</b><span class="small muted">${got} entered${out ? ` · <span class="bad-t">${out} outside</span>` : ''}</span></div><div class="cal rv-cal">${h}</div></div>`;
+  };
+  const lastYm = ymOf(last), mons = [shiftYm(lastYm, -2), shiftYm(lastYm, -1), lastYm];
+  const heat = `<section class="card" style="margin-bottom:16px"><h3>${icon('cal')} Substation loss calendar · last 3 months<span class="sp"></span><span class="small muted">tap a day to open it</span></h3>
+    <div class="rv-cals">${mons.map(monthCal).join('')}</div>
     <div class="calkey small muted"><span><i class="hc g"></i>under ${a.s.ignoreBelow} %</span><span><i class="hc w"></i>${a.s.ignoreBelow}–${a.s.alertAbove} %</span><span><i class="hc b"></i>${a.s.alertAbove} % or more</span><span><i class="hc na"></i>not entered</span></div></section>`;
   main.innerHTML = top('Reading check', 'Review: readings saved with a reason, and days outside the band') + chkSeg('review') +
   strip([['Waiting for review', open.length, open.length ? 'an engineer decides' : 'nothing waiting'], ['Days outside the band', days.length, 'last 90 days', days.length ? 'warn-t' : ''], ['Days in the band', inBand, `of ${entered} entered`], ['Reviewed', S.flags.length - open.length, 'all time']]) + heat +
