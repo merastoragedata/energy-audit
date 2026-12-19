@@ -4,6 +4,6 @@
 // (Supabase dashboard → Project Settings → API). The publishable key is meant to be public; the table
 // only lets it read the one row, and only the dashboard can change it.
 export const SUPABASE = {
-  url: 'https://brsvownxzmdvmiqmutuj.supabase.co',
-  key: 'sb_publishable_nV64wL2v0Zw6m1VgzWvNRg_qfbGczCz'
+  url: 'https://vjakvbaxkspozyplpnan.supabase.co',
+  key: 'sb_publishable_qVSvP7DYEKpgP_YcfKvszQ_42Q_r5jE'
 };
