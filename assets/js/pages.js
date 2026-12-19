@@ -33,14 +33,20 @@ export function reviewPage(main) {
     for (let k = 1; k <= n; k++) {
       const d = `${ym}-${String(k).padStart(2, '0')}`, fut = d > last, x = !fut && a.has(d) ? a.day(d) : null, l = x ? x.bal.SS.loss : null;
       if (x) { got++; if (lc(l) === 'bad' || lc(l) === 'miss') out++; }
-      h += fut ? `<span class="d fut">${k}</span>` : `<a class="d ${x ? lc(l) : 'miss'}" href="#/entry/${d}" title="${fmtDate(d)} · ${x ? (l == null ? 'no balance' : l.toFixed(2) + ' %') : 'not entered'}" aria-label="${fmtDate(d)}, ${x ? (l == null ? 'no balance' : 'loss ' + l.toFixed(2) + ' %') : 'not entered'}"><b>${k}</b>${x && l != null ? `<small>${Math.abs(l) >= 100 ? (l > 0 ? '>99' : '<-99') : Math.abs(l) >= 10 ? l.toFixed(1) : l.toFixed(2)}</small>` : ''}</a>`;
+      h += fut ? `<span class="d fut">${k}</span>` : `<a class="d ${x ? lc(l) : 'miss'}${d === (S.sel && a.has(S.sel) ? S.sel : last) ? ' sel' : ''}" href="#/entry/${d}" title="${fmtDate(d)} · ${x ? (l == null ? 'no balance' : l.toFixed(2) + ' %') : 'not entered'}" aria-label="${fmtDate(d)}, ${x ? (l == null ? 'no balance' : 'loss ' + l.toFixed(2) + ' %') : 'not entered'}"><b>${k}</b>${x && l != null ? `<small>${Math.abs(l) >= 100 ? (l > 0 ? '>99' : '<-99') : Math.abs(l) >= 10 ? l.toFixed(1) : l.toFixed(2)}</small>` : ''}</a>`;
     }
     return `<div class="mo"><div class="mh"><b>${monthName(y, m)}</b><span class="small muted">${got} entered${out ? ` · <span class="bad-t">${out} outside</span>` : ''}</span></div><div class="cal rv-cal">${h}</div></div>`;
   };
   const lastYm = ymOf(last), mons = [shiftYm(lastYm, -2), shiftYm(lastYm, -1), lastYm];
-  const heat = `<section class="card" style="margin-bottom:16px"><h3>${icon('cal')} Substation loss calendar · last 3 months<span class="sp"></span><span class="small muted">tap a day to open it</span></h3>
+  const selD = S.sel && a.has(S.sel) ? S.sel : last, sx = a.has(selD) ? a.day(selD) : null, sl = sx ? sx.bal.SS.loss : null;
+  const outN = mons.reduce((n, ym) => n + a.dates.filter(d => d.startsWith(ym)).map(d => a.day(d)).filter(x => x && ['bad', 'miss'].includes(lc(x.bal.SS.loss))).length, 0);
+  const calOpen = sessionStorage.getItem('kea.rvcal') === '1';
+  const heat = `<details class="card rv-det" id="rvcal" style="margin-bottom:16px" ${calOpen ? 'open' : ''}><summary>
+      <span class="rv-sel ${sx ? lc(sl) : 'miss'}">${icon('cal')}<b>${fmtDate(selD)}</b><span class="muted">${new Date(selD + 'T00:00').toLocaleDateString('en-GB', { weekday: 'short' })}</span></span>
+      <span class="rv-sum">Substation loss <b class="num">${sl == null ? '–' : sl.toFixed(2) + ' %'}</b>${outN ? ` · <span class="bad-t">${outN} day${outN > 1 ? 's' : ''} outside</span> in 3 months` : ' · all days in the band'}</span>
+      <span class="sp"></span><a class="btn sm" href="#/entry/${selD}" data-open>Open day</a><span class="rv-tg small"><span class="o">Show calendar</span><span class="c">Hide calendar</span> ▾</span></summary>
     <div class="rv-cals">${mons.map(monthCal).join('')}</div>
-    <div class="calkey small muted"><span><i class="hc g"></i>under ${a.s.ignoreBelow} %</span><span><i class="hc w"></i>${a.s.ignoreBelow}–${a.s.alertAbove} %</span><span><i class="hc b"></i>${a.s.alertAbove} % or more</span><span><i class="hc na"></i>not entered</span></div></section>`;
+    <div class="calkey small muted"><span><i class="hc g"></i>under ${a.s.ignoreBelow} %</span><span><i class="hc w"></i>${a.s.ignoreBelow}–${a.s.alertAbove} %</span><span><i class="hc b"></i>${a.s.alertAbove} % or more</span><span><i class="hc na"></i>not entered</span></div></details>`;
   main.innerHTML = top('Reading check', 'Review: readings saved with a reason, and days outside the band') + chkSeg('review') +
   strip([['Waiting for review', open.length, open.length ? 'an engineer decides' : 'nothing waiting'], ['Days outside the band', days.length, 'last 90 days', days.length ? 'warn-t' : ''], ['Days in the band', inBand, `of ${entered} entered`], ['Reviewed', S.flags.length - open.length, 'all time']]) + heat +
   `<section class="card" style="margin-bottom:16px"><h3>${icon('review')} Waiting for review <span class="status warn">${open.length}</span><span class="sp"></span><span class="small muted">${isStaff() ? 'Accept keeps the value. Reject: open the date and correct it.' : 'An engineer reviews these.'}</span></h3>
@@ -49,6 +55,7 @@ export function reviewPage(main) {
    <div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th class="r">Substation</th><th class="r">400 kV bus</th><th class="r">220 kV bus</th><th class="r">Loading</th><th>Assistant</th></tr></thead><tbody>
    ${days.map(x => `<tr><td><a href="#/entry/${x.date}">${fmtDate(x.date)}</a></td><td class="r num">${x.bal.SS.loss == null ? '–' : x.bal.SS.loss.toFixed(2) + ' %'}</td><td class="r num">${x.bal.B4.loss == null ? '–' : x.bal.B4.loss.toFixed(2) + ' %'}</td><td class="r num">${x.bal.B2.loss == null ? '–' : x.bal.B2.loss.toFixed(2) + ' %'}</td><td class="r num">${x.loadMW.toFixed(0)} MW</td><td class="small">${esc(a.explain(x.date))}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Every day is within the band.</td></tr>'}</tbody></table></div></section>
   ${done.length ? `<section class="card"><h3>${icon('check')} Reviewed</h3><div class="scroll"><table class="tbl"><tbody>${done.map(flagRow).join('')}</tbody></table></div></section>` : ''}`;
+  const rc = $('#rvcal'); if (rc) rc.ontoggle = () => sessionStorage.setItem('kea.rvcal', rc.open ? '1' : '0');
   main.onclick = async e => {
     const b = e.target.closest('[data-fl]'); if (!b) return;
     b.disabled = true;
