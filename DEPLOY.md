@@ -34,6 +34,7 @@ Ticking **Remember me on this device** keeps the person signed in for 30 days on
    | `TOKEN_SECRET` | any long random text, e.g. 40 characters (signs session tokens) |
    | `SHEET_ID` | needed if the script was created at script.google.com (not from the sheet's Extensions → Apps Script): the long ID in the sheet's address, between `/d/` and `/edit` |
    | `TARGET_SHEET` | optional, see *Trial* below |
+   | `MAX_FILE_ID` | the Drive file ID of the maximum-loading workbook (*Max Loading Info of ICTs and Lines*, .xlsx or Google Sheet): the long ID in its address between `/d/` and `/view` or `/edit`. The portal only reads it. After adding it, deploy a **New version** and allow the Drive permission Google asks for. |
 
 5. **Deploy → New deployment → Web app**
    - Execute as: **Me**

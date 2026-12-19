@@ -9,4 +9,4 @@ export const SUPABASE = {
 };
 
 // The Code.gs version this site expects (SERVICE_VERSION in apps-script/Code.gs).
-export const SERVICE_VERSION = '2026-12-19c';
+export const SERVICE_VERSION = '2026-12-19d';

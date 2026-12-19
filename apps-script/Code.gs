@@ -21,7 +21,7 @@
  *                asks for the original data, every row that copy holds is read from it,
  *                and rows added since come from the live tab. Nothing is written to it.
  */
-var SERVICE_VERSION = '2026-12-19c';   // the portal warns when the deployed service is older than this
+var SERVICE_VERSION = '2026-12-19d';   // the portal warns when the deployed service is older than this
 var FORM_TAB = 'Form Responses 2';
 var FIRST_COL = 4;          // column D = first reading
 var N_READ = 49;            // D..AZ (48 bay registers + MSEDCL kWh)
@@ -30,7 +30,7 @@ var REMEMBER_DAYS = 30;     // "Remember me on this device"
 var SUPA_URL = 'https://vjakvbaxkspozyplpnan.supabase.co';            // public project URL
 var SUPA_KEY = 'sb_publishable_qVSvP7DYEKpgP_YcfKvszQ_42Q_r5jE';       // publishable key (public by design)
 var EPM_ROLE = { admin: 'Admin', user: 'Operator', viewer: 'Viewer' };
-var READ_ACTIONS = { data: 1, log: 1 };
+var READ_ACTIONS = { data: 1, log: 1, maxfile: 1 };
 var TABS = {
   users: ['Portal_Users', ['Name', 'Role', 'Salt', 'PinHash', 'Active', 'Created', 'FailCount', 'LockedUntil']],
   log: ['Portal_Log', ['Time', 'User', 'Action', 'Date', 'Cell', 'Old value', 'New value', 'Reason']],
@@ -47,6 +47,7 @@ function testSheet() {
   Logger.log('Spreadsheet: ' + s.getName() + (prop_('SHEET_ID') ? ' (from SHEET_ID)' : ' (the sheet this script is bound to)'));
   Logger.log('Tabs: ' + s.getSheets().map(function (x) { return x.getName(); }).join(', '));
   Logger.log(s.getSheetByName(name) ? 'OK: readings tab "' + name + '" found.' : 'PROBLEM: readings tab "' + name + '" is NOT in this spreadsheet. Fix SHEET_ID / TARGET_SHEET.');
+  Logger.log('Max loading workbook: ' + (prop_('MAX_FILE_ID') ? DriveApp.getFileById(prop_('MAX_FILE_ID')).getName() : 'MAX_FILE_ID not set'));
   Logger.log('Portal_Users: ' + (s.getSheetByName(TABS.users[0]) ? 'present' : 'not created yet (made at the first sign-in)'));
 }
 
@@ -83,6 +84,7 @@ function doPost(e) {
       case 'savePlan':
         lock.waitLock(20000);
         return json_(savePlan_(user, req.item));
+      case 'maxfile': return json_(maxFile_(req.since));
       case 'saveMaxLoad':
         lock.waitLock(30000);
         return json_(saveMaxLoad_(user, req.items || [], !!req.replace));
@@ -408,6 +410,18 @@ function readMaxLoad_() {
     out.push({ el: String(v[i][0]), ym: t(v[i][1], 'yyyy-MM'), A: v[i][2], MW: v[i][3], date: t(v[i][4], 'yyyy-MM-dd'), time: t(v[i][5], 'HH:mm'), MVAr: v[i][6], kV: v[i][7], avg: v[i][8], by: v[i][9] });
   }
   return out;
+}
+// The maximum-loading workbook ("Max Loading Info of ICTs and Lines") stays where it is and is only read.
+// Script property MAX_FILE_ID = its Drive file ID (an .xlsx or a Google Sheet). The browser reads the file's tabs.
+function maxFile_(since) {
+  var id = prop_('MAX_FILE_ID'); if (!id) return { ok: true, none: true };
+  var f = DriveApp.getFileById(id), mod = f.getLastUpdated().toISOString();
+  if (since && since === mod) return { ok: true, same: true, modified: mod, name: f.getName() };
+  var XL = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', blob;
+  if (f.getMimeType() === 'application/vnd.google-apps.spreadsheet')
+    blob = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id + '/export?mimeType=' + encodeURIComponent(XL), { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } }).getBlob();
+  else blob = f.getBlob();
+  return { ok: true, modified: mod, name: f.getName(), b64: Utilities.base64Encode(blob.getBytes()) };
 }
 function saveMaxLoad_(user, items, replace) {
   if (replace && user.role !== 'Admin') return { ok: false, error: 'Only the admin can import the whole register.' };

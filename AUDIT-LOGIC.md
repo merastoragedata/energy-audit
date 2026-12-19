@@ -24,3 +24,8 @@ The loss limit is 1.5 %. A loss within ±1.5 % is green and needs no correction.
 
 ## 38. Maximum loading without a register
 Where the maximum loading register has no row for an element and month, the page shows the highest daily average from the energy readings: the day with the most MWh in that month, divided by 24 h. Amp and MVAr are worked out at rated kV and the pf setting. These rows carry a notice saying the true maximum is higher. They are never saved and never prefilled into the entry form. A real entry or import replaces them.
+
+## 39. Where maximum loading comes from
+1. The workbook *Max Loading Info of ICTs and Lines* on Drive (Script property MAX_FILE_ID). The data service only reads it; the browser reads each element tab's MAX LOADING DETAILS table. It is fetched again only when the file has changed.
+2. A month entered on the portal (Portal_MaxLoading tab) is used where the workbook has no row for that element and month. Where both have it, the workbook is shown and the page counts the months that differ.
+3. Any month still empty shows the highest daily average from the energy readings (section 38).

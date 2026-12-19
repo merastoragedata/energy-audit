@@ -5,7 +5,7 @@
 import { fmtDate } from './engine.js';
 import { MAXEL } from './channels.js';
 import { $, $$, esc, icon, toast, modal } from './ui.js';
-import { S, isAdmin, isStaff } from './state.js';
+import { S, isAdmin, isStaff, mergeMax } from './state.js';
 import { api } from './api.js';
 import { top, reload, repSeg } from './app.js';
 import { chart } from './chart.js';
@@ -81,7 +81,7 @@ const sev = cs => cs.some(c => c.lv === 'bad') ? 'bad' : cs.some(c => c.lv === '
 
 // ---------- reading the MSETCL workbook ----------
 async function readWorkbook(file) {
-  const files = await unzip(await file.arrayBuffer()), dec = new TextDecoder(), get = n => files.find(x => x.name === n);
+  const files = await unzip(file instanceof ArrayBuffer ? file : await file.arrayBuffer()), dec = new TextDecoder(), get = n => files.find(x => x.name === n);
   const xml = n => { const x = get(n); return x ? new DOMParser().parseFromString(dec.decode(x.data), 'application/xml') : null; };
   const ss = xml('xl/sharedStrings.xml'), shared = ss ? [...ss.getElementsByTagName('si')].map(si => [...si.getElementsByTagName('t')].map(t => t.textContent).join('')) : [];
   const wb = xml('xl/workbook.xml'), rels = xml('xl/_rels/workbook.xml.rels');
@@ -163,8 +163,10 @@ export function srcNote() {
   if (S.maxSrc === 'demo') return `<div class="mx-src warn">${icon('info')}<span><b>Made-up register.</b> The Demo invents maximum loading around its synthetic readings, so the values are not your substation's. ${isAdmin() ? 'Use <b>Import workbook</b> with the MSETCL file: it is kept in this browser only and replaces the made-up register here.' : ''}</span></div>`;
   if (S.maxSrc === 'imported') return `<div class="mx-src">${icon('check')}<span><b>Your imported register</b> · ${n} monthly rows, kept in this browser only. The meter readings beside it are still the Demo's, so checks against the energy audit average are not meaningful here.</span><button class="btn ghost sm" id="mxForget">Remove it from this browser</button></div>`;
   const nd = S.maxload.filter(r => r.der).length;
-  if (nd) return `<div class="mx-src warn">${icon('info')}<span><b>From the daily energy readings.</b> ${nd === n ? 'No maximum loading has been entered yet, so' : `${nd} of ${n} monthly rows have no entry, so`} these show the <b>highest daily average</b> of each month (MWh of that day ÷ 24 h; Amp and MVAr worked out at rated kV and pf ${S.audit?.s.pf ?? 0.98}). The true maximum is higher. ${isStaff() ? 'Use <b>Enter a month</b>' : 'An engineer can enter the month'}${isAdmin() ? ' or <b>Import workbook</b>' : ''} to record the real maximum; it replaces these values.</span></div>`;
-  return '';
+  const ns = S.maxload.filter(r => r.src === 'sheet').length, np = S.maxload.filter(r => r.src === 'portal').length, alt = S.maxload.filter(r => r.alt).length;
+  const wb = S.maxFile && !S.maxFile.none ? `<div class="mx-src">${icon('check')}<span><b>From the workbook “${esc(S.maxFile.name || 'Max Loading Info')}”</b> on Drive${S.maxFile.modified ? `, last changed ${fmtDate(S.maxFile.modified.slice(0, 10))}` : ''} · ${ns} monthly rows${np ? ` · ${np} entered on the portal for months the workbook does not have` : ''}${alt ? ` · <span class="warn-t">${alt} month${alt > 1 ? 's' : ''} where the portal entry differs from the workbook (the workbook is shown)</span>` : ''}. The workbook is only read, never changed.</span></div>` : '';
+  if (nd) return `<div class="mx-src warn">${icon('info')}<span><b>From the daily energy readings.</b> ${nd === n ? 'No maximum loading has been entered yet, so' : `${nd} of ${n} monthly rows have no entry, so`} these show the <b>highest daily average</b> of each month (MWh of that day ÷ 24 h; Amp and MVAr worked out at rated kV and pf ${S.audit?.s.pf ?? 0.98}). The true maximum is higher. ${isStaff() ? 'Use <b>Enter a month</b>' : 'An engineer can enter the month'} to record the real maximum; it replaces these values.</span></div>` + wb;
+  return wb;
 }
 function monthView(main, ym, ms, head, actions, tabs) {
   const rows = MAXEL.map(e => { const r = rowAt(e.id, ym), cs = checks(e, r, ym), au = auditAvg(e, ym); return { e, r, cs, au, p: loadPct(e, r), pPrev: loadPct(e, rowAt(e.id, ymAdd(ym, -1))), pYr: loadPct(e, rowAt(e.id, ymAdd(ym, -12))), pk: peak(rowsOf(e.id)), lf: au && ok(r?.MW) && r.MW > 0 ? 100 * au.mw / r.MW : null }; });
@@ -458,3 +460,17 @@ function reportView(main, ym, ms, head, actions, tabs) {
 }
 document.addEventListener('kea:lv', () => { const p = document.getElementById('dlpaper'), m = document.getElementById('mlrm'); if (p && m && location.hash.startsWith('#/maxload/report')) { p.innerHTML = reportPages(m.value); fitPaper(); } });
 addEventListener('resize', () => { if (location.hash.startsWith('#/maxload/report')) fitPaper(); });
+
+/** Read the maximum-loading workbook from Drive through the data service (only when it changed) and merge it. */
+export async function syncMaxFile() {
+  if (S.maxSrc === 'demo' || S.maxSrc === 'imported') return false;
+  let j; try { j = await api.run('maxfile', { since: S.maxFile?.modified || '' }); } catch { return false; }
+  if (!j || !j.ok || j.none) { S.maxFile = j && j.none ? { none: true } : S.maxFile; return false; }
+  if (j.same) { if (S.maxFile) S.maxFile.cached = false; return false; }
+  if (!j.b64) return false;
+  const bin = atob(j.b64), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  let res; try { res = await readWorkbook(buf.buffer); } catch { return false; }
+  S.maxSheet = res.rows; S.maxFile = { name: j.name, modified: j.modified, n: res.rows.length };
+  try { localStorage.setItem('kea.maxfile', JSON.stringify({ name: j.name, modified: j.modified, rows: res.rows })); } catch { }
+  mergeMax(); return true;
+}

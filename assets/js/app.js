@@ -46,6 +46,7 @@ async function boot() {
   if (!store.demo) await serviceUrl();   // a new deployment's link reaches remembered devices too
   try { await load(); } catch (e) { if (e.auth) { api.logout(); return loginPage(e.message); } return fatal(e); }
   shell(); route();
+  import('./maxload.js').then(m => m.syncMaxFile()).then(ch => { if (ch && /^#\/(maxload|reports|downloads|sld|card)/.test(location.hash)) route(); }).catch(() => { });
 }
 window.addEventListener('hashchange', () => S.audit && route());
 

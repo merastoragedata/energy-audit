@@ -29,12 +29,12 @@ export async function load() {
   // meter details per bay, kept in the settings tab as meter.<bay> = {"make","serial","mf","note"}
   S.meters = {}; for (const r of rowsOf(j.settings)) if (/^meter\./.test(r.Key)) { try { S.meters[r.Key.slice(6)] = JSON.parse(r.Value); } catch { } }
   S.intrRows = rowsOf(j.interruptions); S.intr = intrMap(S.intrRows);
-  S.flags = rowsOf(j.flags); S.plan = rowsOf(j.plan); S.maxload = (j.maxload || []).map(r => ({ ...r, A: num(r.A), MW: num(r.MW), MVAr: num(r.MVAr), kV: num(r.kV), avg: num(r.avg) })); S.maxSrc = j.maxSrc || (store.demo ? 'demo' : 'live');
+  S.flags = rowsOf(j.flags); S.plan = rowsOf(j.plan); S.maxPortal = (j.maxload || []).map(r => ({ ...r, A: num(r.A), MW: num(r.MW), MVAr: num(r.MVAr), kV: num(r.kV), avg: num(r.avg) })); S.maxload = S.maxPortal; S.maxSrc = j.maxSrc || (store.demo ? 'demo' : 'live');
   // which row to use where a date has several: chosen by the admin (settings pick.<date>) or on this device
   S.picks = {}; for (const r of rowsOf(j.settings)) if (/^pick\.\d{4}-\d{2}-\d{2}$/.test(r.Key) && r.Value) S.picks[r.Key.slice(5)] = +r.Value;
   try { Object.assign(S.picks, JSON.parse(localStorage.getItem('kea.picks') || '{}')); } catch { }
   S.audit = new Audit(S.rows, { settings: S.settings, interruptions: S.intr, picks: S.picks });
-  if (S.maxSrc !== 'demo' && S.maxSrc !== 'imported') S.maxload = S.maxload.concat(derivedMax(S.audit, S.maxload));
+  if (S.maxSrc !== 'demo' && S.maxSrc !== 'imported') { if (!S.maxSheet) try { const c = JSON.parse(localStorage.getItem('kea.maxfile') || 'null'); if (c && c.rows) { S.maxSheet = c.rows; S.maxFile = { name: c.name, modified: c.modified, cached: true }; } } catch { } mergeMax(); }
   return S;
 }
 
@@ -57,4 +57,13 @@ export function derivedMax(a, have) {
     out.push({ el, ym, MW: +MW.toFixed(1), MVAr: +MVAr.toFixed(1), kV, A: Math.round(S_ * 1000 / (Math.sqrt(3) * kV)), date, time: '', avg: null, by: 'readings', der: true });
   }
   return out;
+}
+
+/** The register shown: the workbook (on Drive) first; a portal entry fills a month the workbook does not have,
+ *  and where both have it the workbook wins and the portal value is kept as .alt; the readings fill the rest. */
+export function mergeMax() {
+  const sheet = (S.maxSheet || []).map(r => ({ ...r, src: 'sheet' })), key = r => r.el + '|' + r.ym, at = new Map(sheet.map(r => [key(r), r]));
+  const out = sheet.slice();
+  for (const p of S.maxPortal || []) { const s = at.get(key(p)); if (s) { if ((p.A != null && p.A !== s.A) || (p.MW != null && p.MW !== s.MW)) s.alt = p; } else out.push({ ...p, src: 'portal' }); }
+  S.maxload = out.concat(derivedMax(S.audit, out));
 }
