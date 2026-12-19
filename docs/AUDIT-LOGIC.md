@@ -300,3 +300,6 @@ Every page is planned for phones first (up to 860 px wide), with extra rules for
 - **Graphs:** values on a narrow graph are spaced so they do not overlap; the others are in the tooltip.
 - **Previews (Downloads, Maximum loading report):** the page is shrunk to fit. "Show at full size to read" shows it at A4 size to scroll, and one more tap fits it again.
 - **Tablets (761–1180 px):** the hub figures sit two by two, and the Maximum loading panels stack.
+
+## 30. Dates not entered
+The count starts where the readings become daily. Opening readings at the start of the sheet that are more than 15 days apart (month-end readings such as 31-Jul and 31-Aug before daily entry began on 1-Sep) do not make the days between them "not entered". After that, every calendar day up to yesterday without a row in Form Responses 2 is listed.

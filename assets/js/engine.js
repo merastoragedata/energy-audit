@@ -99,7 +99,10 @@ export class Audit {
   }
   missingDates(until) {
     if (!this.dates.length) return [];
-    const out = []; let d = this.dates[0]; const end = until || iso(new Date(Date.now() - DAY));
+    // daily entry starts where the readings become daily: month-end opening readings at the start
+    // of the sheet (e.g. 31-Jul, then 31-Aug, then 1-Sep onwards) are not followed by "missing" days
+    let i0 = 0; while (i0 < this.dates.length - 1 && (parse(this.dates[i0 + 1]) - parse(this.dates[i0])) / DAY > 15) i0++;
+    const out = []; let d = this.dates[i0]; const end = until || iso(new Date(Date.now() - DAY));
     while (d <= end) { if (!this.has(d)) out.push(d); d = addDays(d, 1); }
     return out;
   }
