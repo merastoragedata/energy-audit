@@ -466,11 +466,11 @@ export async function syncMaxFile() {
   if (S.maxSrc === 'demo' || S.maxSrc === 'imported' || S.maxFile?.master) return false;   // master: the rows came with the data
   let j; try { j = await api.run('maxfile', { since: S.maxFile?.modified || '' }); } catch { return false; }
   if (!j || !j.ok || j.none) { S.maxFile = j && j.none ? { none: true } : S.maxFile; return false; }
-  if (j.same) { if (S.maxFile) S.maxFile.cached = false; return false; }
+  if (j.same) { if (S.maxFile) { S.maxFile.cached = false; S.maxFile.live = !!j.live; } return false; }
   if (!j.b64) return false;
   const bin = atob(j.b64), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
   let res; try { res = await readWorkbook(buf.buffer); } catch { return false; }
-  S.maxSheet = res.rows; S.maxFile = { name: j.name, modified: j.modified, n: res.rows.length };
+  S.maxSheet = res.rows; S.maxFile = { name: j.name, modified: j.modified, n: res.rows.length, live: !!j.live };
   try { localStorage.setItem('kea.maxfile', JSON.stringify({ name: j.name, modified: j.modified, rows: res.rows })); } catch { }
   mergeMax(); return true;
 }

@@ -582,12 +582,12 @@ function readMaxLoad_() {
 function maxFile_(since) {
   var id = prop_('MAX_FILE_ID'); if (!id) return { ok: true, none: true };
   var f = DriveApp.getFileById(id), mod = f.getLastUpdated().toISOString();
-  if (since && since === mod) return { ok: true, same: true, modified: mod, name: f.getName() };
+  if (since && since === mod) return { ok: true, same: true, modified: mod, name: f.getName(), live: f.getMimeType() === 'application/vnd.google-apps.spreadsheet' };
   var XL = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', blob;
   if (f.getMimeType() === 'application/vnd.google-apps.spreadsheet')
     blob = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id + '/export?mimeType=' + encodeURIComponent(XL), { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } }).getBlob();
   else blob = f.getBlob();
-  return { ok: true, modified: mod, name: f.getName(), b64: Utilities.base64Encode(blob.getBytes()) };
+  return { ok: true, modified: mod, name: f.getName(), live: f.getMimeType() === 'application/vnd.google-apps.spreadsheet', b64: Utilities.base64Encode(blob.getBytes()) };
 }
 function saveMaxLoad_(user, items, replace) {
   if (replace && user.role !== 'Admin') return { ok: false, error: 'Only the admin can import the whole register.' };
@@ -750,6 +750,11 @@ function maxWrite_(items) {
     if (done.indexOf(it.el) < 0) done.push(it.el);
   });
   return done;
+}
+/** Run this once from the editor (select makeMaxGoogleSheet, press Run) to turn the .xlsx into a linked Google Sheet. */
+function makeMaxGoogleSheet() {
+  var r = maxConvert_();
+  Logger.log(r.ok ? (r.already ? 'Already a Google Sheet: ' : 'Done. The portal now uses the Google Sheet: ') + r.name + '  ' + r.url + (r.already ? '' : '  (the .xlsx is unchanged)') : 'PROBLEM: ' + r.error);
 }
 /** Admin: make a Google Sheet copy of the .xlsx beside it and link the copy (the .xlsx itself is not changed). */
 function maxConvert_() {
