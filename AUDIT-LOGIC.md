@@ -36,3 +36,11 @@ Where the maximum loading register has no row for an element and month, the page
 - Sign-in returns the data in the same request, the older register is cached on the server for 30 minutes, and this device keeps the last data to show at once while the fresh copy loads.
 - Home: no 30-day loss graphs. A collapsed section at the foot lists the loss status of the 30 days up to the chosen date (today by default), newest first.
 - Bay loading shows average MW and % of rating (lines by Amp rating at rated kV, ICT sides by 501 MVA, at the pf setting) on a bordered bar with an 80 % mark.
+
+## 41. Accounts, theme and where saves go
+- New users register on the sign-in page (Supabase function kea_register). The account waits until an admin approves it in Admin → Users or in EPM. An admin can also add a user there directly.
+- Every password box has Show/Hide.
+- Light theme only.
+- Saves are written to the Google Sheet at once. Keeping changes in the browser is an opt-in test setting. Changes kept on a device by the earlier default show a banner with Send to the sheet / Discard.
+- Original data is off by default, so a saved correction shows at once.
+- Maximum loading shows only the workbook and portal entries; nothing is estimated (section 38 is withdrawn).

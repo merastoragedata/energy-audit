@@ -1072,3 +1072,11 @@ details.l30>summary::before{content:'▸';transition:transform .2s}
 details.l30[open]>summary::before{transform:rotate(90deg)}
 details.l30 .l30-ctl{margin:12px 0 8px;gap:10px;align-items:flex-end}
 details.l30 td.num,details.l30 th{text-align:center}
+
+.pwwrap{position:relative;display:block}
+.pwwrap>input{width:100%;padding-right:72px !important}
+.pweye{position:absolute;right:6px;top:50%;transform:translateY(-50%);min-height:34px;padding:0 10px;border:1px solid var(--line,#cbd5e1);border-radius:8px;background:var(--surface,#fff);color:var(--ink,#0f172a);font:600 15px/1 inherit;cursor:pointer}
+.pweye:focus-visible{outline:2px solid var(--a1);outline-offset:2px}
+
+/* hit areas behind the flow labels are invisible wherever the diagram is drawn (the login page has no links) */
+.flow .hit{fill:transparent;stroke:none}

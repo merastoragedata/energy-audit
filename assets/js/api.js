@@ -16,10 +16,19 @@ export const store = {
   get lastName() { return localStorage.getItem('kea.lastName') || ''; }, set lastName(v) { v ? localStorage.setItem('kea.lastName', v) : localStorage.removeItem('kea.lastName'); },
   get demo() { return sessionStorage.getItem(LS.demo) === '1'; }, set demo(v) { sessionStorage.setItem(LS.demo, v ? '1' : '0'); },
   // Until the user says otherwise: show the sheet's original readings, and keep every change in this browser only.
-  get localOnly() { return localStorage.getItem('kea.localOnly') !== '0'; }, set localOnly(v) { localStorage.setItem('kea.localOnly', v ? '1' : '0'); },
-  get original() { return localStorage.getItem('kea.original') !== '0'; }, set original(v) { localStorage.setItem('kea.original', v ? '1' : '0'); },
+  get localOnly() { return localStorage.getItem('kea.keepLocal') === '1'; }, set localOnly(v) { localStorage.setItem('kea.keepLocal', v ? '1' : '0'); localStorage.removeItem('kea.localOnly'); },
+  get original() { return localStorage.getItem('kea.showOriginal') === '1'; }, set original(v) { localStorage.setItem('kea.showOriginal', v ? '1' : '0'); localStorage.removeItem('kea.original'); },
 };
 const JK = 'kea.localJournal';
+/** Send the changes kept on this device to the sheet, oldest first. Stops at the first refusal; what was sent is removed. */
+export async function sendJournal() {
+  const J = journal.get(); let n = 0;
+  for (const e of J) {
+    try { const r = await call(e.action, e.body); if (r && r.ok === false) throw new Error(r.error); n++; }
+    catch (err) { localStorage.setItem(JK, JSON.stringify(J.slice(n))); throw new Error(`${n} of ${J.length} sent. Stopped at a change for ${e.body?.date || e.action}: ${err.message}`); }
+  }
+  journal.clear(); return n;
+}
 export const journal = {
   get() { try { return JSON.parse(localStorage.getItem(JK)) || []; } catch { return []; } },
   add(e) { const j = this.get(); j.push(e); localStorage.setItem(JK, JSON.stringify(j)); },
@@ -100,6 +109,7 @@ export const account = {
   /** True when the signed-in person has an EPM account this portal can manage. */
   get linked() { return !!(store.user && (store.user.sess || store.demo)); },
   get isEpmAdmin() { return store.demo ? store.user?.role === 'Admin' : store.user?.epmRole === 'admin'; },
+  async register(id, name, password) { if (!password || password.length < 4) throw new Error('Password: at least 4 characters.'); const j = await rpc('kea_register', { p_id: id, p_name: name, p_hash: epmHash(password) }); if (j && j.ok === false) throw new Error(j.error); return j; },
   async users() { if (store.demo) return demoUsers().map(u => ({ ...u })); return (await rpc('kea_users', { p_session: store.user.sess })).users; },
   async save({ id, name = null, role = null, status = null, password = null }) {
     if (store.demo) { const L = demoUsers(), u = L.find(x => x.id.toLowerCase() === String(id).toLowerCase());

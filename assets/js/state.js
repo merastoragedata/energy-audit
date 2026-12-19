@@ -72,5 +72,5 @@ export function mergeMax() {
   const sheet = (S.maxSheet || []).map(r => ({ ...r, src: 'sheet' })), key = r => r.el + '|' + r.ym, at = new Map(sheet.map(r => [key(r), r]));
   const out = sheet.slice();
   for (const p of S.maxPortal || []) { const s = at.get(key(p)); if (s) { if ((p.A != null && p.A !== s.A) || (p.MW != null && p.MW !== s.MW)) s.alt = p; } else out.push({ ...p, src: 'portal' }); }
-  S.maxload = out.concat(derivedMax(S.audit, out));
+  S.maxload = out;   // only the workbook and portal entries: nothing is estimated
 }

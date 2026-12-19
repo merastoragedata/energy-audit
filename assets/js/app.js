@@ -1,5 +1,5 @@
 // Shell, router, sign-in, home page and the command palette.
-import { api, store, serviceUrl, account } from './api.js';
+import { api, store, serviceUrl, account, journal, sendJournal } from './api.js';
 import { SERVICE_VERSION } from './config.js';
 import { vals } from './vals.js';
 import { fmt, fmtDate, iso, addDays, parse, LIM } from './engine.js';
@@ -40,6 +40,16 @@ const NAV = [
 ];
 const PAGES = { home: homePage, entry: entryPage, review: reviewPage, report: reportPage, cards: cardsPage, card: cardPage, settle: settlePage, downloads: downloadsPage, maxload: maxloadPage, sld: sldPage, interruptions: intrPage, planning: planPage, admin: adminPage };
 
+// ---------- show password ----------
+function pwEyes(root) {
+  root.querySelectorAll('input[type=password]:not([data-eye])').forEach(inp => {
+    inp.dataset.eye = '1'; const w = document.createElement('span'); w.className = 'pwwrap'; inp.parentNode.insertBefore(w, inp); w.append(inp);
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'pweye'; b.textContent = 'Show'; b.setAttribute('aria-label', 'Show password');
+    b.onclick = () => { const s = inp.type === 'password'; inp.type = s ? 'text' : 'password'; b.textContent = s ? 'Hide' : 'Show'; b.setAttribute('aria-label', s ? 'Hide password' : 'Show password'); inp.focus(); };
+    w.append(b);
+  });
+}
+new MutationObserver(() => pwEyes(document.body)).observe(document.documentElement, { childList: true, subtree: true });
 // ---------- boot ----------
 async function boot() {
   if (!store.token || !store.user) return loginPage();
@@ -54,6 +64,7 @@ async function boot() {
     try { await load(); } catch (e) { if (e.auth) { api.logout(); return loginPage(e.message); } return fatal(e); }
     shell(); route();
   }
+  if (isAdmin() && !store.demo && store.user?.sess) account.users().then(L => { const n = (L || []).filter(u => u.status === 'pending').length; if (n) toast(`${n} new user${n > 1 ? 's are' : ' is'} waiting for approval: Admin → Users.`, 'warn', 9000); }).catch(() => { });
   import('./maxload.js').then(m => m.syncMaxFile()).then(ch => { if (ch && /^#\/(maxload|reports|downloads|sld|card)/.test(location.hash)) route(); }).catch(() => { });
 }
 window.addEventListener('hashchange', () => S.audit && route());
@@ -66,6 +77,24 @@ function fatal(e) {
 // ---------- sign in ----------
 // Static sample flow for the sign-in page (illustrative values, not readings).
 const SAMPLE = { '404I': 310, '407I': 305, '410E': 120, '413E': 118, H1E: 190, H2E: 188, L1I: 189, L2I: 187, '205E': 70, '206E': 55, '209E': 60, '210E': 48, '211E': 72, '212E': 71 };
+// a new user asks for an account; it waits until an admin approves it (Admin → Users, or the EPM portal)
+function registerDialog() {
+  modal(`<h3>${icon('users')} Register a new user</h3><p class="small muted" style="margin-top:0">The same account works here and in EPM. It can be used once an admin approves it.</p>
+    <form id="rgf" style="display:grid;gap:10px" autocomplete="off">
+      <label class="f">User ID<input name="id" required minlength="3" maxlength="40" pattern="[A-Za-z0-9._@-]{3,40}" autocomplete="username" placeholder="e.g. your CPF no. or name"></label>
+      <label class="f">Full name<input name="name" required minlength="2" maxlength="80" autocomplete="name"></label>
+      <label class="f">Password<input name="p" type="password" required minlength="4" autocomplete="new-password"></label>
+      <label class="f">Confirm password<input name="c" type="password" required minlength="4" autocomplete="new-password"></label>
+      <div class="hint" id="rgmsg" role="alert" style="color:var(--bad)"></div>
+      <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" type="button" data-close>Cancel</button><button class="btn pri" type="submit">${icon('check')} Send request</button></div></form>`, (card, close) => {
+    const f = $('#rgf', card);
+    f.onsubmit = async e => { e.preventDefault(); const d = new FormData(f), m = $('#rgmsg', card), b = f.querySelector('[type=submit]');
+      if (d.get('p') !== d.get('c')) { m.textContent = 'The two passwords do not match.'; return; }
+      b.disabled = true; b.textContent = 'Sending…';
+      try { await account.register(String(d.get('id')).trim(), String(d.get('name')).trim(), String(d.get('p'))); close(); toast('Request sent. You can sign in once an admin approves it.', 'good', 7000); const n = $('#lf [name=name]'); if (n) n.value = String(d.get('id')).trim(); }
+      catch (err) { m.textContent = err.message; b.disabled = false; b.innerHTML = icon('check') + ' Send request'; } };
+  });
+}
 function loginPage(msg) {
   app.innerHTML = `<main class="login">
     <section class="pitch enter" aria-hidden="true">
@@ -83,6 +112,7 @@ function loginPage(msg) {
       <div class="hint" id="lmsg" role="alert" style="color:var(--bad)">${esc(msg || '')}</div>
       <label class="chk" style="display:flex;align-items:center;gap:8px;margin:2px 0 4px;cursor:pointer"><input type="checkbox" name="remember" ${store.remember || localStorage.getItem('kea.rememberPick') === '1' ? 'checked' : ''} style="width:18px;height:18px"> Remember me on this device (30 days)</label>
       <button class="btn pri" type="submit">Sign in</button>
+      <div class="row" style="justify-content:space-between;align-items:center"><span class="hint">New user?</span><button class="btn sm" type="button" id="reg">${icon('users')} Register</button></div>
       <div class="row" style="justify-content:space-between"><span class="hint">No service yet?</span><button class="btn ai sm" type="button" id="demo">${icon('spark')} Explore with demo data</button></div>
     </form></div></main>`;
   const f = $('#lf');
@@ -97,6 +127,7 @@ function loginPage(msg) {
     try { await api.login(String(fd.get('name')).trim(), String(fd.get('pin')), false, rem); boot(); }
     catch (err) { $('#lmsg').textContent = err.message; b.disabled = false; b.textContent = 'Sign in'; }
   };
+  $('#reg').onclick = registerDialog;
   $('#demo').onclick = async () => { await api.login(f.name.value.trim() || 'Admin', '', true); boot(); };
 }
 
@@ -119,9 +150,8 @@ const TABS = [{ id: 'home', label: 'Home', ic: 'home' }, { id: 'entry', label: '
 const TAB_OF = { home: 'home', entry: 'entry', cards: 'cards', card: 'cards', report: 'cards', maxload: 'cards', downloads: 'downloads' };
 function moreSheet() {
   const close = modal(`<div class="sheet"><div class="grab" aria-hidden="true"></div><h3>All pages</h3><div class="sheet-g">${NAV.filter(n => n.id && (!n.admin || isAdmin())).map(n => `<a href="#/${n.href || n.id}" data-close>${icon(n.ic)}<span>${n.label}</span>${n.badge && n.badge() ? `<b class="soon">${n.badge()}</b>` : ''}</a>`).join('')}</div>
-    <div class="sheet-me"><div class="avatar">${esc(S.user.name[0] || '?')}</div><div style="flex:1"><b>${esc(S.user.name)}</b><div class="muted small">${esc(S.user.role)}</div></div><button class="btn sm" id="sh-theme">${icon('moon')} Theme</button><button class="btn sm" id="sh-pw">${icon('lock')} Password</button><button class="btn sm" id="sh-out">${icon('out')} Sign out</button></div></div>`, card => {
+    <div class="sheet-me"><div class="avatar">${esc(S.user.name[0] || '?')}</div><div style="flex:1"><b>${esc(S.user.name)}</b><div class="muted small">${esc(S.user.role)}</div></div><button class="btn sm" id="sh-pw">${icon('lock')} Password</button><button class="btn sm" id="sh-out">${icon('out')} Sign out</button></div></div>`, card => {
     card.parentElement.classList.add('as-sheet');
-    $('#sh-theme', card).onclick = () => { const d = document.documentElement; d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('kea.theme', d.dataset.theme); };
     $('#sh-out', card).onclick = () => { close(); api.logout(); location.hash = ''; loginPage(); };
     $('#sh-pw', card).onclick = () => { close(); changePasswordDialog(); };
   });
@@ -141,17 +171,22 @@ export function repSeg(cur) {
   return `<nav class="repseg" aria-label="Reports">${it.map(([id, h, ic, t, s]) => `<a href="${h}" ${id === cur ? 'aria-current="page"' : ''}>${icon(ic)}<span><b>${t}</b><small>${s}</small></span></a>`).join('')}</nav>`;
 }
 export function top(title, sub, extra = '') {
-  const dark = document.documentElement.dataset.theme === 'dark';
   return `<header class="top"><button class="btn ghost sm menu-btn" id="menu" aria-label="Menu">${icon('menu')}</button>
     <div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="sp"></div>${extra}
     <span class="pill" title="${store.demo ? 'Demo data' : `${S.original ? 'Original readings from ' + esc(S.original) : 'Readings from ' + esc(S.target || 'the sheet')}${store.localOnly ? ' · changes are kept in this browser, the sheet is not written' : ''}`}"><span class="dot"></span>${store.demo ? 'Demo data' : `${S.original ? 'Original data' : esc(S.target || 'Live')}${store.localOnly ? ` · this device${S.local ? ` (${S.local})` : ''}` : ''}`}</span>
     <button class="btn sm" id="ask" title="Ask or jump (Ctrl+K)">${icon('search')}<span>Ask</span><span class="kbd">Ctrl K</span></button>
     <button class="btn sm vals-tg" id="vals" aria-pressed="${vals.on}" title="Write the values on the graphs">${icon('chart')}<span>Values: <b>${vals.on ? 'Yes' : 'No'}</b></span></button>
-    <button class="btn ghost sm" id="motion" aria-label="Animations on or off" title="Animations ${document.documentElement.dataset.motion === 'off' ? 'off' : 'on'}" aria-pressed="${document.documentElement.dataset.motion !== 'off'}">${icon('spark')}</button>
-    <button class="btn ghost sm" id="theme" aria-label="Switch theme">${icon(dark ? 'sun' : 'moon')}</button></header>${svcBanner()}`;
+    <button class="btn ghost sm" id="motion" aria-label="Animations on or off" title="Animations ${document.documentElement.dataset.motion === 'off' ? 'off' : 'on'}" aria-pressed="${document.documentElement.dataset.motion !== 'off'}">${icon('spark')}</button></header>${svcBanner()}`;
 }
 // the deployed data service is older than this site expects: say exactly how to fix it
-function svcBanner() {
+function svcBanner() { return jrnBanner() + svcBanner0(); }
+// changes saved earlier while the portal kept them on this device: the user chooses to send them to the sheet
+function jrnBanner() {
+  const n = !store.demo && !store.localOnly ? journal.get().length : 0; if (!n) return '';
+  return `<div class="alert" role="alert" id="jrn">${icon('alert')}<div><b>${n} change${n > 1 ? 's' : ''} saved on this device ${n > 1 ? 'are' : 'is'} not in the Google Sheet yet.</b> They were kept in this browser by the earlier setting. Send them now to write them to the sheet, oldest first.
+    <div class="row" style="margin-top:8px;gap:8px"><button class="btn pri sm" id="jrnGo">${icon('check')} Send to the sheet</button><button class="btn ghost sm" id="jrnDrop">Discard them</button></div></div></div>`;
+}
+function svcBanner0() {
   if (store.demo || !S.user || S.version === SERVICE_VERSION || sessionStorage.getItem('kea.svcHide') === SERVICE_VERSION) return '';
   const adm = account.isEpmAdmin;
   return `<div class="alert svc-old" role="alert">${icon('alert')}<div><b>The data service is an older version${S.version ? ` (${esc(S.version)})` : ''}; this site needs ${SERVICE_VERSION}.</b>
@@ -168,7 +203,9 @@ function wireSvc() {
 }
 function wireTop() {
   wireSvc();
-  const t = $('#theme'); if (t) t.onclick = () => { const d = document.documentElement; d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('kea.theme', d.dataset.theme); t.innerHTML = icon(d.dataset.theme === 'dark' ? 'sun' : 'moon'); };
+  const jg = $('#jrnGo'); if (jg) jg.onclick = async () => { jg.disabled = true; jg.textContent = 'Sending…';
+    try { const n = await sendJournal(); toast(`${n} change${n > 1 ? 's' : ''} written to the Google Sheet.`, 'good'); await reload(); route(); } catch (err) { toast(err.message, 'bad', 9000); await reload(); route(); } };
+  const jd = $('#jrnDrop'); if (jd) jd.onclick = async () => { if (!confirm('Discard the changes kept on this device? They are not in the sheet and will be lost.')) return; journal.clear(); await reload(); route(); };
   const a = $('#ask'); if (a) a.onclick = palette;
   const mo = $('#motion'); if (mo) mo.onclick = () => { const d = document.documentElement, on = d.dataset.motion === 'off'; d.dataset.motion = on ? 'on' : 'off'; localStorage.setItem('kea.motion', d.dataset.motion); mo.setAttribute('aria-pressed', on); mo.title = 'Animations ' + (on ? 'on' : 'off'); toast(on ? 'Animations on.' : 'Animations off.', 'info'); };
   const m = $('#menu'); if (m) m.onclick = () => $('#side').classList.toggle('open');

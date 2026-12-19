@@ -127,7 +127,7 @@ export function maxloadPage(main, arg) {
   const head = (sub, extra = '') => top('Maximum loading', sub, extra) + repSeg('maxload');
   const actions = `${isStaff() ? `<button class="btn pri sm" id="mlEnter">${icon('edit')} Enter a month</button>` : ''}${isAdmin() ? `<button class="btn sm" id="mlImp">${icon('down')} Import workbook</button><input type="file" id="mlFile" accept=".xlsx" hidden>` : ''}`;
   if (!ms.length) {
-    main.innerHTML = head('ICTs and lines, month by month', actions) + `<section class="card empty">No maximum loading recorded yet. ${isAdmin() ? 'Import the MSETCL workbook (Max Loading Info of ICTs and Lines) to bring in its history, or enter a month.' : isStaff() ? 'Enter the first month.' : 'An engineer enters it each month.'}</section>`;
+    main.innerHTML = head('ICTs and lines, month by month', actions) + srcNote() + `<section class="card empty">${S.maxFile?.none ? 'The workbook <b>Max Loading Info of ICTs and Lines</b> is not linked yet: the admin adds its Drive file ID as the Script property <b>MAX_FILE_ID</b> and deploys Code.gs as a new version. ' : !S.maxFile ? 'Reading the workbook from Drive… If this stays, the data service has not been updated yet (deploy the latest Code.gs as a new version). ' : ''}No maximum loading recorded yet. ${isAdmin() ? 'Import the MSETCL workbook (Max Loading Info of ICTs and Lines) to bring in its history, or enter a month.' : isStaff() ? 'Enter the first month.' : 'An engineer enters it each month.'}</section>`;
     wire(main); return;
   }
   const view = p1 === 'el' ? 'el' : p1 === 'all' ? 'all' : p1 === 'report' ? 'report' : 'month';
@@ -165,7 +165,7 @@ export function srcNote() {
   const nd = S.maxload.filter(r => r.der).length;
   const ns = S.maxload.filter(r => r.src === 'sheet').length, np = S.maxload.filter(r => r.src === 'portal').length, alt = S.maxload.filter(r => r.alt).length;
   const wb = S.maxFile && !S.maxFile.none ? `<div class="mx-src">${icon('check')}<span><b>From the workbook “${esc(S.maxFile.name || 'Max Loading Info')}”</b> on Drive${S.maxFile.modified ? `, last changed ${fmtDate(S.maxFile.modified.slice(0, 10))}` : ''} · ${ns} monthly rows${np ? ` · ${np} entered on the portal for months the workbook does not have` : ''}${alt ? ` · <span class="warn-t">${alt} month${alt > 1 ? 's' : ''} where the portal entry differs from the workbook (the workbook is shown)</span>` : ''}. The workbook is only read, never changed.</span></div>` : '';
-  if (nd) return `<div class="mx-src warn">${icon('info')}<span><b>From the daily energy readings.</b> ${nd === n ? 'No maximum loading has been entered yet, so' : `${nd} of ${n} monthly rows have no entry, so`} these show the <b>highest daily average</b> of each month (MWh of that day ÷ 24 h; Amp and MVAr worked out at rated kV and pf ${S.audit?.s.pf ?? 0.98}). The true maximum is higher. ${isStaff() ? 'Use <b>Enter a month</b>' : 'An engineer can enter the month'} to record the real maximum; it replaces these values.</span></div>` + wb;
+  void nd;
   return wb;
 }
 function monthView(main, ym, ms, head, actions, tabs) {
