@@ -23,7 +23,7 @@ const f = (v, dp = 2) => ok(v) ? v.toFixed(dp) : '–';
 const fc = (v, dp = 0) => ok(v) ? v.toFixed(dp) : '–';
 const avg = a => { const v = a.filter(ok); return v.length ? v.reduce((p, q) => p + q, 0) / v.length : null; };
 const wd = d => new Date(d + 'T00:00').toLocaleDateString('en-GB', { weekday: 'long' });
-const C = { ink: '#0F172A', ink2: '#334155', mute: '#64748B', grid: '#E2E8F0', blue: '#2563EB', blueL: '#DBEAFE', vio: '#7C3AED', vioL: '#EDE9FE', teal: '#0D9488', amb: '#D97706', good: '#15803D', goodL: '#DCFCE7', bad: '#BE123C', badL: '#FFE4E6' };
+const C = { ink: '#0F172A', ink2: '#334155', mute: '#64748B', grid: '#E2E8F0', blue: '#2563EB', blueL: '#DBEAFE', vio: '#7C3AED', vioL: '#EDE9FE', teal: '#0D9488', amb: '#D97706', good: '#15803D', goodL: '#DCFCE7', bad: '#C2410C', badL: '#FFEDD5' };
 const lossCls = v => !ok(v) ? '' : Math.abs(v) < 1 ? 'g' : Math.abs(v) >= 2 ? 'r' : '';
 
 // ---------- static SVG graphs ----------
@@ -175,7 +175,7 @@ const DOC_CSS = `
 .dd .kp div{border:1px solid ${C.grid};border-radius:8px;padding:8px 10px;background:#fff}
 .dd .kp span{display:block;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:${C.ink2};font-weight:600}
 .dd .kp b{font-size:18px;font-weight:700}.dd .kp small{font-size:10.5px;color:${C.ink2};margin-left:2px}.dd .kp em{display:block;font-style:normal;font-size:10.5px;color:${C.ink2}}
-.dd .kp div.g{background:${C.goodL};border-color:#86EFAC}.dd .kp div.g b{color:${C.good}}.dd .kp div.r{background:${C.badL};border-color:#FDA4AF}.dd .kp div.r b{color:${C.bad}}
+.dd .kp div.g{background:${C.goodL};border-color:#86EFAC}.dd .kp div.g b{color:${C.good}}.dd .kp div.r{background:${C.badL};border-color:#FDBA74}.dd .kp div.r b{color:${C.bad}}
 .dd table{width:100%;border-collapse:collapse;font-size:11.5px}
 .dd th{background:#EFF6FF;color:${C.ink};font-weight:700;font-size:10.5px;text-transform:uppercase;letter-spacing:.03em;padding:6px 6px;border-bottom:1.5px solid ${C.blue};text-align:center;vertical-align:middle}
 .dd td{padding:5px 6px;border-bottom:1px dotted #CBD5E1;vertical-align:middle;text-align:center}

@@ -654,7 +654,7 @@ body.exporting .top .vals-tg{display:none!important}
 .main table:not(.xl):not(.mx-hm) :is(tr.grp,tr.sec,tr.tot,tr.tchg)> :is(td,th),.main table:not(.xl):not(.mx-hm) tfoot tr:first-child> *{border-top:2px solid var(--muted)}
 .muted,.hint,.top .sub{font-style:italic;font-weight:500}
 /* loading fills: green, yellow, red along the bar; the fill shows the colours up to its level */
-.ld>i,.lb2>b,.tl-bar>i,.mlbar>i,.mlb .tr>i,.mlb2>i{background-image:linear-gradient(90deg,#16a34a 0%,#65a30d 30%,#eab308 58%,#f97316 80%,#dc2626 100%)!important;background-color:transparent!important;background-repeat:no-repeat!important}
+.ld>i,.lb2>b,.tl-bar>i,.mlbar>i,.mlb .tr>i,.mlb2>i{background-image:linear-gradient(90deg,#16a34a 0%,#65a30d 30%,#eab308 58%,#f97316 80%,#ea580c 100%)!important;background-color:transparent!important;background-repeat:no-repeat!important}
 /* the month of the maximum: the whole row */
 .main tr.pk>td,.main tr.pk>th{background:color-mix(in srgb,#eab308 16%,transparent)!important;font-weight:600}
 .main tr.pk>td:first-child{box-shadow:inset 4px 0 0 #d97706}
@@ -736,3 +736,4 @@ a.rg-r:hover,a.rg-r:focus-visible{background:color-mix(in srgb,var(--c,var(--a2)
 .rv-sum{font-size:15px}.rv-sum .bad-t{color:var(--bad);font-weight:600}
 .rv-tg{color:var(--a1);font-weight:600;white-space:nowrap}.rv-det .rv-tg .c{display:none}.rv-det[open] .rv-tg .o{display:none}.rv-det[open] .rv-tg .c{display:inline}
 .rv-det[open]>summary{margin-bottom:14px}
+.mx-hb{color:#1a0c00}[data-theme=light] .mx-hb{color:#fff}

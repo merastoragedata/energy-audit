@@ -33,7 +33,7 @@ export function reviewPage(main) {
     for (let k = 1; k <= n; k++) {
       const d = `${ym}-${String(k).padStart(2, '0')}`, fut = d > last, x = !fut && a.has(d) ? a.day(d) : null, l = x ? x.bal.SS.loss : null;
       if (x) { got++; if (lc(l) === 'bad' || lc(l) === 'miss') out++; }
-      h += fut ? `<span class="d fut">${k}</span>` : `<a class="d ${x ? lc(l) : 'miss'}${d === (S.sel && a.has(S.sel) ? S.sel : last) ? ' sel' : ''}" href="#/entry/${d}" title="${fmtDate(d)} · ${x ? (l == null ? 'no balance' : l.toFixed(2) + ' %') : 'not entered'}" aria-label="${fmtDate(d)}, ${x ? (l == null ? 'no balance' : 'loss ' + l.toFixed(2) + ' %') : 'not entered'}"><b>${k}</b>${x && l != null ? `<small>${Math.abs(l) >= 100 ? (l > 0 ? '>99' : '<-99') : Math.abs(l) >= 10 ? l.toFixed(1) : l.toFixed(2)}</small>` : ''}</a>`;
+      h += fut ? `<span class="d fut">${k}</span>` : `<a class="d ${x ? lc(l) : 'miss'}${d === (S.sel && a.has(S.sel) ? S.sel : last) ? ' sel' : ''}" href="#/entry/${d}" title="${fmtDate(d)} · ${x ? (l == null ? 'no balance' : l.toFixed(2) + ' %') : 'not entered'}" aria-label="${fmtDate(d)}, ${x ? (l == null ? 'no balance' : 'loss ' + l.toFixed(2) + ' %') : 'not entered'}"><b>${k}</b>${x && l != null ? `<small>${Math.abs(l) >= 100 ? (l > 0 ? '>99' : '<\u221299') : Math.abs(l) >= 10 ? l.toFixed(1) : l.toFixed(2)}</small>` : ''}</a>`;
     }
     return `<div class="mo"><div class="mh"><b>${monthName(y, m)}</b><span class="small muted">${got} entered${out ? ` · <span class="bad-t">${out} outside</span>` : ''}</span></div><div class="cal rv-cal">${h}</div></div>`;
   };

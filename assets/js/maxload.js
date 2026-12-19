@@ -27,7 +27,7 @@ export const fyOf = ym => { const y = +ym.slice(0, 4), m = +ym.slice(5); return 
 // ---------- the numbers ----------
 const set = () => ({ ict: S.audit?.s.ictRatingMVA || 501, a400: S.audit?.s.ratingA400 || 1600, a220: S.audit?.s.ratingA220 || 737, pf: S.audit?.s.pf || 0.98 });
 // loading colour: green when light, through yellow, to red at the rating
-export const tone = p => !ok(p) ? 'var(--a2)' : `hsl(${Math.max(0, Math.min(130, 130 - 1.3 * p)).toFixed(0)} 72% ${p > 60 && p < 85 ? 42 : 40}%)`;
+export const tone = p => !ok(p) ? 'var(--a2)' : `hsl(${Math.max(24, Math.min(130, 130 - 1.06 * p)).toFixed(0)} 72% ${p > 60 && p < 85 ? 42 : 40}%)`;
 export function rating(e) { const s = set(); return e.kind === 'ict' ? { v: s.ict, u: 'MVA' } : { v: e.kind === 'l400' ? s.a400 : s.a220, u: 'A' }; }
 // the loading written the MSETCL way: 611A / 393 MW / 81%
 export const trio = (e, r) => r && ok(r.A ?? r.MW) ? `${f(r.A)}A / ${f(r.MW)} MW / ${f(loadPct(e, r))}%` : '–';

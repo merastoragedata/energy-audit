@@ -264,3 +264,7 @@ Finds the smallest set of changes that settles all losses, considering every fac
 - The maximum loading page uses the same text size as the monthly audit page or larger (17–18 px); side cards are compact.
 - Report cards: each section is one ruled list, one row per element (average MW, loading bar, loss/flow, energy in/out, last-60-day trend).
 - Enter readings: each group is one panel; each bay is one row with its Import and Export fields side by side. Flags, IDs and the save flow are unchanged.
+
+## 27. Severity colours
+
+Issues and their severity use green → yellow → orange everywhere: green within the band, yellow for watch (for loss 1–2 %, loading 60–80 %), orange for out of band or overloaded. Loading bars and ICT gauges shade continuously from green through yellow to orange. Downloads use the same scale.
