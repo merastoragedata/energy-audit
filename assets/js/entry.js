@@ -43,7 +43,7 @@ export function entryPage(main, d) {
   AUDIT_BAYS.forEach(b => { const x = (S.intr[d] || {})[b.bay]; intr[b.bay] = x ? { ...x } : { type: 'No interruption' }; });
   ea.intr = { ...S.intr, [d]: intr };
   E = { d, ea, exists, ent, base, work: { ...base }, hist: [], fut: [], reapply: {}, reasons: {}, intr, intr0: JSON.stringify(intr), showSpare: false,
-    readonly: !canEdit(d) || d > today() };
+    readonly: !canEdit(d) || d > today() || !!(ent && ent.first.hist) };
   render(main);
 }
 
@@ -53,7 +53,7 @@ function render(main) {
   const who = exists ? `${esc(ent.first.by || 'form')}${ent.first.ts ? ' · ' + new Date(ent.first.ts).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : ''}` : '';
   main.innerHTML = top(exists ? 'Edit readings' : 'Enter readings', `${fmtDate(d)} · ${exists ? `row ${ent.first.row} in Form Responses 2` : 'new date'}`,
     `<div class="row"><a class="btn sm" href="#/entry/${prev}" aria-label="Previous day">‹</a><input type="date" id="dpick" value="${d}" max="${today()}" aria-label="Date"><a class="btn sm" href="#/entry/${next}" aria-label="Next day">›</a></div>`) +
-  (readonly ? `<div class="alert">${icon('alert')}<div><b>Read only.</b> ${d > today() ? 'This date is in the future.' : 'Only Admin can change dates before last month. You can still view the checks and suggestions.'}</div></div>` : '') +
+  (readonly ? `<div class="alert">${icon('alert')}<div><b>Read only.</b> ${ent && ent.first.hist ? `These readings come from the older register in <b>${esc(S.history || 'MWh Data')}</b>, row ${ent.first.hist}. Correct them there; the portal shows them for the audit and reports.` : d > today() ? 'This date is in the future.' : 'Only Admin can change dates before last month. You can still view the checks and suggestions.'}</div></div>` : '') +
   (exists ? `<div class="banner">${icon('info')}<span><b>Readings for ${fmtDate(d)} are already saved</b> (${who}). The saved values are shown below; edit any of them, or use a suggestion. Revert puts the saved value back.${ent.all.length > 1 ? ` This date has ${ent.all.length} rows in the form; the first row is used.` : ''}</span></div>`
           : `<div class="banner">${icon('info')}<span>New date. Type the readings from the panel. Checks run as you go; suggestions appear only where a reading looks wrong.${isAdmin() ? ' As Admin you can enter any date.' : ''}</span></div>`) +
   pendingHtml() + formBanner() +
@@ -94,7 +94,7 @@ function formHelp(k) {
 }
 function formBanner() {
   const f = S.form; if (!f || !(f.description || '').trim()) return '';
-  return `<details class="banner formnote" open><summary>${icon('info')}<b>From the Google Form · ${esc(f.title || '')}</b></summary><div class="fn-b">${esc(f.description).replace(/\n/g, '<br>')}</div></details>`;
+  return `<details class="banner formnote"><summary>${icon('info')}<b>From the Google Form · ${esc(f.title || '')}</b></summary><div class="fn-b">${esc(f.description).replace(/\n/g, '<br>')}</div></details>`;
 }
 function meterLine(b) {
   const m = S.meters[b], hasHelp = S.form && [b + 'I', b + 'E'].some(k => CH[k] && formHelp(k));
@@ -139,9 +139,9 @@ function focusNext(from) {
 function fieldHtml(k) {
   const c = CH[k], v = E.work[k], help = formHelp(k);
   return `<div class="field" id="row-${k}" data-k="${k}">
-    <div class="nm"><span class="io ${/I$/.test(k) ? 'i' : 'e'}">${/I$/.test(k) ? 'Import' : 'Export'}</span><small>column ${colLetter(c.idx)}${E.exists ? ' · row ' + E.ent.first.row : ''}</small>${help ? `<small class="fh">${esc(help)}</small>` : ''}</div>
+    <div class="nm"><span class="io ${/I$/.test(k) ? 'i' : 'e'}">${/I$/.test(k) ? 'Import' : 'Export'}</span><small>column ${colLetter(c.idx)}${E.exists ? ' · row ' + E.ent.first.row : ''}</small></div>
     <input class="num" id="f-${k}" inputmode="decimal" enterkeyhint="next" autocomplete="off" value="${v == null ? '' : v}" aria-label="${esc(c.name)}" ${E.readonly ? 'readonly' : ''}>
-    <div class="calc" id="c-${k}"></div><div class="live" id="l-${k}" aria-live="polite"></div><div class="msgs" id="m-${k}"></div><div class="tools" id="t-${k}"></div></div>`;
+    <div class="calc" id="c-${k}"></div><div class="live" id="l-${k}" aria-live="polite"></div><div class="msgs" id="m-${k}"></div><div class="tools" id="t-${k}"></div>${help ? `<div class="fh">${icon('info')}<span>${esc(help.trim())}</span></div>` : ''}</div>`;
 }
 function auxHtml() {
   return `<div class="group" id="g-aux"><header>Station supply (MSEDCL) <span class="muted small" style="font-weight:400">· kWh meter, column AZ of the form. Checked on its own; not part of any balance.</span></header>${fieldHtml('AUX')}</div>`;

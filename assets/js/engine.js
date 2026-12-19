@@ -101,7 +101,8 @@ export class Audit {
     if (!this.dates.length) return [];
     // daily entry starts where the readings become daily: month-end opening readings at the start
     // of the sheet (e.g. 31-Jul, then 31-Aug, then 1-Sep onwards) are not followed by "missing" days
-    let i0 = 0; while (i0 < this.dates.length - 1 && (parse(this.dates[i0 + 1]) - parse(this.dates[i0])) / DAY > 15) i0++;
+    let i0 = this.dates.findIndex(d => !this.byDate.get(d).first.hist); if (i0 < 0) return [];   // older register: not the form's to fill
+    while (i0 < this.dates.length - 1 && (parse(this.dates[i0 + 1]) - parse(this.dates[i0])) / DAY > 15) i0++;
     const out = []; let d = this.dates[i0]; const end = until || iso(new Date(Date.now() - DAY));
     while (d <= end) { if (!this.has(d)) out.push(d); d = addDays(d, 1); }
     return out;
@@ -256,8 +257,11 @@ export class Audit {
     const out = [];
     if (typed != null && best) {
       const p = this.prevDate(d), pv = this.val(p, k, ov), dd = this.diff(pv, best.v) || 0;
-      const tol = Math.max(30, 0.02 * Math.abs(dd));
-      const vs = variants(typed).filter(z => Math.abs(z.v - best.v) <= tol && Math.abs(z.v - typed) > 3 * tol)
+      // a slip of one key is accepted near the best estimate (6 % of the day's MU) when it also sits
+      // between the day before and the day after, so the register never runs backwards
+      const tol = Math.max(30, 0.06 * Math.abs(dd)), nx = this.nextDate(d), nv = nx ? this.val(nx, k, ov) : null;
+      const fits = z => (pv == null || this.diff(pv, z.v) >= 0) && (nv == null || this.diff(z.v, nv) >= 0);
+      const vs = variants(typed).filter(z => Math.abs(z.v - best.v) <= tol && Math.abs(z.v - typed) > 3 * tol && fits(z))
         .sort((a, b) => Math.abs(a.v - best.v) - Math.abs(b.v - best.v)).slice(0, 2);
       vs.forEach(z => out.push({ v: z.v, how: `Typing error (${z.kind}) – matches ${best.how.toLowerCase()}`, rank: 0, exact: true }));
     }

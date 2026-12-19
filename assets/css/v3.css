@@ -333,7 +333,9 @@ html[data-motion=off] .ch .ar{opacity:1}
   .field .msgs .m{display:grid;grid-template-columns:auto minmax(0,1fr)}
   .cs-r{flex-wrap:wrap}.lv{font-size:15px}
 }
-.field .nm small.fh{color:var(--ink-2);font-size:15px;line-height:1.35;margin-top:3px;white-space:pre-line;overflow-wrap:anywhere}
+.field .fh{grid-column:1/-1;display:none;align-items:flex-start;gap:7px;margin-top:6px;padding:7px 10px;border-radius:9px;background:color-mix(in srgb,var(--info) 8%,transparent);color:var(--ink-2);font-size:15px;line-height:1.4;font-style:italic;white-space:pre-line;overflow-wrap:anywhere}
+.field .fh svg{width:16px;height:16px;flex:none;margin-top:2px}
+.field:focus-within .fh{display:flex}
 .banner.formnote{display:block}.banner.formnote summary{display:flex;gap:8px;align-items:center;cursor:pointer;list-style:none}
 .banner.formnote .fn-b{margin-top:8px;line-height:1.5;overflow-wrap:anywhere;color:var(--ink-2)}
 /* settlement plan */
@@ -1037,3 +1039,11 @@ a.rg-r:hover,a.rg-r:focus-visible{background:color-mix(in srgb,var(--c,var(--a2)
 @media (max-width:400px){.irf-g2{grid-template-columns:1fr}.mm-g{grid-template-columns:1fr}}
 @media (max-width:900px){.eb-n{flex-wrap:wrap}.eb-n .eb-m{flex-basis:100%;margin-top:0}}
 .irf-q .btn{border:1px solid var(--line-2)}
+
+/* long EPM names and chips: never spill out of their box */
+.side .me b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side .me .muted{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sheet-me b{display:block;overflow-wrap:anywhere}
+.rt-h{flex-wrap:wrap;row-gap:4px}.rt-h .status{white-space:nowrap;flex:none}
+.status{white-space:nowrap}
+.ab-next{white-space:nowrap}

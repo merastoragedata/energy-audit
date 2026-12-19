@@ -257,7 +257,12 @@ function data_(user, original) {
   var org = original ? original_() : null, orgName = '';
   if (org) {   // the original copy: same rows in the same places; newer rows stay from the live tab
     var ov = org.getRange(1, 1, Math.min(org.getLastRow(), last), FIRST_COL - 1 + N_READ).getValues();
-    for (var k = 1; k < ov.length; k++) v[k] = ov[k];
+    // a row of the copy is used only when it holds the same date as the live row in that place;
+    // blank or stray rows at the end of the copy (e.g. a lone "-") never hide newer live rows
+    for (var k = 1; k < ov.length; k++) {
+      var a = ov[k][2], b = v[k][2];
+      if (a instanceof Date && b instanceof Date && iso_(a) === iso_(b)) v[k] = ov[k];
+    }
     orgName = org.getName();
   }
   var rows = [];
@@ -267,10 +272,30 @@ function data_(user, original) {
     rows.push({ row: i + 1, ts: v[i][0] instanceof Date ? v[i][0].toISOString() : '', by: v[i][1], date: iso_(d),
       vals: v[i].slice(FIRST_COL - 1).map(function (x) { return (x === '' || x === null || isNaN(+x)) ? null : +x; }) });
   }
-  return { ok: true, user: user, rows: rows, header: v[0].slice(FIRST_COL - 1).map(String),
+  // the older register in "MWh Data" (history imported from the earlier register, and readings typed there before the
+  // form began): every date the form does not have is added, read only. From the form's start that tab only mirrors the form.
+  var seen = {}; rows.forEach(function (r) { seen[r.date] = 1; });
+  var hist = histRows_(seen); rows = hist.concat(rows);
+  return { ok: true, user: user, rows: rows, header: v[0].slice(FIRST_COL - 1).map(String), history: hist.length ? HIST_TAB : '',
     settings: readTab_('settings').rows, interruptions: readTab_('intr').rows, flags: readTab_('flags').rows, plan: readTab_('plan').rows, maxload: readMaxLoad_(),
     target: sh.getName(), original: orgName, form: formInfo_(sh) };
 }
+var HIST_TAB = 'MWh Data', HIST_ROW = 5;   // dates in column A, readings in B.. in the form's column order (48 registers + MSEDCL)
+function histRows_(seen) {
+  var sh = ss_().getSheetByName(prop_('HISTORY_SHEET') || HIST_TAB), out = []; if (!sh) return out;
+  var last = sh.getLastRow(); if (last < HIST_ROW) return out;
+  var v = sh.getRange(HIST_ROW, 1, last - HIST_ROW + 1, 1 + N_READ).getValues();
+  for (var i = 0; i < v.length; i++) {
+    var d = v[i][0]; if (!(d instanceof Date)) continue;
+    var key = iso_(d); if (seen[key]) continue;
+    var vals = v[i].slice(1).map(function (x) { return (x === '' || x === null || isNaN(+x)) ? null : +x; });
+    if (!vals.some(function (x) { return x !== null; })) continue;
+    seen[key] = 1;
+    out.push({ row: null, hist: HIST_ROW + i, ts: '', by: '', date: key, vals: vals });
+  }
+  return out;
+}
+
 // Title, description and each question's help text from the Google Form linked to this sheet,
 // so the portal shows users the same guidance the form shows. Cached for six hours.
 function formInfo_(sh) {
