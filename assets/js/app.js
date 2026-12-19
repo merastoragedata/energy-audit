@@ -25,8 +25,7 @@ const NAV = [
   { sec: 'Energy audit' },
   { id: 'home', label: 'Overview', ic: 'home' },
   { id: 'entry', label: 'Enter / edit readings', ic: 'edit' },
-  { id: 'review', label: 'Review', ic: 'review', badge: () => S.flags.filter(f => f.Status === 'Open').length },
-  { id: 'settle', label: 'Settlement plan', ic: 'wand' },
+  { id: 'review', label: 'Reading check', ic: 'review', badge: () => S.flags.filter(f => f.Status === 'Open').length },
   { id: 'cards', label: 'Report cards', ic: 'cards' },
   { id: 'report', label: 'Monthly audit', ic: 'report' },
   { id: 'maxload', label: 'Maximum loading', ic: 'gauge' },
@@ -120,6 +119,13 @@ function moreSheet() {
 export function badges() { $$('[data-badge]').forEach(b => { const n = NAV.find(x => x.id === b.dataset.badge).badge(); b.textContent = n || ''; b.style.display = n ? '' : 'none'; }); }
 
 // the three report sections, side by side at the top of each
+const NAV_OF = { settle: 'review' };
+/** Reading check: Review and Settlement plan under one menu entry. */
+export function chkSeg(cur) {
+  const n = S.flags.filter(f => f.Status === 'Open').length;
+  const it = [['review', '#/review', 'review', 'Review', n ? `${n} waiting · days outside the band` : 'flags and days outside the band'], ['settle', '#/settle', 'wand', 'Settlement plan', 'changes that settle the losses']];
+  return `<nav class="repseg chkseg" aria-label="Reading check">${it.map(([id, h, ic, t, s]) => `<a href="${h}" ${id === cur ? 'aria-current="page"' : ''}>${icon(ic)}<span><b>${t}</b><small>${s}</small></span></a>`).join('')}</nav>`;
+}
 export function repSeg(cur) {
   const it = [['cards', '#/cards', 'cards', 'Report cards', 'every element, month by month'], ['report', '#/report', 'report', 'Monthly energy audit', 'the MSETCL workbook'], ['maxload', '#/maxload', 'gauge', 'Maximum loading', 'ICTs and lines']];
   return `<nav class="repseg" aria-label="Reports">${it.map(([id, h, ic, t, s]) => `<a href="${h}" ${id === cur ? 'aria-current="page"' : ''}>${icon(ic)}<span><b>${t}</b><small>${s}</small></span></a>`).join('')}</nav>`;
@@ -163,7 +169,8 @@ export function route() {
   const id = PAGES[page] && (page !== 'admin' || isAdmin()) ? page : 'home';
   S.lastPage = [id, ...rest].join('/');
   $$('.tabbar a').forEach(a => { const on = a.dataset.tab === (TAB_OF[id] || 'more'); a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-  $$('.nav a').forEach(a => { const on = a.dataset.id === id; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  const navId = NAV_OF[id] || id;
+  $$('.nav a').forEach(a => { const on = a.dataset.id === navId; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   moveInd();
   $('#side')?.classList.remove('open');
   const main = $('#main');

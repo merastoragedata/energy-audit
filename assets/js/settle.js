@@ -5,7 +5,7 @@ import { fmt, fmtDate } from './engine.js';
 import { CH } from './channels.js';
 import { $, esc, icon } from './ui.js';
 import { S } from './state.js';
-import { top } from './app.js';
+import { top, chkSeg } from './app.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const ymLabel = ym => `${MON[+ym.slice(5) - 1]} ${ym.slice(0, 4)}`;
@@ -16,7 +16,7 @@ const lastDay = ym => { const [y, m] = ym.split('-').map(Number); return `${ym}-
 
 export function settlePage(main, arg) {
   const a = S.audit;
-  if (!a.dates.length) { main.innerHTML = top('Settlement plan') + '<div class="card empty">No readings yet.</div>'; return; }
+  if (!a.dates.length) { main.innerHTML = top('Reading check') + chkSeg('settle') + '<div class="card empty">No readings yet.</div>'; return; }
   const months = [...new Set(a.dates.map(d => d.slice(0, 7)))].reverse();
   const ym = arg === 'all' ? 'all' : months.includes(arg) ? arg : months[0];
   const from = ym === 'all' ? null : ym + '-01', to = ym === 'all' ? null : lastDay(ym);
@@ -25,8 +25,8 @@ export function settlePage(main, arg) {
   // month totals before and after every proposed change
   const mo = ym === 'all' ? null : (() => { const [y, m] = ym.split('-').map(Number); return { b: a.month(y, m), x: a.month(y, m, ov) }; })();
 
-  main.innerHTML = top('Settlement plan', `Every change that brings the balances back into the band · ${ym === 'all' ? 'all months' : ymLabel(ym)}`,
-    `<div class="row mpick"><select id="smon" aria-label="Month"><option value="all" ${ym === 'all' ? 'selected' : ''}>All months</option>${months.map(x => `<option value="${x}" ${x === ym ? 'selected' : ''}>${ymLabel(x)}</option>`).join('')}</select></div>`) +
+  main.innerHTML = top('Reading check', `Settlement plan: every change that brings the balances back into the band · ${ym === 'all' ? 'all months' : ymLabel(ym)}`,
+    `<div class="row mpick"><select id="smon" aria-label="Month"><option value="all" ${ym === 'all' ? 'selected' : ''}>All months</option>${months.map(x => `<option value="${x}" ${x === ym ? 'selected' : ''}>${ymLabel(x)}</option>`).join('')}</select></div>`) + chkSeg('settle') +
   `<div class="banner">${icon('info')}<span>Days are worked in date order. A day is taken up when the substation, a bus or the ICTs are beyond ±${a.s.alertAbove} %. For each, the readings flagged by the checks are tried with their suggestions (typing slips first, then same-day evidence: own ICT, other ICT, twin circuit, bus balance) and the set that brings <b>this day and the next</b> closest to normal is kept. Changes carry forward to later days. <b>Nothing is saved here</b>: open a day in the editor, review, and save. Work through the days in order.</span></div>
   <div class="kpis st-k">
     <div class="kpi"><span>Days outside the band</span><b class="num">${plan.length}</b></div>

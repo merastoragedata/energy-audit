@@ -716,3 +716,4 @@ a.rg-r:hover,a.rg-r:focus-visible{background:color-mix(in srgb,var(--c,var(--a2)
 .tbl.acc .mono{font-family:ui-monospace,Consolas,monospace}
 .loc-u summary{cursor:pointer;padding:6px 0;min-height:32px}
 .tbl-wrap{overflow-x:auto;max-width:100%}
+.chkseg{grid-template-columns:repeat(2,minmax(0,1fr))}@media(max-width:560px){.chkseg{grid-template-columns:1fr 1fr}.chkseg small{display:none}}

@@ -4,7 +4,7 @@ import { fmt, fmtDate, addDays, iso, DEFAULTS } from './engine.js';
 import { CHANNELS, BAYS, AUDIT_BAYS, BALANCES, INTERRUPTION_TYPES } from './channels.js';
 import { $, $$, esc, icon, toast, modal, download, sparkline } from './ui.js';
 import { S, isStaff, isAdmin, today } from './state.js';
-import { top, reload, route, repSeg } from './app.js';
+import { top, reload, route, repSeg, chkSeg } from './app.js';
 import { loadReport, fillReport, sheetHTML, reportXLSX, sheetsPDF, TAB_ORDER, TAB_LABEL, monthName, VIEW, saveView } from './report.js';
 import { saveFile } from './pdf.js';
 import { epmUsersPanel } from './accounts.js';
@@ -30,7 +30,7 @@ export function reviewPage(main) {
       const c = !x ? 'na' : l == null ? 'na' : Math.abs(l) < a.s.ignoreBelow ? 'g' : Math.abs(l) < a.s.alertAbove ? 'w' : 'b';
       return `<a class="hc ${c}" href="#/entry/${d}" title="${fmtDate(d)} · ${x ? (l == null ? 'no balance' : l.toFixed(2) + ' %') : 'not entered'}"><span>${+d.slice(8)}</span></a>`; }).join('')}</div>
     <div class="calkey small muted"><span><i class="hc g"></i>under ${a.s.ignoreBelow} %</span><span><i class="hc w"></i>${a.s.ignoreBelow}–${a.s.alertAbove} %</span><span><i class="hc b"></i>${a.s.alertAbove} % or more</span><span><i class="hc na"></i>not entered</span></div></section>`;
-  main.innerHTML = top('Review', 'Readings saved with a reason, and days outside the band') +
+  main.innerHTML = top('Reading check', 'Review: readings saved with a reason, and days outside the band') + chkSeg('review') +
   strip([['Waiting for review', open.length, open.length ? 'an engineer decides' : 'nothing waiting'], ['Days outside the band', days.length, 'last 90 days', days.length ? 'warn-t' : ''], ['Days in the band', inBand, `of ${entered} entered`], ['Reviewed', S.flags.length - open.length, 'all time']]) + heat +
   `<section class="card" style="margin-bottom:16px"><h3>${icon('review')} Waiting for review <span class="status warn">${open.length}</span><span class="sp"></span><span class="small muted">${isStaff() ? 'Accept keeps the value. Reject: open the date and correct it.' : 'An engineer reviews these.'}</span></h3>
    ${open.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Reading</th><th class="r">Value</th><th>Check</th><th>Reason</th><th>Status</th><th></th></tr></thead><tbody>${open.map(flagRow).join('')}</tbody></table></div>` : '<div class="empty">Nothing waiting. Calm waters.</div>'}</section>
