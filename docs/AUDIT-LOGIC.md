@@ -268,3 +268,21 @@ Finds the smallest set of changes that settles all losses, considering every fac
 ## 27. Severity colours
 
 Issues and their severity use green → yellow → orange everywhere: green within the band, yellow for watch (for loss 1–2 %, loading 60–80 %), orange for out of band or overloaded. Loading bars and ICT gauges shade continuously from green through yellow to orange. Downloads use the same scale.
+
+## 28. Reports hub and Maximum loading (analyst view)
+
+**Reports hub** (`assets/js/rhub.js`, opened from Report cards):
+- A hero sentence written from the month's figures: energy in and out, the substation loss and its band, the average load against the month before, the element worked hardest on average and the one with the highest maximum.
+- Energy in and out are compared with the month before **per day entered**, so a part month does not look like a fall.
+- Four insight cards: highest loss (buses and ICTs), most loaded on average, highest maximum (from the maximum loading register), and biggest change. The biggest change uses each bay's **median** daily MW, so one odd day does not decide it.
+- Loss health: each balance on a 0–3 % scale with the green / yellow / orange bands and a tick for the month before; below it, the substation loss for the last 12 months.
+- Loading league: every element ranked by its average on rating, with a mark at its maximum.
+- Energy mix: the share of each incoming and outgoing circuit, and the ICT-1 / ICT-2 split.
+- The element tiles follow, with filter chips by group.
+
+**Maximum loading, Month view**:
+- A hero sentence and five figures: highest loading, ICT N-1, elements above 80 %, average load factor, checks. The ring shows the ICT N-1 loading (both ICT maxima on one ICT).
+- "If one of a pair trips": the sum of both maxima on one circuit's rating, for each parallel pair, on a 0–150 % scale with a line at 100 %. It is an upper bound when the two maxima are at different times.
+- "Biggest moves": the five largest changes in loading against the month before, in % points.
+- "Headroom of every ICT and line": ranked by the month's maximum, on a 0–120 % scale with bands under 60, 60–80 and over 80 %. The dot is the energy audit average on the same scale (load factor × maximum loading), the thin tick the month before, the diamond the all-time maximum.
+- The 12-month heat map, the details table and the checks are unchanged. Nothing is changed automatically.

@@ -174,24 +174,59 @@ function monthView(main, ym, ms, head, actions, tabs) {
   const gauge = x => { const p = x.p, S_ = mvaOf(x.r), dash = 2 * Math.PI * 52, fr = ok(p) ? Math.min(1, p / 100) : 0;
     return `<a class="mx-g" href="#/maxload/el/${x.e.id}"><svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="52" class="tr"/><circle cx="64" cy="64" r="52" class="fg" style="stroke:${tone(p)}" stroke-dasharray="${dash * fr} ${dash}" transform="rotate(-90 64 64)"/><line x1="64" y1="6" x2="64" y2="18" class="m80" transform="rotate(288 64 64)"/></svg>
       <div class="gv"><b>${f(p)}<small>%</small></b><span>${f(S_, 1)} MVA</span></div><div class="gl"><b>${esc(x.e.short)}</b><span class="tri">${trio(x.e, x.r)}</span><span>${f(x.r?.kV)} kV · ${f(x.r?.MVAr, 1)} MVAr</span><span>${x.r?.date ? fmtDate(x.r.date) : '–'} ${esc(x.r?.time || '')}</span></div></a>`; };
+  const bandC = p => !ok(p) ? '' : p > 80 ? 'bad' : p > 60 ? 'warn' : 'good';
+  const ranked = rows.filter(x => ok(x.p)).sort((p, q) => q.p - p.p), topA = ranked[0];
+  const movers = rows.filter(x => ok(x.p) && ok(x.pPrev) && Math.abs(x.p - x.pPrev) >= 0.5).sort((p, q) => Math.abs(q.p - q.pPrev) - Math.abs(p.p - p.pPrev)).slice(0, 5);
+  const n80 = ranked.filter(x => x.p > 80).length, lfs = rows.map(x => x.lf).filter(ok), lfAvg = lfs.length ? lfs.reduce((p, q) => p + q, 0) / lfs.length : null;
+  const prevTop = rows.map(x => x.pPrev).filter(ok), pTopPrev = prevTop.length ? Math.max(...prevTop) : null;
+  const heroHTML = () => {
+    const say = (topA ? `<b>${esc(topA.e.name)}</b> came closest to its rating at <b>${f(topA.p)} %</b> (${trio(topA.e, topA.r)}${topA.r?.date ? ` on ${fmtDate(topA.r.date).replace(/-\d{4}$/, '')}${topA.r.time ? ' at ' + esc(topA.r.time) : ''}` : ''}).` : 'Nothing entered for this month yet.')
+      + (pi ? ` If one ICT trips at the peak, the other would carry <b>${f(pi.p)} %</b> of its rating, ${pi.p > 100 ? 'more than it can hold without load relief' : pi.p > 80 ? 'with little margin left' : 'with comfortable margin'}.` : '')
+      + (ranked.length ? ` <b>${n80}</b> of ${ranked.length} element${ranked.length > 1 ? 's' : ''} went above 80 %.` : '')
+      + (ok(lfAvg) ? ` On average they ran at <b>${f(lfAvg)} %</b> of their peak (load factor), so the peaks are ${lfAvg > 75 ? 'close to the everyday load' : lfAvg > 55 ? 'moderate spikes over the everyday load' : 'short spikes well above the everyday load'}.` : '')
+      + (nBad + nWarn ? ` ${nBad + nWarn} entr${nBad + nWarn > 1 ? 'ies need' : 'y needs'} a look below.` : ' Every entry passes the checks.');
+    const R = 54, Cc = 2 * Math.PI * R, v = pi ? pi.p : topA?.p, fr = ok(v) ? Math.min(1, v / 120) : 0;
+    return `<section class="rh-hero card mx-hero2">
+      <div class="rh-hl"><span class="rh-eye">${icon('gauge')} Peak loading at a glance</span><h2>${ymLong(ym)}</h2><p class="rh-say">${say}</p>
+        <div class="rh-kp mx-kp">
+          <a href="${topA ? `#/maxload/el/${topA.e.id}` : '#/maxload'}"><span>Highest loading</span><b class="num ${bandC(topA?.p)}-t">${f(topA?.p)}<small> %</small></b>${ok(pTopPrev) && topA ? delta(topA.p, pTopPrev, ' pts') : '<span class="mx-d">–</span>'}</a>
+          <a href="#/maxload/el/ict1"><span>ICT N-1</span><b class="num ${bandC(pi?.p)}-t">${f(pi?.p)}<small> %</small></b><span class="mx-d">${pi ? `${f(pi.sum, 0)} MVA on one` : 'not entered'}</span></a>
+          <a href="#mxhd" data-scroll><span>Above 80 %</span><b class="num ${n80 ? 'bad-t' : 'good-t'}">${n80}<small> / ${ranked.length}</small></b><span class="mx-d">${n80 ? 'little headroom' : 'all with headroom'}</span></a>
+          <a href="#mxhd" data-scroll><span>Load factor</span><b class="num">${f(lfAvg)}<small> %</small></b><span class="mx-d">average ÷ maximum</span></a>
+          <a href="#mxck" data-scroll><span>Checks</span><b class="num ${nBad ? 'bad-t' : nWarn ? 'warn-t' : 'good-t'}">${nBad + nWarn}</b><span class="mx-d">${ent} of ${MAXEL.length} entered</span></a>
+        </div></div>
+      <a class="rh-ring mx-ring ${bandC(v)}" href="#/maxload/el/ict1" aria-label="ICT N-1 ${f(v)} %">
+        <svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="${R}" class="tr"/><circle cx="64" cy="64" r="${R}" class="fg" stroke-dasharray="${(Cc * fr).toFixed(1)} ${Cc.toFixed(1)}" transform="rotate(-90 64 64)"/><line x1="64" y1="4" x2="64" y2="20" class="m100" transform="rotate(300 64 64)"/></svg>
+        <div><b class="num">${f(v)}<small>%</small></b><span>${pi ? 'ICT N-1 loading' : 'highest loading'}</span><em>${pi ? 'both ICTs on one' : ''}</em></div></a>
+    </section>`;
+  };
   let grp = '';
   main.innerHTML = head(`${ymLong(ym)} · highest loading of each ICT and line`, `<div class="mx-nav"><a class="btn ghost sm" ${ms.includes(ymAdd(ym, -1)) ? `href="#/maxload/${ymAdd(ym, -1)}"` : 'aria-disabled="true"'} aria-label="Previous month">‹</a><select id="mlym" aria-label="Month">${ms.map(m => `<option value="${m}" ${m === ym ? 'selected' : ''}>${ymLong(m)}</option>`).join('')}</select><a class="btn ghost sm" ${ms.includes(ymAdd(ym, 1)) ? `href="#/maxload/${ymAdd(ym, 1)}"` : 'aria-disabled="true"'} aria-label="Next month">›</a></div>${actions}`) + tabs + srcNote() +
-  `<div class="mx-hero">
+  `${heroHTML()}
+  <div class="mx-two">
     <section class="card mx-ict"><h3>${icon('gauge')} ICTs at their maximum <span class="sp"></span><span class="small muted">MVA on ${set().ict} MVA · mark at 80 %</span></h3>
       <div class="mx-gs">${ic.map(gauge).join('')}</div>
       ${pi ? `<div class="mx-pair"><div><span class="lab">Share between the two</span><b class="${pi.bal > 5 ? 'warn-t' : ''}">${f(pi.bal, 1)} % apart</b><small>${pi.same ? 'both at the same hour' : 'maxima at different times'}</small></div>
         <div><span class="lab">If one ICT trips (N-1)</span><b class="${pi.p > 80 ? 'warn-t' : ''}">${f(pi.p)} %</b><small>${f(pi.sum, 0)} MVA on one ${set().ict} MVA ICT${pi.same ? '' : ' · upper bound'}${pi.p > 100 ? ' · relies on load shedding or the ICT\'s short-time overload' : ''}</small></div></div>` : ''}
       <div class="mx-tr"><div class="lab">ICT maximum MVA · last ${Math.min(12, hm.length)} months</div><div id="mxIct"></div></div>
     </section>
-    <div class="mx-side">
-      <div class="card kpi"><div class="lab">Most loaded line</div><div class="val">${topL ? f(topL.p) : '–'}<small> %</small></div><div class="foot">${topL ? `${esc(topL.e.name)}<br><b class="tri">${trio(topL.e, topL.r)}</b>` : 'not entered'}</div></div>
-      <div class="card kpi"><div class="lab">Tightest N-1 pair</div><div class="val ${worstN1?.p > 80 ? 'warn-t' : ''}">${worstN1 ? f(worstN1.p) : '–'}<small> %</small></div><div class="foot">${worstN1 ? `${esc(PAIRS.find(x => x[0] === worstN1.e.id)[2])} on one ${worstN1.e.kind === 'ict' ? 'ICT' : 'circuit'}` : '–'}</div></div>
-      <div class="card kpi ${nBad ? 'bad' : nWarn ? 'warn' : 'good'}"><div class="lab">Checks · ${ent} of ${MAXEL.length} entered</div><div class="val">${nBad + nWarn}</div><div class="foot">${nBad ? `${nBad} to correct · ` : ''}${nWarn} to look at</div></div>
+    <div class="mx-col">
+      <section class="card mx-n1c"><h3>${icon('bolt')} If one of a pair trips <span class="sp"></span><span class="small muted">sum of both maxima on one</span></h3>
+        <div class="mx-nr mx-hh"><span></span><span class="mx-nk"><span>0</span><span style="left:${(100 / 1.5).toFixed(1)}%">100 %</span><span style="left:100%">150</span></span><span></span></div>
+        ${pairs.map(x => { const nm = PAIRS.find(q => q[0] === x.e.id)[2], c = bandC(x.p); return `<a class="mx-nr" href="#/maxload/el/${x.e.id}"><span class="n">${esc(nm)}<small>${x.same ? 'maxima at the same hour' : 'upper bound · maxima at different times'}</small></span><span class="mx-nb"><i class="${c}" style="width:${Math.min(100, x.p / 1.5).toFixed(1)}%"></i><u style="left:${(100 / 1.5).toFixed(1)}%"></u></span><b class="num ${c}-t">${f(x.p)} %</b></a>`; }).join('') || '<p class="muted">Not entered for both circuits of any pair.</p>'}
+      </section>
+      <section class="card mx-mv"><h3>${icon('spark')} Biggest moves <span class="sp"></span><span class="small muted">on ${ymLong(ymAdd(ym, -1))}, % points</span></h3>
+        ${movers.length ? movers.map(x => { const d = x.p - x.pPrev; return `<a class="mx-mr" href="#/maxload/el/${x.e.id}"><span class="n">${esc(x.e.name)}</span><span class="fr num">${f(x.pPrev)} → <b>${f(x.p)} %</b></span><span class="mx-dd ${d > 0 ? (x.p > 80 ? 'bad' : 'up') : 'dn'}">${d > 0 ? '▲' : '▼'} ${f(Math.abs(d))}</span></a>`; }).join('') : '<p class="muted">No earlier month to compare.</p>'}
+      </section>
     </div>
   </div>
-  <section class="card"><h3>${icon('bolt')} Lines against their rating <span class="sp"></span><span class="small muted">amps on ${set().a400} A (400 kV) and ${set().a220} A (220 kV) · mark at 80 %</span></h3>
-    <div class="mx-lines">${rows.filter(x => x.e.kind !== 'ict').map(x => `<a class="mx-l" href="#/maxload/el/${x.e.id}"><span class="n">${esc(x.e.name)}</span><span class="mlbar ${x.p > 100 ? 'bad' : x.p > 80 ? 'warn' : ''}"><i style="width:${ok(x.p) ? Math.min(100, x.p) : 0}%"></i><span class="m80"></span></span><span class="v"><b>${f(x.p)} %</b><small>${trio(x.e, x.r)}</small></span></a>`).join('')}</div>
-    ${pairs.length > 1 ? `<div class="mx-n1">${pairs.filter(x => x.e.kind !== 'ict').map(x => `<span class="mx-chip ${x.p > 80 ? 'warn' : ''}" title="Sum of the two maxima on one circuit's rating${x.same ? '' : '; the maxima are at different times, so this is an upper bound'}">N-1 ${esc(PAIRS.find(q => q[0] === x.e.id)[2])}: <b>${f(x.p)} %</b></span>`).join('')}</div>` : ''}
+  <section class="card mx-hd" id="mxhd"><h3>${icon('report')} Headroom of every ICT and line <span class="sp"></span><span class="small muted">sorted by maximum loading · tap a row</span></h3>
+    <div class="mx-lgd"><span><i class="f"></i>month's maximum</span><span><i class="a"></i>average from the energy audit</span><span><i class="pv"></i>month before</span><span><i class="pk"></i>all-time maximum</span><span><i class="z"></i>bands: under 60 · 60–80 · over 80 %</span></div>
+    <div class="mx-hl"><div class="mx-hr mx-hh"><span></span><span></span><span class="mx-sc"><span>0</span><span style="left:${(60 / 1.2).toFixed(1)}%">60</span><span style="left:${(100 / 1.2).toFixed(1)}%">100 %</span></span><span></span></div><div class="mx-hr mx-hh h2"><span></span><span></span><span class="mx-sc"><span>0</span><span style="left:${(60 / 1.2).toFixed(1)}%">60</span><span style="left:${(100 / 1.2).toFixed(1)}%">100 %</span></span><span></span></div>${ranked.map((x, i) => { const P = v => (Math.min(120, Math.max(0, v)) / 1.2).toFixed(1), c = bandC(x.p), ap = ok(x.lf) && ok(x.p) ? x.lf * x.p / 100 : null, pp = loadPct(x.e, x.pk);
+      return `<a class="mx-hr${i < 3 ? ' top' : ''}" href="#/maxload/el/${x.e.id}"><span class="rk">${i + 1}</span><span class="n">${esc(x.e.name)}<small class="tri">${trio(x.e, x.r)}</small></span>
+        <span class="mx-ht"><i class="${c}" style="width:${P(x.p)}%"></i>${ok(ap) ? `<u style="left:${P(ap)}%" title="average ${f(ap)} %"></u>` : ''}${ok(x.pPrev) ? `<s style="left:${P(x.pPrev)}%" title="month before ${f(x.pPrev)} %"></s>` : ''}${ok(pp) ? `<em style="left:${P(pp)}%" title="all-time ${f(pp)} %"></em>` : ''}<b style="left:${P(100)}%"></b></span>
+        <span class="v"><b class="num ${c}-t">${f(x.p)} %</b><small>${x.p >= 100 ? `${f(x.p - 100)} % over` : `${f(100 - x.p)} % spare`}</small></span></a>`; }).join('')}
+      ${rows.filter(x => !ok(x.p)).map(x => `<a class="mx-hr none" href="#/maxload/el/${x.e.id}"><span class="rk">–</span><span class="n">${esc(x.e.name)}</span><span class="mx-ht"></span><span class="v"><small>not entered</small></span></a>`).join('')}</div>
   </section>
   ${hm.length > 1 ? `<section class="card"><h3>${icon('cal')} Loading over the last ${hm.length} months <span class="sp"></span><span class="small muted">% of rating · tap a cell</span></h3><div class="scroll"><table class="mx-hm"><thead><tr><th class="l"></th>${hm.map(m => `<th class="${m === ym ? 'cur' : ''}">${MON[+m.slice(5) - 1]}<small>${m.slice(2, 4)}</small></th>`).join('')}</tr></thead><tbody>
     ${MAXEL.map(e => `<tr><td class="l">${esc(e.name)}</td>${hm.map(m => { const p = loadPct(e, rowAt(e.id, m)), c = sev(checks(e, rowAt(e.id, m), m)); return `<td class="${heat(p)}${m === ym ? ' cur' : ''}"><a href="#/maxload/${m}" title="${esc(e.name)} · ${ymLong(m)}">${f(p)}${c === 'bad' ? '<span class="mx-ck"></span>' : ''}</a></td>`; }).join('')}</tr>`).join('')}
@@ -208,8 +243,9 @@ function monthView(main, ym, ms, head, actions, tabs) {
       <td class="l">${cs.length ? `<span class="status ${s === 'info' ? 'info' : s}">${cs.length} ${s === 'bad' ? 'to correct' : s === 'warn' ? 'to look at' : 'note'}</span>` : r ? '<span class="status good">in order</span>' : '<span class="status">not entered</span>'}</td></tr>`; }).join('')}
   </tbody></table></div>
   <p class="small muted" style="margin-top:10px">Loading: ICTs on MVA (from MW and MVAr) against ${set().ict} MVA; 400 kV lines on amps against ${set().a400} A; 220 kV lines against ${set().a220} A (Admin → Settings). N-1: the sum of the pair's maxima on one element's rating. Average: the element's energy both ways from the energy audit ÷ hours. Load factor = average ÷ maximum.</p></section>
-  ${rows.some(x => x.cs.length) ? `<section class="card"><h3>${icon('spark')} What the checks found · ${ymLong(ym)}</h3><ul class="insights">${rows.filter(x => x.cs.length).flatMap(x => x.cs.map(c => `<li><span class="k ${c.lv === 'info' ? 'info' : c.lv}"></span><span><b>${esc(x.e.name)}:</b> ${esc(c.t)}</span></li>`)).join('')}</ul><p class="small muted">Nothing is changed automatically. Correct a value with <b>Enter a month</b>.</p></section>` : ''}`;
+  ${rows.some(x => x.cs.length) ? `<section class="card" id="mxck"><h3>${icon('spark')} What the checks found · ${ymLong(ym)}</h3><ul class="insights">${rows.filter(x => x.cs.length).flatMap(x => x.cs.map(c => `<li><span class="k ${c.lv === 'info' ? 'info' : c.lv}"></span><span><b>${esc(x.e.name)}:</b> ${esc(c.t)}</span></li>`)).join('')}</ul><p class="small muted">Nothing is changed automatically. Correct a value with <b>Enter a month</b>.</p></section>` : ''}`;
   $('#mlym').onchange = ev => location.hash = '#/maxload/' + ev.target.value;
+  $$('[data-scroll]', main).forEach(a => a.onclick = ev => { ev.preventDefault(); const t = $(a.getAttribute('href'), main) || $('.mlt', main); t?.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   $$('tr.go', main).forEach(tr => { const go = () => location.hash = '#/maxload/el/' + tr.dataset.el; tr.onclick = ev => { if (!ev.target.closest('a')) go(); }; tr.onkeydown = ev => { if (ev.key === 'Enter') go(); }; });
   const tm = hm.length ? hm : [ym];
   if ($('#mxIct')) chart($('#mxIct'), { labels: tm.map(m => `${MON[+m.slice(5) - 1]} ${m.slice(2, 4)}`), h: 170, unit: 'MVA', fmt: v => v.toFixed(0), ref: [{ v: set().ict * 0.8, label: '80 %' }],

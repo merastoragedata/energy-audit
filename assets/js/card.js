@@ -8,6 +8,7 @@ import { $, $$, esc, icon, toast } from './ui.js';
 import { chart, spark, lossMeter } from './chart.js';
 import { top, repSeg } from './app.js';
 import { addExport } from './pageexport.js';
+import { hubHTML, wireHub } from './rhub.js';
 import { MAXEL } from './channels.js';
 import { rating, loadPct, auditAvg, rowsOf, rowAt, mvaOf, checks, sev, trio } from './maxload.js';
 
@@ -101,11 +102,13 @@ export function cardsPage(main, arg) {
   const grp = [...new Set(ENT.map(e => e.grp))];
   // one pass over every card for the month: the strip at the top and the tiles share it
   const md = monthDays(ym), nDays = md.filter(o => o.x).length, upto = ym === lastYm ? +last.slice(8) : md.length;
-  const sum = Object.fromEntries(ENT.map(e => {
-    const ms = md.map(o => metric(e, o.x)).filter(Boolean), mw = avg(ms.map(m => m.mw)), I = ms.reduce((p, m) => p + m.inMU, 0), O = ms.reduce((p, m) => p + m.outMU, 0);
-    const el = ELM[e.id], mr = el ? rowAt(el.id, ym) : null;
-    return [e.id, { mw, I, O, loss: e.kind === 'bay' ? null : I > 0 ? 100 * (I - O) / I : null, ap: avgPct(e, mw), mr, pp: mr ? loadPct(el, mr) : null, ck: el && mr ? sev(checks(el, mr, ym)) : null }];
+  const sumFor = m0 => Object.fromEntries(ENT.map(e => {
+    const ms = monthDays(m0).map(o => metric(e, o.x)).filter(Boolean), mw = avg(ms.map(m => m.mw)), I = ms.reduce((p, m) => p + m.inMU, 0), O = ms.reduce((p, m) => p + m.outMU, 0);
+    const el = ELM[e.id], mr = el ? rowAt(el.id, m0) : null;
+    const sm = ms.map(m => m.mw).filter(ok).sort((p, q) => p - q), med = sm.length ? sm[Math.floor(sm.length / 2)] : null;
+    return [e.id, { mw, med, n: ms.length, I, O, loss: e.kind === 'bay' ? null : I > 0 ? 100 * (I - O) / I : null, ap: avgPct(e, mw), mr, pp: mr ? loadPct(el, mr) : null, ck: el && mr ? sev(checks(el, mr, m0)) : null }];
   }));
+  const sum = sumFor(ym), pv = ym > first ? sumFor(ymShift(ym, -1)) : null;
   const lossy = ENT.filter(e => e.kind !== 'bay' && ok(sum[e.id].loss)).sort((p, q) => Math.abs(sum[q.id].loss) - Math.abs(sum[p.id].loss))[0];
   const busy = ENT.filter(e => ok(sum[e.id].ap)).sort((p, q) => sum[q.id].ap - sum[p.id].ap)[0];
   const pkd = ENT.filter(e => ok(sum[e.id].pp)).sort((p, q) => sum[q.id].pp - sum[p.id].pp)[0];
@@ -123,19 +126,8 @@ export function cardsPage(main, arg) {
       <select id="hmon" aria-label="Month">${months.map(x => `<option value="${x}" ${x === ym ? 'selected' : ''}>${ymLabel(x)}</option>`).join('')}</select>
       <a class="btn sm" ${ym < lastYm ? `href="#/cards/${ymShift(ym, 1)}"` : 'aria-disabled="true"'} aria-label="Next month">›</a>
       <a class="btn sm" href="#/report/${ym}">${icon('report')}<span>Monthly audit</span></a></div>`) + repSeg('cards') +
-    strip + ROWS.map(([title, ids, panel]) => `<section class="card rg"><header class="rg-h"><h2>${esc(title)}</h2></header>
-      <div class="rg-l" role="list"><div class="rg-r rg-hd" aria-hidden="true"><span>Element</span><span>Average</span><span>Loading on rating · average and peak</span><span>Loss / flow</span><span>Energy, MU</span><span>Last 60 days</span></div>${ids.map(id => byId[id]).map(e => {
-      const { mw, I, O, loss, ap, pp, ck } = sum[e.id], net = I - O;
-      const sv = recent.map(x => { const m = metric(e, x); return m ? (e.kind === 'bay' ? m.smw : m.mw) : null; });
-      return `<a class="rg-r" role="listitem" href="#/card/${e.id}/${ym}" style="--c:${e.color}">
-        <span class="rg-n"><i></i><span><b>${esc(e.name)}</b><small>${esc(e.sub)}</small></span></span>
-        <span class="rg-v"><b class="num">${f(mw, 0)}</b> <small>MW</small></span>
-        <span class="rg-ld">${ok(ap) ? `<span class="tl-bar" title="Average loading on the rating${ok(pp) ? '; the mark is the month\'s maximum' : ''}"><i style="width:${Math.min(100, ap).toFixed(1)}%"></i>${ok(pp) ? `<u style="left:${Math.min(100, pp).toFixed(1)}%"></u>` : ''}</span>
-          <span class="rg-lt"><b>${f(ap, 0)} %</b> avg${ok(pp) ? ` · <b class="${pctCls(pp)}-t">${f(pp, 0)} %</b> peak` : ''}${ck === 'bad' || ck === 'warn' ? ` <span class="status warn">check</span>` : ''}</span>` : '<span class="rg-lt muted">no rating</span>'}</span>
-        <span class="rg-s">${loss != null ? `<span class="status ${Math.abs(loss) < 1 ? 'good' : Math.abs(loss) < 2 ? 'warn' : 'bad'}">${f(loss)} % loss</span>` : `<span class="status info">${net >= 0 ? 'net import' : 'net export'}</span>`}</span>
-        <span class="rg-e num">${e.kind === 'bay' ? `${f(I, 3)} in<br>${f(O, 3)} out` : `${f(I, 3)} in<br>${f(O, 3)} out`}</span>
-        <span class="rg-sp">${spark(sv, { color: e.color, h: 34 })}</span></a>`;
-    }).join('')}</div>${panel ? `<div class="rg-x">${panel(sum, ym).replace(/class="card hp( span2)?"/, 'class="rg-p"')}</div>` : ''}</section>`).join('');
+    hubHTML({ ENT, byId, sum, pv, ym, trend: lifetime(byId.ss).filter(r => r.ym <= ym).slice(-12), label: ymLabel(ym) + (ym === lastYm ? ' so far' : ''), nDays, upto, recent, metric, nMax, nFlag });
+  wireHub(main);
   $('#hmon').onchange = ev => { location.hash = '#/cards/' + ev.target.value; };
   addExport(main, { name: `Report-cards-${ym}`, footer: `Report cards · ${ymLabel(ym)} · 400 kV Karjat` });
 }
