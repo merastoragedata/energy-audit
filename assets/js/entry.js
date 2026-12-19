@@ -228,7 +228,7 @@ function refresh(touched = []) {
     E.sugs[k] = sugs;
     const changed = !same(v, E.base[k]);
     row.classList.toggle('changed', changed); row.classList.toggle('flag-bad', bad); row.classList.toggle('flag-warn', !bad && warn);
-    if (touched.includes(k)) { row.animate?.([{ boxShadow: '0 0 0 4px rgba(132,204,22,.25)' }, { boxShadow: '0 0 0 0 rgba(132,204,22,0)' }], { duration: 700, easing: 'ease-out' }); }
+    if (touched.includes(k)) { row.animate?.([{ boxShadow: '0 0 0 4px rgba(99,102,241,.25)' }, { boxShadow: '0 0 0 0 rgba(99,102,241,0)' }], { duration: 700, easing: 'ease-out' }); }
     const mw = x ? x.mw[k] : null, ref = l7.mw[k];
     $('#c-' + k).innerHTML = v == null ? '<span class="muted">–</span>' :
       `<b>${mw == null ? '–' : fmt(mw, 1)}</b> MW avg<br><span class="muted">7-day ${ref == null ? '–' : fmt(ref, 1)} MW · ${x && x.inc[k] != null ? fmt(x.inc[k], 2) + ' MWh' : ''}</span>${changed && E.exists ? `<br><span class="muted">saved ${E.base[k] == null ? 'blank' : reg(E.base[k])}</span>` : ''}`;

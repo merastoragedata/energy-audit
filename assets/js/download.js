@@ -23,7 +23,7 @@ const f = (v, dp = 2) => ok(v) ? v.toFixed(dp) : '–';
 const fc = (v, dp = 0) => ok(v) ? v.toFixed(dp) : '–';
 const avg = a => { const v = a.filter(ok); return v.length ? v.reduce((p, q) => p + q, 0) / v.length : null; };
 const wd = d => new Date(d + 'T00:00').toLocaleDateString('en-GB', { weekday: 'long' });
-const C = { ink: '#0F172A', ink2: '#334155', mute: '#64748B', grid: '#E2E8F0', blue: '#2563EB', blueL: '#DBEAFE', vio: '#65A30D', vioL: '#ECFCCB', teal: '#0D9488', amb: '#D97706', good: '#15803D', goodL: '#DCFCE7', bad: '#BE123C', badL: '#FFE4E6' };
+const C = { ink: '#0F172A', ink2: '#334155', mute: '#64748B', grid: '#E2E8F0', blue: '#2563EB', blueL: '#DBEAFE', vio: '#7C3AED', vioL: '#EDE9FE', teal: '#0D9488', amb: '#D97706', good: '#15803D', goodL: '#DCFCE7', bad: '#BE123C', badL: '#FFE4E6' };
 const lossCls = v => !ok(v) ? '' : Math.abs(v) < 1 ? 'g' : Math.abs(v) >= 2 ? 'r' : '';
 
 // ---------- static SVG graphs ----------
@@ -276,7 +276,7 @@ function dailyHTML(d) {
   const kp = (l, v, u, e = '', c = '') => `<div class="${c}"><span>${l}</span><b>${v}</b><small>${u}</small>${e ? `<em>${e}</em>` : ''}</div>`;
   const imp = bays.filter(r => r.b.kind === 'line' && ok(r.mI)), f220 = bays.filter(r => r.b.kind === 'feeder' && ok(r.mE));
   const colorOf = r => r.b.kind === 'line' ? C.blue : r.b.kind === 'feeder' ? C.vio : r.b.kind.startsWith('ict') ? C.teal : C.mute;
-  const pal = [C.blue, C.vio, C.teal, C.amb, '#0EA5E9', '#EA580C', '#65A30D', C.mute];
+  const pal = [C.blue, C.vio, C.teal, C.amb, '#0EA5E9', '#DB2777', '#65A30D', C.mute];
   const page1 = `<section class="pg">${header('Daily energy audit', fmtDate(d), wd(d), `Readings at ${fmtDate(d)} against ${fmtDate(x.prev)}`)}
     <div class="kp k6">${kp('Import', f(ss.I, 3), 'MU')}${kp('Export', f(ss.E, 3), 'MU')}${kp('Substation loss', f(ss.loss), '%', `${f(ss.lossMU, 3)} MU`, kc(ss.loss))}
       ${kp('Average load', fc(x.loadMW), 'MW', D.l7.loadMW ? `7-day ${fc(D.l7.loadMW)} MW` : '')}${kp('ICT-1 loading', f(x.ictPct[0], 0), '%', `${fc(x.ictMW[0])} MW`)}${kp('ICT-2 loading', f(x.ictPct[1], 0), '%', `${fc(x.ictMW[1])} MW`)}</div>
