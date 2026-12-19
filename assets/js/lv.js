@@ -17,8 +17,10 @@ export function setLv(k, on) {
   document.dispatchEvent(new CustomEvent('kea:lv', { detail: o }));
 }
 /** The two switches. bindLv(root) wires every one inside root; the change event redraws what listens. */
-export const lvToggle = (label = 'Show') => { const o = lv();
-  return `<div class="ch-tg lvt" role="group" aria-label="${label}"><button type="button" data-lv="avg" aria-pressed="${o.avg}" title="Show or hide the average loading">Average</button><button type="button" data-lv="max" aria-pressed="${o.max}" title="Show or hide the maximum loading">Maximum</button></div>`; };
+export const lvToggle = (label = 'Show', opt = {}) => { const o = lv();
+  return `<div class="ch-tg lvt" role="group" aria-label="${label}"><button type="button" data-lv="avg" aria-pressed="${o.avg}" title="Show or hide the average loading">Average</button>${opt.noMax
+    ? `<button type="button" data-lvx aria-pressed="false" disabled title="The maximum loading is not entered for this month yet">Maximum</button>`
+    : `<button type="button" data-lv="max" aria-pressed="${o.max}" title="Show or hide the maximum loading">Maximum</button>`}</div>`; };
 export function bindLv(root = document) {
   root.querySelectorAll('[data-lv]').forEach(b => { if (b._lv) return; b._lv = 1;
     b.onclick = e => { e.stopPropagation(); setLv(b.dataset.lv, b.getAttribute('aria-pressed') !== 'true'); }; });

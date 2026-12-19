@@ -1081,3 +1081,62 @@ details.l30 td.num,details.l30 th{text-align:center}
 /* hit areas behind the flow labels are invisible wherever the diagram is drawn (the login page has no links) */
 .flow .hit{fill:transparent;stroke:none}
 .st-b{gap:8px;flex-wrap:wrap;justify-content:flex-end}
+
+/* home: loading section */
+.mnav{display:inline-flex;gap:4px;margin-left:10px}.btn.xs{padding:3px 9px;font-size:13px;min-height:30px;border-radius:8px}
+.chg{font-size:13px;font-weight:600;margin-left:4px;white-space:nowrap}.chg.up{color:var(--good)}.chg.dn{color:var(--warn)}.chg.eq{color:var(--ink-3)}
+.nomaxd .c-max{display:none}.lvt button[disabled]{text-decoration:line-through;opacity:.55;cursor:not-allowed}
+details.notice>summary{list-style:none;cursor:pointer}details.notice>summary::-webkit-details-marker{display:none}
+details.notice>summary h3{margin:0}details.notice>summary h3::before{content:"▸";display:inline-block;margin-right:6px;transition:transform .2s}details.notice[open]>summary h3::before{transform:rotate(90deg)}
+details.notice[open] .insights{margin-top:12px}
+/* the assistant: one compact block */
+.hero .lead{padding:18px 22px}.hero h2{font-size:25px;margin:2px 0 6px}.hero .say{font-size:16px;min-height:0;max-width:none;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.hero .chips{margin-top:10px}
+.hero .chips .btn{min-height:34px;padding:5px 11px}
+#ldsec .scroll{max-height:none}
+details.notice.in-ai{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}details.notice.in-ai summary h3{font-size:16px}
+details.notice.in-ai .insights{max-height:320px;overflow:auto}
+.me b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.me .muted{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.me{gap:6px}.me .btn.sm{padding:6px;min-width:36px}.me .avatar{flex:none}
+/* ring gauge (all in SVG) */
+.ring2{width:100%;height:100%;overflow:visible;display:block}
+.ring2 .tr{fill:none;stroke:color-mix(in srgb,var(--ink) 9%,transparent);stroke-width:14}
+.ring2 .fg{fill:none;stroke:var(--a1);stroke-width:14;stroke-linecap:round;animation:ringin 1.2s cubic-bezier(.2,.8,.2,1) both;filter:drop-shadow(0 2px 6px color-mix(in srgb,currentColor 25%,transparent))}
+.ring2.good .fg{stroke:var(--good)}.ring2.warn .fg{stroke:var(--warn)}.ring2.bad .fg{stroke:var(--bad)}
+.ring2 .mk{stroke:var(--ink-3);stroke-width:3;stroke-linecap:round}
+.ring2 .rv{font-family:'Fira Code',ui-monospace,monospace;font-weight:700;fill:var(--ink)}.ring2 .ru{fill:var(--muted);font-weight:600}
+.ring2 .rl{fill:var(--ink);font-weight:600;font-family:inherit}.ring2 .rf{fill:var(--muted);font-family:inherit}
+.ring2 text{animation:ringtx .6s .35s ease both}
+@keyframes ringin{from{stroke-dashoffset:var(--c)}}
+@keyframes ringtx{from{opacity:0;transform:translateY(4px)}}
+[data-motion=off] .ring2 .fg,[data-motion=off] .ring2 text{animation:none}
+@media (prefers-reduced-motion:reduce){.ring2 .fg,.ring2 text{animation:none}}
+.rh-ring>.ring2{position:absolute;inset:0}
+.mx-gr{width:128px;height:128px;display:block}
+/* energy in and out (sankey) */
+.sk-sum{display:flex;flex-wrap:wrap;gap:8px 22px;margin:4px 0 8px;font-size:15px}.sk-sum .k{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.sk-sum .k.in{background:#0d9488}.sk-sum .k.out{background:#d97706}.sk-sum .k.ls{background:#dc2626}
+.sk-wrap{overflow-x:auto}.sk{width:100%;min-width:720px;height:auto;display:block}
+.sk-r path:first-of-type{transition:opacity .25s}.sk:has(.sk-r:hover) .sk-r:not(:hover) path:first-of-type{opacity:.25}.sk:has(.sk-r:hover) .sk-r:not(:hover) text{opacity:.45}
+.sk-r:hover path:first-of-type{filter:saturate(1.3)}
+.sk-p{fill:none;stroke:rgba(255,255,255,.85);stroke-dasharray:2 16;stroke-linecap:round;animation:skflow 1.6s linear infinite}
+.sk-loss .sk-p{stroke:#fff;animation-duration:.9s}
+@keyframes skflow{to{stroke-dashoffset:-36}}
+[data-motion=off] .sk-p{animation:none;opacity:0}@media (prefers-reduced-motion:reduce){.sk-p{animation:none;opacity:0}}
+.sk-n{font-size:14.5px;font-weight:600;fill:var(--ink)}.sk-v{font-size:13px;fill:var(--muted);font-family:'Fira Code',ui-monospace,monospace}
+.sk-h{font-size:11px;letter-spacing:.12em;fill:var(--muted);font-weight:700}.sk-cn{font-size:14px;font-weight:700;fill:var(--ink)}
+.sk a{cursor:pointer}.sk-r path:first-of-type{animation:skin .9s cubic-bezier(.2,.8,.2,1) both}@keyframes skin{from{opacity:0}}
+.sk-ld{fill:none;stroke-width:1.5;opacity:.7}
+.rt-sec{margin-top:14px}.rt-sec h4{font-size:16px;margin:6px 2px 10px;display:flex;gap:8px;align-items:baseline;border-bottom:1px solid var(--line);padding-bottom:6px}.rt-sec h4 .muted{font-size:14px;font-weight:500}
+/* max loading: chooser, strip, collapsible table */
+.kpi .val.tri-v{font-size:30px!important}.tri-s{display:block;font-size:15px;font-weight:500;color:var(--muted);margin-top:2px;font-family:inherit}
+.ml-pick{display:flex;flex-wrap:wrap;gap:8px 18px;margin:0 0 14px;padding:10px 14px;background:var(--card);border:1px solid var(--line);border-radius:14px}
+.ml-pg{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.ml-pgh{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700;margin-right:2px}
+.ml-pick a{font-size:15px;padding:6px 11px;border-radius:999px;border:1px solid var(--line);color:var(--ink);text-decoration:none;min-height:36px;display:inline-flex;align-items:center}
+.ml-pick a:hover{border-color:var(--a1)}.ml-pick a[aria-current]{background:var(--a1);border-color:var(--a1);color:#fff;font-weight:600}
+.ml-sec h3{font-size:17px;margin:14px 2px 10px}.ml-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.ml-tile{display:flex;flex-direction:column;gap:4px;text-decoration:none;color:var(--ink);transition:transform .2s,box-shadow .2s}.ml-tile:hover{transform:translateY(-2px)}
+.ml-tn{font-weight:600;font-size:15px}.ml-tv b{font-size:28px}.ml-tv small{font-size:15px;color:var(--muted)}
+details.ml-mbm>summary{list-style:none;cursor:pointer}details.ml-mbm>summary::-webkit-details-marker{display:none}
+details.ml-mbm>summary h3{margin:0}details.ml-mbm>summary h3::after{content:'▾';margin-left:10px;transition:transform .2s}details.ml-mbm[open]>summary h3::after{transform:rotate(180deg)}
+details.ml-mbm[open]>summary{margin-bottom:10px}
+.ml-tile:hover,.ml-tile:hover *{text-decoration:none}

@@ -26,7 +26,7 @@ const JK = 'kea.localJournal';
 export async function sendJournal() {
   const J = journal.get(); let n = 0;
   for (const e of J) {
-    try { const r = await call(e.action, e.body); if (r && r.ok === false) throw new Error(r.error); n++; }
+    try { const r = store.master && store.user?.sess ? await sb(e.action, e.body) : await call(e.action, e.body); if (r && r.ok === false) throw new Error(r.error); n++; }
     catch (err) { localStorage.setItem(JK, JSON.stringify(J.slice(n))); throw new Error(`${n} of ${J.length} sent. Stopped at a change for ${e.body?.date || e.action}: ${err.message}`); }
   }
   journal.clear(); return n;
@@ -97,7 +97,7 @@ export async function serviceUrl() {
 // ----- EPM accounts (Supabase, shared with the EPM portal) -----
 /** The password fingerprint the EPM portal uses; both portals must compute it the same way. */
 export function epmHash(p) { let h = 0; for (let i = 0; i < p.length; i++) { h = ((h << 5) - h) + p.charCodeAt(i); h |= 0; } return 'h' + Math.abs(h).toString(36); }
-async function rpc(fn, args) {
+export async function rpc(fn, args) {
   let r;
   try { r = await fetch(`${SUPABASE.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: SUPABASE.key, 'Content-Type': 'application/json' }, body: JSON.stringify(args) }); }
   catch { throw new Error('Cannot reach the account service. Check the internet connection.'); }

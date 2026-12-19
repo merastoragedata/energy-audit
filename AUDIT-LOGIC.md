@@ -67,3 +67,15 @@ All page modules are fetched in parallel (modulepreload in index.html) instead o
 - While a portal month is waiting to be written, a read of the workbook does not overwrite it in Supabase.
 - **An .xlsx cannot be written by Apps Script.** It is read through a temporary Google Sheet copy, deleted at once. Admin → *Make it a Google Sheet* makes a Google Sheet copy beside the .xlsx and links the copy; the .xlsx is left unchanged as the archive. Enter later months in the Google Sheet or on the portal.
 - Where the workbook and a portal entry differ for the same month, the workbook is shown and the page says so (section 39).
+
+## 46. Portal preferences, theme and automatic sending
+Readings saved on a device while the connection was down are sent automatically at start-up; a banner shows only if that fails. Light is the default theme; each user can switch to dark with the moon button. The theme, motion setting, report tab, report view options and every graph series a user hides or shows are kept per user in the database (kea.prefs), so they follow the user to any browser or phone.
+
+## 47. Home and report cards
+The home page's "Loading of ICTs and lines" shows the month's average MW, its change on the month before (▲/▼ %) and the % of rating, with ‹ › buttons for the previous and next month. Until the month's maximum is entered, the Maximum series stays struck off. "What I noticed" sits collapsed inside the audit assistant. On Report cards, "Highest loss" is replaced by "To settle" (days beyond ±1.5 % and open reading flags, linking to the settlement plan). "Where the energy comes from and goes to" is a flow picture: every bay that brought energy in on the left, every bay that took it out on the right, band width = the month's MU, the loss as a red band. "Every element" is grouped into Substation and buses, ICTs, 400 kV lines and 220 kV feeders. All percentage rings use one drawing that fits its text and animates.
+
+## 48. Monthly audit Excel and PDF
+The Excel file uses the same column widths as the page, and every number or wrapped heading the page shrinks to fit its cell is given the same smaller font in the file, so nothing spills over or wraps differently. All borders are thin in the page, the PDF and the Excel. A check recalculates the Excel file and compares every visible cell with the page: no differences.
+
+## 49. Maximum loading page
+The source note is not shown. "One element" opens on a chooser with every ICT and line (latest maximum % and trend); an element's page has a strip to move between elements, and its month-by-month table is collapsed until opened.

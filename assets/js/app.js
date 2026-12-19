@@ -7,7 +7,7 @@ import { CHANNELS, CH, AUDIT_BAYS, BAYS } from './channels.js';
 import { $, $$, esc, icon, toast, modal, countUp, typewrite, sparkline, reduced } from './ui.js';
 import { flowSVG } from './viz.js';
 import { monthName } from './report.js';
-import { chart, lossMeter, balanceBars, spark } from './chart.js';
+import { chart, lossMeter, balanceBars, spark, animRings } from './chart.js';
 import { S, load, isAdmin, isStaff, cachedData } from './state.js';
 import { entryPage } from './entry.js';
 import { sldPage } from './sld.js';
@@ -18,7 +18,8 @@ import { downloadsPage } from './download.js';
 import { maxloadPage, rowAt, checks, loadPct } from './maxload.js';
 import { MAXEL } from './channels.js';
 import { monthX, loadingRows, ymShift, avgPct, avgMW } from './flowdata.js';
-import { lvToggle, bindLv } from './lv.js';
+import { lvToggle, bindLv, applyLv } from './lv.js';
+import { syncPrefs, applyTheme } from './prefs.js';
 import { changePasswordDialog } from './accounts.js';
 
 const app = $('#app');
@@ -65,6 +66,10 @@ async function boot() {
     shell(); route();
   }
   if (isAdmin() && !store.demo && store.user?.sess) account.users().then(L => { const n = (L || []).filter(u => u.status === 'pending').length; if (n) toast(`${n} new user${n > 1 ? 's are' : ' is'} waiting for approval: Admin → Users.`, 'warn', 9000); }).catch(() => { });
+  if (!store.demo && !store.localOnly && journal.get().length) {   // changes kept on this device by the earlier setting: written to the sheet by themselves
+    sendJournal().then(async n => { S.jrnErr = ''; toast(`${n} change${n > 1 ? 's' : ''} kept on this device ${n > 1 ? 'were' : 'was'} written to the sheet.`, 'good', 6000); await reload(); route(); })
+      .catch(async err => { S.jrnErr = err.message; await reload(); route(); }); }
+  syncPrefs().then(ch => { if (ch) { applyTheme(); applyLv(); route(); } }).catch(() => { });
   import('./maxload.js').then(m => m.syncMaxFile()).then(ch => { if (ch && /^#\/(maxload|reports|downloads|sld|card)/.test(location.hash)) route(); }).catch(() => { });
 }
 window.addEventListener('hashchange', () => S.audit && route());
@@ -177,14 +182,15 @@ export function top(title, sub, extra = '') {
     <span class="pill" title="${store.demo ? 'Demo data' : `${S.original ? 'Original readings from ' + esc(S.original) : 'Readings from ' + esc(S.target || 'the sheet')}${store.localOnly ? ' · changes are kept in this browser, the sheet is not written' : ''}`}"><span class="dot"></span>${store.demo ? 'Demo data' : `${S.original ? 'Original data' : esc(S.target || 'Live')}${store.localOnly ? ` · this device${S.local ? ` (${S.local})` : ''}` : ''}`}</span>
     <button class="btn sm" id="ask" title="Ask or jump (Ctrl+K)">${icon('search')}<span>Ask</span><span class="kbd">Ctrl K</span></button>
     <button class="btn sm vals-tg" id="vals" aria-pressed="${vals.on}" title="Write the values on the graphs">${icon('chart')}<span>Values: <b>${vals.on ? 'Yes' : 'No'}</b></span></button>
+    <button class="btn ghost sm" id="theme" aria-label="Dark mode on or off" title="${document.documentElement.dataset.theme === 'dark' ? 'Light mode' : 'Dark mode'}" aria-pressed="${document.documentElement.dataset.theme === 'dark'}">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon')}</button>
     <button class="btn ghost sm" id="motion" aria-label="Animations on or off" title="Animations ${document.documentElement.dataset.motion === 'off' ? 'off' : 'on'}" aria-pressed="${document.documentElement.dataset.motion !== 'off'}">${icon('spark')}</button></header>${svcBanner()}`;
 }
 // the deployed data service is older than this site expects: say exactly how to fix it
 function svcBanner() { return jrnBanner() + svcBanner0(); }
 // changes saved earlier while the portal kept them on this device: the user chooses to send them to the sheet
 function jrnBanner() {
-  const n = !store.demo && !store.localOnly ? journal.get().length : 0; if (!n) return '';
-  return `<div class="alert" role="alert" id="jrn">${icon('alert')}<div><b>${n} change${n > 1 ? 's' : ''} saved on this device ${n > 1 ? 'are' : 'is'} not in the Google Sheet yet.</b> They were kept in this browser by the earlier setting. Send them now to write them to the sheet, oldest first.
+  const n = !store.demo && !store.localOnly && S.jrnErr ? journal.get().length : 0; if (!n) return '';
+  return `<div class="alert" role="alert" id="jrn">${icon('alert')}<div><b>${n} change${n > 1 ? 's' : ''} on this device could not be sent automatically.</b> ${esc(S.jrnErr)} It is tried again at every sign-in.
     <div class="row" style="margin-top:8px;gap:8px"><button class="btn pri sm" id="jrnGo">${icon('check')} Send to the sheet</button><button class="btn ghost sm" id="jrnDrop">Discard them</button></div></div></div>`;
 }
 function svcBanner0() {
@@ -209,6 +215,7 @@ function wireTop() {
   const jd = $('#jrnDrop'); if (jd) jd.onclick = async () => { if (!confirm('Discard the changes kept on this device? They are not in the sheet and will be lost.')) return; journal.clear(); await reload(); route(); };
   const a = $('#ask'); if (a) a.onclick = palette;
   const mo = $('#motion'); if (mo) mo.onclick = () => { const d = document.documentElement, on = d.dataset.motion === 'off'; d.dataset.motion = on ? 'on' : 'off'; localStorage.setItem('kea.motion', d.dataset.motion); mo.setAttribute('aria-pressed', on); mo.title = 'Animations ' + (on ? 'on' : 'off'); toast(on ? 'Animations on.' : 'Animations off.', 'info'); };
+  const th = $('#theme'); if (th) th.onclick = () => { localStorage.setItem('kea.theme', document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); applyTheme(); route(); };
   const m = $('#menu'); if (m) m.onclick = () => $('#side').classList.toggle('open');
   // values on graphs: the page is drawn again with the new choice, at the same scroll position
   const vb = $('#vals'); if (vb) vb.onclick = () => { vals.on = !vals.on; const y = window.scrollY, sc = document.scrollingElement; route(); [50, 300, 700].forEach(t => setTimeout(() => { window.scrollTo(0, y); if (sc) sc.scrollTop = y; }, t)); };
@@ -226,7 +233,7 @@ export function ruleTables(root = document) {
       const k = kindOf(c.textContent || ''); tr.classList.toggle('tchg', !!(k && prev && k !== prev)); if (k) prev = k; }
   }
 }
-let ruleT = 0; const ruleObs = new MutationObserver(() => { clearTimeout(ruleT); ruleT = setTimeout(() => { ruleTables(); toneFills(); }, 120); });
+let ruleT = 0; const ruleObs = new MutationObserver(() => { animRings($('#main')); clearTimeout(ruleT); ruleT = setTimeout(() => { ruleTables(); toneFills(); }, 120); });
 export function route() {
   const [, page0 = 'home', ...rest] = location.hash.split('/'), arg = rest.join('/') || undefined;
   if (page0 === 'more' && $('#main')?.childElementCount) { history.replaceState(null, '', location.pathname + location.search + '#/' + (S.lastPage || 'home')); moreSheet(); return; }
@@ -312,7 +319,7 @@ function homePage(main) {
     ${kpi('Average loading', x.loadMW, ldCh == null ? 'Substation import ÷ 24 h' : `${ldCh >= 0 ? '▲' : '▼'} ${Math.abs(ldCh).toFixed(1)} % on 7-day (${l7.loadMW.toFixed(0)} MW)`, '', '', 'MW', 0, 'mw')}
   </div>
   <div class="grid g21 home-pick" style="margin-bottom:18px">
-    <section class="card"><h3>${icon('spark')} What I noticed<span class="sp"></span><span class="muted small">${fmtDate(sel)}</span></h3><ul class="insights" id="ins"></ul></section>
+    <details class="card notice"><summary><h3>${icon('spark')} What I noticed<span class="sp"></span><span class="muted small">${fmtDate(sel)}</span></h3></summary><ul class="insights" id="ins"></ul></details>
     ${monthSoFar(sel)}
   </div>
   <section class="card flow" style="margin-bottom:18px" aria-label="Energy flow">
@@ -497,6 +504,7 @@ function homeMonth(main) {
         <a class="btn sm" href="#/sld" id="tosld">${icon('sld')} Energy flow</a>
         <button class="btn ai sm" id="askh">${icon('spark')} Ask anything</button>
       </div>
+      <details class="notice in-ai"><summary><h3>${icon('spark')} What I noticed<span class="sp"></span><span class="muted small">${items.length} point${items.length === 1 ? '' : 's'}${issues ? ` · <span class="warn-t">${issues} to check</span>` : ''}</span></h3></summary><ul class="insights" id="ins"></ul></details>
     </section>
     <section class="card losscard" aria-label="Substation loss">
       <div class="lc-hd"><span class="lab">Substation loss · ${ymLabel(ym)}</span><a class="small" href="#/card/ss/${ym}">Report card ›</a></div>
@@ -515,7 +523,6 @@ function homeMonth(main) {
     ${kpi('ICT loss', m.ict.loss, `${m.ict.lossMU.toFixed(3)} MU · HV ${m.ict.E.toFixed(1)} → LV ${m.ict.I.toFixed(1)}`, spark(ser(y => clean(y.ict.loss)), { color: 'var(--a4)', band: [0, LIM.lo] }), lossCls(m.ict.loss), '%', 2, 'ict')}
     ${kpi('Average loading', m.loadMW, ldCh == null ? `${m.days} days` : `${ldCh >= 0 ? '▲' : '▼'} ${Math.abs(ldCh).toFixed(1)} % on ${ymLabel(ymShift(ym, -1))}`, spark(ser(y => y.loadMW), { color: 'var(--amber)' }), '', 'MW', 0, 'mw')}
   </div>
-  <section class="card" style="margin-bottom:18px"><h3>${icon('spark')} What I noticed<span class="sp"></span><span class="muted small">${ymLabel(ym)}</span></h3><ul class="insights" id="ins"></ul></section>
   <section class="card flow" style="margin-bottom:18px" aria-label="Energy flow">
     <h3>${icon('bolt')} Energy flow · average MW over ${ymLabel(ym)}<span class="sp"></span>
       <span class="legend"><span><i style="background:var(--a1)"></i>import</span><span><i style="background:var(--a3)"></i>export</span><span><i style="background:var(--a2)"></i>transformation</span><span><i style="background:var(--amber)"></i>reverse flow</span></span></h3>
@@ -524,23 +531,17 @@ function homeMonth(main) {
   </section>
   <section class="card" style="margin-bottom:18px"><h3>${icon('report')} Loading, month by month<span class="sp"></span><span class="muted small">average and highest day · tap a month to open it</span></h3>
     <div id="trend"></div><div class="small muted" id="trendnote" style="margin-top:4px"></div></section>
-  <section class="card" style="margin-bottom:18px"><h3>${icon('gauge')} Loading of ICTs and lines · ${ymLabel(ym)}<span class="sp"></span>${lvToggle()}</h3>
-    <div class="scroll"><table class="tbl ldt"><thead><tr><th class="l">Element</th><th>Rating</th><th class="c-avg">Average<small>MW</small></th><th class="c-avg">Average<small>% rating</small></th><th class="c-max">Maximum<small>A · MW</small></th><th class="c-max">Maximum<small>% rating</small></th><th class="c-max">When</th><th>Load factor</th><th class="c-max">All-time maximum<small>A · %</small></th></tr></thead><tbody>
-    ${R.map(r => `<tr><td class="l"><a href="#/card/${r.e.id}/${ym}"><b>${esc(r.e.name)}</b></a></td><td>${r.R.v} ${r.R.u}</td><td class="c-avg"><b>${r.mmw != null ? r.mmw.toFixed(0) : '–'}</b></td><td class="pc c-avg">${pc(r.mp)}${bar(r.mp)}</td>
-      <td class="c-max">${r.r ? `<b>${r.r.A != null ? r.r.A.toFixed(0) : '–'}</b> · ${r.r.MW != null ? r.r.MW.toFixed(0) : '–'}` : '<span class="muted">not entered</span>'}</td><td class="pc c-max">${pc(r.rp)}${bar(r.rp)}</td><td class="small c-max">${r.r?.date ? fmtDate(r.r.date) : '–'}<small> ${esc(r.r?.time || '')}</small></td>
-      <td>${r.lf != null ? r.lf.toFixed(0) + ' %' : '–'}</td><td class="c-max">${r.all ? `${r.all.A != null ? r.all.A.toFixed(0) : '–'} · ${r.allp != null ? r.allp.toFixed(0) : '–'} %` : '–'}</td></tr>`).join('')}</tbody></table></div>
-    <p class="small muted" style="margin:8px 2px 0">Average from the energy audit; maximum from the maximum loading register. Load factor = average ÷ maximum MW. <a href="#/maxload/${ym}">Maximum loading page ›</a></p></section>
-  <div class="grid g21">
-    <section class="card"><h3>${icon('report')} Bay loading · ${ymLabel(ym)}<span class="sp"></span><span class="muted small">average MW, change on ${ymLabel(ymShift(ym, -1))}, % of rating</span></h3><div class="scroll" style="max-height:460px">${bayTableM(m, pm, ym)}</div></section>
+  <section class="card" style="margin-bottom:18px" id="ldsec">${ldSection(ym)}</section>
+  <div class="grid g2">
     <section class="card"><h3>${icon('bolt')} ICT loading <span class="sp"></span><span class="muted small">${ymLabel(ym)}</span></h3>
       <div class="ictl">${[0, 1].map(i => { const r = R[i], ap = r.mp, mp2 = r.rp; return `<a class="ictl-r" href="#/card/ict${i + 1}/${ym}"><div class="row" style="justify-content:space-between"><b>${esc(r.e.name)}</b></div>
         <div class="c-avg"><div class="row small" style="justify-content:space-between"><span>Average</span><span class="num">${m.ictMW[i].toFixed(0)} MW · <b>${ap != null ? ap.toFixed(0) : '–'} %</b></span></div><div class="ld"><i style="width:${Math.max(0, Math.min(100, ap || 0))}%" class="${ap > 80 ? 'warn' : ''}"></i><span class="m80"></span></div></div>
         <div class="c-max" style="margin-top:6px"><div class="row small" style="justify-content:space-between"><span>Maximum</span><span class="num">${r.r ? `${r.rmva != null ? r.rmva.toFixed(0) : '–'} MVA · <b>${mp2.toFixed(0)} %</b>` : 'not entered'}</span></div><div class="ld"><i style="width:${Math.max(0, Math.min(100, mp2 || 0))}%" class="${mp2 > 90 ? 'bad' : mp2 > 80 ? 'warn' : ''}" ></i><span class="m80"></span></div>${r.r?.date ? `<div class="small muted">${fmtDate(r.r.date)} ${esc(r.r.time || '')}</div>` : ''}</div></a>`; }).join('')}</div>
       <div class="small muted" style="margin-top:12px">ICT loss ${m.ict.loss == null ? '–' : m.ict.loss.toFixed(2) + ' %'} · ${m.ict.lossMU.toFixed(3)} MU · rating 501 MVA, mark at 80 %</div>
-      <h3 style="margin-top:18px">${icon('users')} Twin circuits · share of the pair</h3><div class="grid g2t">${twins(m)}</div>
     </section>
+    <section class="card"><h3>${icon('users')} Twin circuits · share of the pair</h3><div class="grid g2t">${twins(m)}</div></section>
   </div>${loss30Html()}`;
-  wirePeriod(main, 'month', ym); bindLv(main); wireLoss30(main);
+  wirePeriod(main, 'month', ym); wireLd(main, ym); bindLv(main); wireLoss30(main);
   main.querySelectorAll('[data-count]').forEach(el => countUp(el, el.dataset.count === '' ? null : +el.dataset.count, +el.dataset.dp, 1200));
   typewrite($('#say'), say, 10);
   $('#askh').onclick = palette;
@@ -555,14 +556,29 @@ function homeMonth(main) {
   show();
   $$('.kpi[data-k]', main).forEach(c => { const go = () => { $('#trend').closest('.card').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'center' }); }; c.onclick = go; c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }; });
 }
-function bayTableM(m, pm, ym) {
-  const rows = AUDIT_BAYS.filter(b => b.kind !== 'coupler').map(b => {
-    const ks = [b.bay + 'I', b.bay + 'E'], main = ks.sort((p, q) => (m.mw[q] || 0) - (m.mw[p] || 0))[0];
-    const now = m.mw[main], prev = pm?.mw[main], ch = prev > 1 && now != null ? 100 * (now - prev) / prev : null;
-    return `<tr><td class="l">${['ictHV', 'ictLV'].includes(b.kind) ? esc(b.name) : `<a href="#/card/${b.bay}/${ym}">${esc(b.name)}</a>`}<div class="small muted">${CH[main].dir === 'I' ? 'import' : 'export'}</div></td><td class="r num">${fmt(now, 1)}</td><td class="r num muted">${fmt(prev, 1)}</td>
-      <td class="r num ${ch == null ? '' : Math.abs(ch) > 25 ? 'down' : ''}">${ch == null ? '–' : (ch >= 0 ? '+' : '') + ch.toFixed(0) + ' %'}</td>${ldCell(bayPct(b, now))}</tr>`;
-  }).join('');
-  return `<table class="tbl"><thead><tr><th class="l">Bay</th><th class="r">Avg MW</th><th class="r">Last month</th><th class="r">Change</th><th>% loading</th></tr></thead><tbody>${rows}</tbody></table>`;
+
+// Loading of ICTs and lines for one month: average MW with its change on the month before, % of rating,
+// and the maximum from the register. The section has its own ‹ › to step a month without leaving the page.
+// A month with no maximum entered shows Maximum struck through and its columns hidden.
+function ldSection(ym) {
+  const months = [...new Set(S.audit.dates.map(d => d.slice(0, 7)))], i = months.indexOf(ym);
+  const R = loadingRows(null, ym), P = new Map(loadingRows(null, ymShift(ym, -1)).map(r => [r.e.id, r.mmw])), hasMax = R.some(r => r.r);
+  const bar = p => p == null ? '' : `<i class="lb2"><b style="width:${Math.min(100, p).toFixed(0)}%" class="${p > 80 ? 'w' : ''}"></b></i>`;
+  const pc = p => p == null ? '–' : `<span class="${p > 80 ? 'warn-t' : ''}">${p.toFixed(0)} %</span>`;
+  const chg = (now, prev) => { if (now == null || !(prev > 1)) return ''; const c = 100 * (now - prev) / prev, z = Math.abs(c) < 0.5;
+    return `<span class="chg ${z ? 'eq' : c > 0 ? 'up' : 'dn'}" title="${ymLabel(ymShift(ym, -1))}: ${prev.toFixed(0)} MW">${z ? '■' : c > 0 ? '▲' : '▼'} ${Math.abs(c).toFixed(0)} %</span>`; };
+  const nav = (k, lab) => { const t = months[i + k]; return `<button class="btn ghost xs" data-ldm="${t || ''}" ${t ? '' : 'disabled'} aria-label="${t ? ymLabel(t) : ''}">${lab}</button>`; };
+  return `<h3>${icon('gauge')} Loading of ICTs and lines · ${ymLabel(ym)}<span class="mnav">${nav(-1, '‹ ' + (months[i - 1] ? ymLabel(months[i - 1]) : ''))}${nav(1, (months[i + 1] ? ymLabel(months[i + 1]) : '') + ' ›')}</span><span class="sp"></span>${lvToggle('Show', { noMax: !hasMax })}</h3>
+    <div class="scroll ${hasMax ? '' : 'nomaxd'}"><table class="tbl ldt"><thead><tr><th class="l">Element</th><th>Rating</th><th class="c-avg">Average<small>MW · on ${ymLabel(ymShift(ym, -1))}</small></th><th class="c-avg">Average<small>% rating</small></th><th class="c-max">Maximum<small>A · MW</small></th><th class="c-max">Maximum<small>% rating</small></th><th class="c-max">When</th><th class="c-max">Load factor</th><th class="c-max">All-time maximum<small>A · %</small></th></tr></thead><tbody>
+    ${R.map(r => `<tr><td class="l"><a href="#/card/${r.e.id}/${ym}"><b>${esc(r.e.name)}</b></a></td><td>${r.R.v} ${r.R.u}</td><td class="c-avg"><b>${r.mmw != null ? r.mmw.toFixed(0) : '–'}</b> ${chg(r.mmw, P.get(r.e.id))}</td><td class="pc c-avg">${pc(r.mp)}${bar(r.mp)}</td>
+      <td class="c-max">${r.r ? `<b>${r.r.A != null ? r.r.A.toFixed(0) : '–'}</b> · ${r.r.MW != null ? r.r.MW.toFixed(0) : '–'}` : '<span class="muted">not entered</span>'}</td><td class="pc c-max">${pc(r.rp)}${bar(r.rp)}</td><td class="small c-max">${r.r?.date ? fmtDate(r.r.date) : '–'}<small> ${esc(r.r?.time || '')}</small></td>
+      <td class="c-max">${r.lf != null ? r.lf.toFixed(0) + ' %' : '–'}</td><td class="c-max">${r.all ? `${r.all.A != null ? r.all.A.toFixed(0) : '–'} · ${r.allp != null ? r.allp.toFixed(0) : '–'} %` : '–'}</td></tr>`).join('')}</tbody></table></div>
+    <p class="small muted" style="margin:8px 2px 0">Average from the energy audit, with ▲ ▼ its change on ${ymLabel(ymShift(ym, -1))}; maximum from the maximum loading register${hasMax ? '' : ` (<b>not entered for ${ymLabel(ym)} yet</b>)`}. Load factor = average ÷ maximum MW. <a href="#/maxload/${ym}">Maximum loading page ›</a></p>`;
+}
+function wireLd(main, ym) {
+  const sec = $('#ldsec', main); if (!sec) return;
+  sec.onclick = e => { const b = e.target.closest('[data-ldm]'); if (!b || !b.dataset.ldm) return; sec.innerHTML = ldSection(b.dataset.ldm); bindLv(sec); };
+  bindLv(sec);
 }
 
 // two months side by side: the previous month and the present one. The month holding the chosen day is

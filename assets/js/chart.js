@@ -275,3 +275,32 @@ export function spark(vals, { color = 'var(--a1)', h = 40, band } = {}) {
     ${band ? `<rect x="0" width="${W}" y="${Y(Math.min(hi, band[1]))}" height="${Math.max(0, Y(Math.max(lo, band[0])) - Y(Math.min(hi, band[1])))}" fill="var(--good)" opacity=".08"/>` : ''}
     <path d="${d} L${pts.at(-1)[0]} ${h} L${pts[0][0]} ${h} Z" fill="url(#${id})"/><path d="${d}" fill="none" stroke="${color}" stroke-width="1.8" vector-effect="non-scaling-stroke"/></svg>`;
 }
+
+/** A ring gauge drawn wholly in SVG, so its text always sits inside the circle at any size.
+ *  o: { v (number), dp, unit, frac (0–1 of the arc), label, foot, cls (good/warn/bad), mark (0–1 tick), color }.
+ *  The arc sweeps in and the number counts up when it first appears (animRings). */
+export function ring(o) {
+  const R = 84, C = 2 * Math.PI * R, fr = Math.max(0, Math.min(1, o.frac || 0)), has = o.v != null && Number.isFinite(o.v);
+  const vs = has ? o.v.toFixed(o.dp ?? 2) : '–', unit = o.unit || '';
+  const fit = (s, max, room, k) => Math.min(max, room / Math.max(1, String(s).length * k));
+  const fv = fit(vs + unit, 50, 132, 0.6), fl = fit(o.label || '', 15, 128, 0.55);
+  const foot = String(o.foot || ''), parts = foot.length > 24 && foot.includes(' · ') ? foot.split(' · ') : [foot];
+  const ff = Math.min(...parts.map(p => fit(p, 13, 124, 0.56)));
+  const y0 = 100 - (o.label ? 6 : 0) - (foot ? 8 * parts.length : 0) + fv * 0.34;
+  return `<svg class="ring2 ${o.cls || ''}" viewBox="0 0 200 200" role="img" aria-label="${esc((o.label || '') + ' ' + vs + ' ' + unit)}">
+    <circle cx="100" cy="100" r="${R}" class="tr"/>
+    <circle cx="100" cy="100" r="${R}" class="fg" style="--c:${C.toFixed(1)};${o.color ? `stroke:${o.color};` : ''}stroke-dasharray:${C.toFixed(1)};stroke-dashoffset:${(C * (1 - fr)).toFixed(1)}" transform="rotate(-90 100 100)"/>
+    ${o.mark != null ? `<line x1="100" y1="6" x2="100" y2="26" class="mk" transform="rotate(${(360 * o.mark).toFixed(1)} 100 100)"/>` : ''}
+    <text x="100" y="${y0.toFixed(1)}" text-anchor="middle" class="rv" style="font-size:${fv.toFixed(1)}px"><tspan ${has ? `data-count="${o.v}" data-dp="${o.dp ?? 2}"` : ''}>${vs}</tspan><tspan class="ru" style="font-size:${(fv * 0.42).toFixed(1)}px" dx="2">${esc(unit)}</tspan></text>
+    ${o.label ? `<text x="100" y="${(y0 + 8 + fl).toFixed(1)}" text-anchor="middle" class="rl" style="font-size:${fl.toFixed(1)}px">${esc(o.label)}</text>` : ''}
+    ${foot ? parts.map((p, i) => `<text x="100" y="${(y0 + 14 + fl + (i + 1) * (ff + 3)).toFixed(1)}" text-anchor="middle" class="rf" style="font-size:${ff.toFixed(1)}px">${esc(p)}</text>`).join('') : ''}
+  </svg>`;
+}
+/** Count the numbers of rings that have just appeared. */
+export function animRings(root = document) {
+  root.querySelectorAll('.ring2:not([data-on])').forEach(sv => { sv.dataset.on = 1;
+    const t = sv.querySelector('[data-count]'); if (!t || matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'off') return;
+    const to = +t.dataset.count, dp = +t.dataset.dp, t0 = performance.now();
+    const step = n => { const k = Math.min(1, (n - t0) / 1100), e = 1 - Math.pow(1 - k, 3); t.textContent = (to * e).toFixed(dp); if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step); });
+}

@@ -237,7 +237,7 @@ export const REPORT_FONT = `'Arimo Rep',Arial,Helvetica,sans-serif`;
 export const HEAD_FONT = `'Oswald Rep','Oswald',Impact,sans-serif`;
 const bw = (st, color) => { const x = BW[st] || BW.thin; return color ? x.replace(/#[0-9a-f]+$/i, color) : x; };
 const fontOf = (s, osw) => osw || s.f === 'Oswald' ? `${s.i ? 'italic ' : ''}${s.b ? 600 : 500} ${s.sz || 10}pt ${HEAD_FONT}` : `${s.i ? 'italic ' : ''}${s.b ? 700 : 400} ${s.sz || 10}pt ${REPORT_FONT}`;
-const BW = { thin: '1px solid #000', medium: '2px solid #000', thick: '3px solid #000', hair: '1px solid #888', dotted: '1px dotted #000', dashed: '1px dashed #000', double: '3px double #000' };
+const BW = { thin: '1px solid #000', medium: '1px solid #000', thick: '1px solid #000', hair: '1px solid #888', dotted: '1px dotted #000', dashed: '1px dashed #000', double: '1px solid #000' };
 // view options for the main sheet: hide the spare bays and / or the meter-info column
 // spare bays and meter info start hidden (a new key, so an older "shown" choice does not bring them back)
 export const VIEW = (() => { try { return { spare: false, meter: false, ssloss: false, ...JSON.parse(localStorage.getItem('kea.rep.view2') || '{}') }; } catch { return { spare: false, meter: false, ssloss: false }; } })();
@@ -265,7 +265,7 @@ export function sheetHTML(layout, name, vals, view = VIEW) {
     for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) if (r !== ar || c !== ac) cover.add(L(r, c));
   }
   const width = vc.reduce((s, c) => s + cwid[c - 1], 0);
-  const isMain = name === MAIN, isOv = name === 'Monthly Overview'; let zebra = 0, inBody = false, done = false;
+  const isMain = name === MAIN, isOv = name === 'Monthly Overview'; let zebra = 0, inBody = false, done = false; const fits = {};
   let h = `<table class="xl${isMain ? ' xl-main' : ''}" style="width:${width}px"><colgroup>${vc.map(c => `<col style="width:${cwid[c - 1]}px">`).join('')}</colgroup><tbody>`;
   for (const r of vr) {
     // a row of one fill (a title band) is painted on the row too, so no hairline shows between its cells when scaled
@@ -310,14 +310,14 @@ export function sheetHTML(layout, name, vals, view = VIEW) {
       if (txt) { let cw = 0; for (const cc of vc) if (cc >= c && cc <= (sp ? sp[3] : c)) cw += cwid[cc - 1];
         const px = (s.sz || 10) * 4 / 3, need = (typeof v === 'number' || !s.w ? txt : txt.split(/\s+/).reduce((a, b) => b.length > a.length ? b : a, '')).length * px * (s.b ? 0.6 : 0.56) + 6;
         if (typeof v !== 'number' && !s.w) { fit = ''; } else
-        if (need > cw) fit = `;font-size:${Math.max(6, (s.sz || 10) * cw / need).toFixed(1)}pt`; }
+        if (need > cw) { const pt = Math.max(6, (s.sz || 10) * cw / need); fit = `;font-size:${pt.toFixed(1)}pt`; fits[src] = pt; } }
       const body = txt.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/ {2,}/g, m => '&nbsp;'.repeat(m.length));
       // a data bar is a plain box behind the number (no gradient: gradients print as black blocks on some phones)
       h += `<td${sp ? `${sp[0] > 1 ? ` rowspan="${sp[0]}"` : ''}${sp[1] > 1 ? ` colspan="${sp[1]}"` : ''}` : ''} style="${css}${fit}">${bar ? `<i class="dbar" style="position:absolute;left:1px;top:3px;bottom:3px;width:calc(${bar[0].toFixed(1)}% - 2px);background:${bar[1]};border-radius:2px"></i><span style="position:relative">${body}</span>` : body}</td>`;
     }
     h += '</tr>';
   }
-  return { html: h + '</tbody></table>', width, height: vr.reduce((s, r) => s + sh.rows[r - 1].h, 0) };
+  return { html: h + '</tbody></table>', width, height: vr.reduce((s, r) => s + sh.rows[r - 1].h, 0), fits };
 }
 
 // ---------- the Excel file ----------
@@ -354,6 +354,18 @@ export function zip(files) {
 export async function reportXLSX(rep, filled, view = VIEW) {
   const { layout, tpl } = rep, files = await unzip(tpl.slice(0)), dec = new TextDecoder(), enc = new TextEncoder();
   const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  // a copy of a cell style with a smaller font, made once per style and size
+  const stf = files.find(x => x.name === 'xl/styles.xml'), sdoc = stf ? new DOMParser().parseFromString(dec.decode(stf.data), 'application/xml') : null, made = {};
+  const fontsEl = sdoc?.getElementsByTagNameNS(NS, 'fonts')[0], xfsEl = sdoc?.getElementsByTagNameNS(NS, 'cellXfs')[0];
+  const shrinkXf = (xi, pt) => {
+    if (!sdoc) return xi; const sz = Math.max(6, Math.floor(pt * 0.94 * 2) / 2), key = xi + '|' + sz; if (made[key] != null) return made[key];
+    const xfs = [...xfsEl.getElementsByTagNameNS(NS, 'xf')], xf = xfs[xi]; if (!xf) return xi;
+    const fonts = [...fontsEl.getElementsByTagNameNS(NS, 'font')], font = fonts[+(xf.getAttribute('fontId') || 0)].cloneNode(true);
+    let szEl = font.getElementsByTagNameNS(NS, 'sz')[0]; if (!szEl) { szEl = sdoc.createElementNS(NS, 'sz'); font.insertBefore(szEl, font.firstChild); }
+    szEl.setAttribute('val', String(sz)); fontsEl.appendChild(font); fontsEl.setAttribute('count', String(fonts.length + 1));
+    const nx = xf.cloneNode(true); nx.setAttribute('fontId', String(fonts.length)); nx.setAttribute('applyFont', '1'); xfsEl.appendChild(nx); xfsEl.setAttribute('count', String(xfs.length + 1));
+    return made[key] = xfs.length;
+  };
   for (const [i, sh] of layout.sheets.entries()) {
     const f = files.find(x => x.name === `xl/worksheets/sheet${i + 1}.xml`); if (!f) continue;
     const doc = new DOMParser().parseFromString(dec.decode(f.data), 'application/xml'), data = doc.getElementsByTagNameNS(NS, 'sheetData')[0];
@@ -377,12 +389,24 @@ export async function reportXLSX(rep, filled, view = VIEW) {
     // the view's hidden spare rows and meter column are hidden in the file too
     const { hr, hc } = hiddenOf(sh, view);
     hr.forEach((h, i) => { if (!h || sh.rows[i].hide) return; let row = rows[i + 1]; if (!row) { row = doc.createElementNS(NS, 'row'); row.setAttribute('r', i + 1); const after = [...data.children].find(x => +x.getAttribute('r') > i + 1); data.insertBefore(row, after || null); rows[i + 1] = row; } row.setAttribute('hidden', '1'); });
+    // column widths exactly as the page draws them (px → Excel character widths)
     const colsEl = doc.getElementsByTagNameNS(NS, 'cols')[0];
-    if (colsEl) hc.forEach((h, i) => { if (!h || sh.cols[i].hide) return; for (const ce of colsEl.getElementsByTagNameNS(NS, 'col')) if (+ce.getAttribute('min') <= i + 1 && +ce.getAttribute('max') >= i + 1) ce.setAttribute('hidden', '1'); });
-    if (colsEl && sh.opts && !view.meter) { const add = sh.opts.meter.reduce((t, c) => t + (sh.cols[c - 1].w - 5) / 7, 0);
-      for (const ce of colsEl.getElementsByTagNameNS(NS, 'col')) if (ce.getAttribute('min') === '2' && ce.getAttribute('max') === '2') ce.setAttribute('width', (+ce.getAttribute('width') + add).toFixed(2)); }
+    const cwid = sh.cols.map(x => x.w); if (sh.opts && !view.meter) sh.opts.meter.forEach(c => { cwid[1] += cwid[c - 1]; });
+    if (colsEl) {
+      const old = [...colsEl.getElementsByTagNameNS(NS, 'col')], styleOf = c => old.find(x => +x.getAttribute('min') <= c && +x.getAttribute('max') >= c)?.getAttribute('style');
+      const fresh = cwid.map((w, k) => { const ce = doc.createElementNS(NS, 'col'); ce.setAttribute('min', k + 1); ce.setAttribute('max', k + 1); ce.setAttribute('width', Math.max(0, (w - 5) / 7).toFixed(2)); ce.setAttribute('customWidth', '1');
+        const sty = styleOf(k + 1); if (sty) ce.setAttribute('style', sty); if (hc[k] || sh.cols[k].hide) ce.setAttribute('hidden', '1'); return ce; });
+      const tail = old.filter(x => +x.getAttribute('max') > cwid.length).map(x => { const ce = x.cloneNode(true); if (+ce.getAttribute('min') <= cwid.length) ce.setAttribute('min', cwid.length + 1); return ce; });
+      while (colsEl.firstChild) colsEl.removeChild(colsEl.firstChild); [...fresh, ...tail].forEach(ce => colsEl.appendChild(ce));
+    }
+    // text the page shrinks to fit its cell is shrunk the same in the file, so nothing spills or wraps differently
+    for (const [k, pt] of Object.entries(sheetHTML(layout, sh.name, vals, view).fits)) {
+      const [r, c] = k.split(',').map(Number), ref = colA(c) + r, row = rows[r]; if (!row) continue;
+      const el = [...row.children].find(x => x.getAttribute('r') === ref); if (el) el.setAttribute('s', shrinkXf(+(el.getAttribute('s') || 0), pt));
+    }
     f.data = enc.encode(new XMLSerializer().serializeToString(doc));
   }
+  if (sdoc) { const st0 = files.find(x => x.name === 'xl/styles.xml'); st0.data = enc.encode(new XMLSerializer().serializeToString(sdoc)); }
   // plain borders and fonts every computer has: thin lines only, Oswald → Arial Narrow, Arimo → Arial
   const st = files.find(x => x.name === 'xl/styles.xml');
   if (st) st.data = enc.encode(dec.decode(st.data).replace(/style="(medium|thick|double|mediumDashed|slantDashDot|mediumDashDot|mediumDashDotDot)"/g, 'style="thin"')

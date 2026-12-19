@@ -8,7 +8,7 @@ import { $, $$, esc, icon, toast, modal } from './ui.js';
 import { S, isAdmin, isStaff, mergeMax } from './state.js';
 import { api } from './api.js';
 import { top, reload, repSeg } from './app.js';
-import { chart } from './chart.js';
+import { chart, ring, spark } from './chart.js';
 import { unzip } from './report.js';
 import { saveFile } from './pdf.js';
 import { C, nice, pct, tx, header, foot, xlsx, fitPaper, pdfOf, xlOf, docStyle, curveSeries, pointLabels } from './download.js';
@@ -30,6 +30,7 @@ const set = () => ({ ict: S.audit?.s.ictRatingMVA || 501, a400: S.audit?.s.ratin
 export const tone = p => !ok(p) ? 'var(--a2)' : `hsl(${Math.max(24, Math.min(130, 130 - 1.06 * p)).toFixed(0)} 72% ${p > 60 && p < 85 ? 42 : 40}%)`;
 export function rating(e) { const s = set(); return e.kind === 'ict' ? { v: s.ict, u: 'MVA' } : { v: e.kind === 'l400' ? s.a400 : s.a220, u: 'A' }; }
 // the loading written the MSETCL way: 611A / 393 MW / 81%
+const trioH = (e, r) => r && ok(r.A ?? r.MW) ? `${f(loadPct(e, r))}<small> %</small><span class="tri-s">${f(r.A)} A · ${f(r.MW)} MW</span>` : '–';
 export const trio = (e, r) => r && ok(r.A ?? r.MW) ? `${f(r.A)}A / ${f(r.MW)} MW / ${f(loadPct(e, r))}%` : '–';
 export const mvaOf = r => ok(r?.MW) ? Math.hypot(r.MW, r.MVAr || 0) : null;
 // % loading as the MSETCL format: ICT on MVA against 501 MVA, a line on amps against its rating
@@ -132,18 +133,18 @@ export function maxloadPage(main, arg) {
   }
   const view = p1 === 'el' ? 'el' : p1 === 'all' ? 'all' : p1 === 'report' ? 'report' : 'month';
   const ym = view === 'month' && ms.includes(p1) ? p1 : view === 'report' && ms.includes(p2) ? p2 : ms[0];
-  const e = view === 'el' ? (EL[p2] || MAXEL[0]) : null;
+  const e = view === 'el' ? (EL[p2] || null) : null;
   const tabs = `<nav class="seg mlseg" role="tablist" aria-label="View">
     <a role="tab" href="#/maxload/${ym}" aria-selected="${view === 'month'}">${icon('cal')} Month</a>
     <a role="tab" href="#/maxload/all" aria-selected="${view === 'all'}">${icon('report')} All-time and yearly</a>
-    <a role="tab" href="#/maxload/el/${e ? e.id : 'ict1'}" aria-selected="${view === 'el'}">${icon('gauge')} One element</a>
+    <a role="tab" href="#/maxload/el${e ? '/' + e.id : ''}" aria-selected="${view === 'el'}">${icon('gauge')} One element</a>
     <a role="tab" href="#/maxload/report/${ym}" aria-selected="${view === 'report'}">${icon('download')} Report</a></nav>`;
   if (view === 'month') monthView(main, ym, ms, head, actions, tabs);
   else if (view === 'all') allView(main, head, actions, tabs);
-  else if (view === 'el') elView(main, e, head, actions, tabs);
+  else if (view === 'el') e ? elView(main, e, head, actions, tabs) : pickView(main, ms[0], head, actions, tabs);
   else reportView(main, ym, ms, head, actions, tabs);
   wire(main);
-  if (view !== 'report') addExport(main, { name: view === 'month' ? `Maximum-loading-${ym}` : view === 'el' ? `Maximum-loading-${e.name}` : 'Maximum-loading-all-time', footer: `Maximum loading · ${view === 'month' ? ymLong(ym) : view === 'el' ? e.name : 'all-time and yearly'} · 400 kV Karjat` });
+  if (view !== 'report') addExport(main, { name: view === 'month' ? `Maximum-loading-${ym}` : view === 'el' ? `Maximum-loading-${e?.name || 'elements'}` : 'Maximum-loading-all-time', footer: `Maximum loading · ${view === 'month' ? ymLong(ym) : view === 'el' ? (e?.name || 'elements') : 'all-time and yearly'} · 400 kV Karjat` });
 }
 
 // parallel pairs: if one trips at the peak, the other carries both (N-1). The two maxima may be at different
@@ -155,6 +156,7 @@ export function n1(pr, ym) {
   const v = R.u === 'MVA' ? [mvaOf(a), mvaOf(b)] : [a.A, b.A]; if (!v.every(ok)) return null;
   return { e, a, b, sum: v[0] + v[1], p: 100 * (v[0] + v[1]) / R.v, R, same: !!a.date && a.date === b.date && a.time === b.time, bal: 100 * Math.abs(v[0] - v[1]) / Math.max(v[0], v[1]) };
 }
+const bandC = p => !ok(p) ? '' : p > 80 ? 'bad' : p > 60 ? 'warn' : 'good';
 const ymAdd = (ym, k) => { const d = new Date(+ym.slice(0, 4), +ym.slice(5) - 1 + k, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
 const heat = p => !ok(p) ? 'mx-h0' : p > 100 ? 'mx-hb' : p > 80 ? 'mx-hw' : p > 60 ? 'mx-h4' : p > 40 ? 'mx-h3' : p > 20 ? 'mx-h2' : 'mx-h1';
 const delta = (now, then, u = '') => ok(now) && ok(then) && then ? `<span class="mx-d ${now > then ? 'up' : now < then ? 'dn' : ''}">${now > then ? '▲' : now < then ? '▼' : '='} ${f(Math.abs(now - then))}${u}</span>` : '<span class="mx-d">–</span>';
@@ -162,11 +164,7 @@ export function srcNote() {
   const n = S.maxload.length;
   if (S.maxSrc === 'demo') return `<div class="mx-src warn">${icon('info')}<span><b>Made-up register.</b> The Demo invents maximum loading around its synthetic readings, so the values are not your substation's. ${isAdmin() ? 'Use <b>Import workbook</b> with the MSETCL file: it is kept in this browser only and replaces the made-up register here.' : ''}</span></div>`;
   if (S.maxSrc === 'imported') return `<div class="mx-src">${icon('check')}<span><b>Your imported register</b> · ${n} monthly rows, kept in this browser only. The meter readings beside it are still the Demo's, so checks against the energy audit average are not meaningful here.</span><button class="btn ghost sm" id="mxForget">Remove it from this browser</button></div>`;
-  const nd = S.maxload.filter(r => r.der).length;
-  const ns = S.maxload.filter(r => r.src === 'sheet').length, np = S.maxload.filter(r => r.src === 'portal').length, alt = S.maxload.filter(r => r.alt).length;
-  const wb = S.maxFile && !S.maxFile.none ? `<div class="mx-src">${icon('check')}<span><b>From the workbook “${esc(S.maxFile.name || 'Max Loading Info')}”</b> on Drive${S.maxFile.modified ? `, last changed ${fmtDate(S.maxFile.modified.slice(0, 10))}` : ''} · ${ns} monthly rows${np ? ` · ${np} entered on the portal for months the workbook does not have` : ''}${alt ? ` · <span class="warn-t">${alt} month${alt > 1 ? 's' : ''} where the portal entry differs from the workbook (the workbook is shown)</span>` : ''}. ${S.maxFile.master ? (S.maxFile.live ? 'The workbook is a Google Sheet: a month entered here is written into it, and an edit there reaches the portal at once.' : 'The workbook is an .xlsx, which can only be read: months entered here go to the Portal_MaxLoading tab. The admin can make it a Google Sheet (Admin page) to write both ways.') : 'The workbook is only read here; connect the master database to write both ways.'}</span></div>` : '';
-  void nd;
-  return wb;
+  return '';
 }
 function monthView(main, ym, ms, head, actions, tabs) {
   const rows = MAXEL.map(e => { const r = rowAt(e.id, ym), cs = checks(e, r, ym), au = auditAvg(e, ym); return { e, r, cs, au, p: loadPct(e, r), pPrev: loadPct(e, rowAt(e.id, ymAdd(ym, -1))), pYr: loadPct(e, rowAt(e.id, ymAdd(ym, -12))), pk: peak(rowsOf(e.id)), lf: au && ok(r?.MW) && r.MW > 0 ? 100 * au.mw / r.MW : null }; });
@@ -176,9 +174,8 @@ function monthView(main, ym, ms, head, actions, tabs) {
   const pairs = PAIRS.map(pr => n1(pr, ym)).filter(Boolean), worstN1 = [...pairs].sort((p, q) => q.p - p.p)[0];
   const hm = ms.filter(m => m <= ym).slice(0, 12).reverse();
   const gauge = x => { const p = x.p, S_ = mvaOf(x.r), dash = 2 * Math.PI * 52, fr = ok(p) ? Math.min(1, p / 100) : 0;
-    return `<a class="mx-g" href="#/maxload/el/${x.e.id}"><svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="52" class="tr"/><circle cx="64" cy="64" r="52" class="fg" style="stroke:${tone(p)}" stroke-dasharray="${dash * fr} ${dash}" transform="rotate(-90 64 64)"/><line x1="64" y1="6" x2="64" y2="18" class="m80" transform="rotate(288 64 64)"/></svg>
-      <div class="gv"><b>${f(p)}<small>%</small></b><span>${f(S_, 1)} MVA</span></div><div class="gl"><b>${esc(x.e.short)}</b><span class="tri">${trio(x.e, x.r)}</span><span>${f(x.r?.kV)} kV · ${f(x.r?.MVAr, 1)} MVAr</span><span>${x.r?.date ? fmtDate(x.r.date) : '–'} ${esc(x.r?.time || '')}</span></div></a>`; };
-  const bandC = p => !ok(p) ? '' : p > 80 ? 'bad' : p > 60 ? 'warn' : 'good';
+    return `<a class="mx-g" href="#/maxload/el/${x.e.id}"><span class="mx-gr">${ring({ v: ok(p) ? p : null, dp: 0, unit: '%', frac: fr, color: tone(p), mark: 0.8, foot: `${f(S_, 1)} MVA` })}</span><div class="gl"><b>${esc(x.e.short)}</b><span class="tri">${trio(x.e, x.r)}</span><span>${f(x.r?.kV)} kV · ${f(x.r?.MVAr, 1)} MVAr</span><span>${x.r?.date ? fmtDate(x.r.date) : '–'} ${esc(x.r?.time || '')}</span></div></a>`; };
+
   const ranked = rows.filter(x => ok(x.p)).sort((p, q) => q.p - p.p), topA = ranked[0];
   const movers = rows.filter(x => ok(x.p) && ok(x.pPrev) && Math.abs(x.p - x.pPrev) >= 0.5).sort((p, q) => Math.abs(q.p - q.pPrev) - Math.abs(p.p - p.pPrev)).slice(0, 5);
   const n80 = ranked.filter(x => x.p > 80).length, lfs = rows.map(x => x.lf).filter(ok), lfAvg = lfs.length ? lfs.reduce((p, q) => p + q, 0) / lfs.length : null;
@@ -200,8 +197,7 @@ function monthView(main, ym, ms, head, actions, tabs) {
           <a href="#mxck" data-scroll><span>Checks</span><b class="num ${nBad ? 'bad-t' : nWarn ? 'warn-t' : 'good-t'}">${nBad + nWarn}</b><span class="mx-d">${ent} of ${MAXEL.length} entered</span></a>
         </div></div>
       <a class="rh-ring mx-ring ${bandC(v)}" href="#/maxload/el/ict1" aria-label="ICT N-1 ${f(v)} %">
-        <svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="${R}" class="tr"/><circle cx="64" cy="64" r="${R}" class="fg" stroke-dasharray="${(Cc * fr).toFixed(1)} ${Cc.toFixed(1)}" transform="rotate(-90 64 64)"/><line x1="64" y1="4" x2="64" y2="20" class="m100" transform="rotate(300 64 64)"/></svg>
-        <div><b class="num">${f(v)}<small>%</small></b><span>${pi ? 'ICT N-1 loading' : 'highest loading'}</span><em>${pi ? 'both ICTs on one' : ''}</em></div></a>
+        ${ring({ v: ok(v) ? v : null, dp: 0, unit: '%', frac: fr, cls: bandC(v), mark: 100 / 120, label: pi ? 'ICT N-1 loading' : 'highest loading', foot: pi ? 'both ICTs on one' : '' })}</a>
     </section>`;
   };
   let grp = '';
@@ -279,28 +275,38 @@ function allView(main, head, actions, tabs) {
   $$('tr.go', main).forEach(tr => { const go = () => location.hash = '#/maxload/el/' + tr.dataset.el; tr.onclick = ev => { if (!ev.target.closest('a')) go(); }; tr.onkeydown = ev => { if (ev.key === 'Enter') go(); }; });
 }
 
+// the One element tab opens on a chooser: every ICT and line as a tile with its latest maximum and trend
+function elStrip(cur) {
+  return `<nav class="ml-pick" aria-label="Element">${[...new Set(MAXEL.map(x => x.grp))].map(g => `<div class="ml-pg"><span class="ml-pgh">${esc(g)}</span>${MAXEL.filter(x => x.grp === g).map(x => `<a href="#/maxload/el/${x.id}"${x.id === cur ? ' aria-current="page"' : ''}>${esc(x.short)}</a>`).join('')}</div>`).join('')}</nav>`;
+}
+function pickView(main, ym, head, actions, tabs) {
+  const tile = x => { const rows = rowsOf(x.id), last = rows.at(-1), p = last ? loadPct(x, last) : null;
+    return `<a class="card ml-tile" href="#/maxload/el/${x.id}"><span class="ml-tn">${esc(x.name)}</span><span class="ml-tv"><b class="num ${bandC(p)}-t">${f(p, 0)}</b><small> % · ${last ? ymL(last.ym) : 'none'}</small></span>
+      <span class="small muted">${last ? `${f(last.A)} A · ${f(last.MW)} MW` : 'nothing recorded'}</span>${spark(rows.slice(-18).map(r => loadPct(x, r)), { h: 34 })}</a>`; };
+  main.innerHTML = head('Choose an ICT or a line to see its loading trend', actions) + tabs + srcNote() +
+    [...new Set(MAXEL.map(x => x.grp))].map(g => `<section class="ml-sec"><h3>${esc(g)}</h3><div class="ml-tiles">${MAXEL.filter(x => x.grp === g).map(tile).join('')}</div></section>`).join('');
+}
 function elView(main, e, head, actions, tabs) {
   const rows = rowsOf(e.id), R = rating(e), all = peak(rows), last = rows.at(-1);
   const fys = [...new Set(rows.map(r => fyOf(r.ym)))].sort(), fyNow = fys.at(-1), fyPk = peak(rows.filter(r => fyOf(r.ym) === fyNow));
   const labels = rows.map(r => ymL(r.ym)), au = rows.map(r => auditAvg(e, r.ym)?.mw ?? (ok(r.avg) && r.avg > 0 ? r.avg : null));
-  main.innerHTML = head(`${esc(e.name)} · rising trend of loading`, `<select id="mlel" aria-label="Element">${[...new Set(MAXEL.map(x => x.grp))].map(g => `<optgroup label="${esc(g)}">${MAXEL.filter(x => x.grp === g).map(x => `<option value="${x.id}" ${x.id === e.id ? 'selected' : ''}>${esc(x.short)}</option>`).join('')}</optgroup>`).join('')}</select>${actions}`) + tabs + srcNote() +
+  main.innerHTML = head(`${esc(e.name)} · rising trend of loading`, `${actions}`) + tabs + srcNote() + elStrip(e.id) +
   (!rows.length ? '<section class="card empty">Nothing recorded for this element yet.</section>' :
   `<div class="grid g4 ml-k">
-    <div class="card kpi"><div class="lab">All-time maximum</div><div class="val tri-v">${trio(e, all)}</div><div class="foot">${all?.date ? fmtDate(all.date) : ymL(all.ym)} ${esc(all?.time || '')}</div></div>
-    <div class="card kpi"><div class="lab">${esc(fyNow)} maximum</div><div class="val tri-v">${trio(e, fyPk)}</div><div class="foot">${fyPk?.date ? fmtDate(fyPk.date) : fyPk ? ymL(fyPk.ym) : ''}</div></div>
-    <div class="card kpi"><div class="lab">Latest · ${ymL(last.ym)}</div><div class="val tri-v">${trio(e, last)}</div><div class="foot">on ${R.v} ${R.u}${last.date ? ' · ' + fmtDate(last.date) : ''}</div></div>
+    <div class="card kpi"><div class="lab">All-time maximum</div><div class="val tri-v">${trioH(e, all)}</div><div class="foot">${all?.date ? fmtDate(all.date) : ymL(all.ym)} ${esc(all?.time || '')}</div></div>
+    <div class="card kpi"><div class="lab">${esc(fyNow)} maximum</div><div class="val tri-v">${trioH(e, fyPk)}</div><div class="foot">${fyPk?.date ? fmtDate(fyPk.date) : fyPk ? ymL(fyPk.ym) : ''}</div></div>
+    <div class="card kpi"><div class="lab">Latest · ${ymL(last.ym)}</div><div class="val tri-v">${trioH(e, last)}</div><div class="foot">on ${R.v} ${R.u}${last.date ? ' · ' + fmtDate(last.date) : ''}</div></div>
     <div class="card kpi"><div class="lab">Load factor · ${ymL(last.ym)}</div><div class="val">${au.at(-1) && last.MW ? f(100 * au.at(-1) / last.MW) : '–'}<small> %</small></div><div class="foot">average ${f(au.at(-1), 1)} MW from the energy audit</div></div>
   </div>
   <section class="card"><h3>${icon('report')} Maximum ${e.kind === 'ict' ? 'MVA' : 'MW'} and the average load, month by month</h3><div id="mlc1"></div><p class="small muted">The gap between the lines is the headroom the element needs for its peak. Average from the energy audit where the month has readings, otherwise from the register.</p></section>
   <div class="grid g2"><section class="card"><h3>${icon('gauge')} Amps against the rating</h3><div id="mlc2"></div></section><section class="card"><h3>${icon('bolt')} MW and MVAr at the maximum</h3><div id="mlc3"></div></section></div>
   ${e.twin ? `<section class="card"><h3>${icon('users')} ${esc(e.name)} and its twin ${esc(EL[e.twin].name)} · maximum MW</h3><div id="mlc4"></div></section>` : ''}
-  <section class="card"><h3>${icon('cal')} Month by month<span class="sp"></span><span class="small muted">newest first</span></h3><div class="scroll"><table class="tbl mlt"><thead><tr><th class="l">Month</th><th>Amp</th><th>MW</th><th>MVA</th><th>MVAr</th><th>kV</th><th>Date and time</th><th>% loading</th><th class="c-avg">Average MW</th><th>Load factor</th><th class="l">Checks</th></tr></thead><tbody>
+  <details class="card ml-mbm"><summary><h3>${icon('cal')} Month by month<span class="sp"></span><span class="small muted">${rows.length} months · newest first · tap to open</span></h3></summary><div class="scroll"><table class="tbl mlt"><thead><tr><th class="l">Month</th><th>Amp</th><th>MW</th><th>MVA</th><th>MVAr</th><th>kV</th><th>Date and time</th><th>% loading</th><th class="c-avg">Average MW</th><th>Load factor</th><th class="l">Checks</th></tr></thead><tbody>
   ${[...rows].reverse().map(r => { const a = auditAvg(e, r.ym), av = a ? a.mw : ok(r.avg) && r.avg > 0 ? r.avg : null, cs = checks(e, r, r.ym), p = loadPct(e, r);
     return `<tr${r === all ? ' class="pk"' : ''}><td class="l"><b>${ymLong(r.ym)}</b>${r === all ? ' <span class="status good">all-time max</span>' : ''}</td><td class="num"><b>${f(r.A)}</b></td><td class="num">${f(r.MW)}</td><td class="num">${f(mvaOf(r), 1)}</td><td class="num">${f(r.MVAr, 1)}</td><td class="num">${f(r.kV)}</td><td class="num small">${r.date ? fmtDate(r.date) : '–'}<small>${esc(r.time || '')}</small></td>
       <td class="num ${p > 100 ? 'bad-t' : p > 80 ? 'warn-t' : ''}">${f(p)} %</td><td class="num c-avg">${f(av, 1)}${a ? '' : av ? '<small>register</small>' : ''}</td><td class="num">${av && r.MW ? f(100 * av / r.MW) + ' %' : '–'}</td>
       <td class="l small">${cs.map(c => `<div class="mlck ${c.lv}">${esc(c.t)}</div>`).join('') || '<span class="muted">–</span>'}</td></tr>`; }).join('')}
-  </tbody></table></div></section>`);
-  $('#mlel').onchange = ev => location.hash = '#/maxload/el/' + ev.target.value;
+  </tbody></table></div></details>`);
   if (!rows.length) return;
   const capMW = e.kind === 'ict' ? R.v : SQ3 * e.kv * R.v / 1000 * set().pf;
   chart($('#mlc1'), { labels, h: 280, unit: e.kind === 'ict' ? 'MVA' : 'MW', fmt: v => v.toFixed(0), ref: [{ v: capMW * 0.8, label: `80 % of rating (${capMW.toFixed(0)} ${e.kind === 'ict' ? 'MVA' : 'MW'})` }],
