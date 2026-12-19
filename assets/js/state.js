@@ -1,6 +1,7 @@
 // Shared state: the readings, the audit engine and the register tabs.
 import { api, store } from './api.js';
 import { Audit, iso, DEFAULTS } from './engine.js';
+import { MAXEL } from './channels.js';
 
 export const S = { user: null, form: null, header: [], rows: [], audit: null, intr: {}, intrRows: [], meters: {}, flags: [], plan: [], maxload: [], settings: {}, target: '', sel: null };
 const num = x => x === '' || x == null || !Number.isFinite(+x) ? null : +x;
@@ -33,5 +34,27 @@ export async function load() {
   S.picks = {}; for (const r of rowsOf(j.settings)) if (/^pick\.\d{4}-\d{2}-\d{2}$/.test(r.Key) && r.Value) S.picks[r.Key.slice(5)] = +r.Value;
   try { Object.assign(S.picks, JSON.parse(localStorage.getItem('kea.picks') || '{}')); } catch { }
   S.audit = new Audit(S.rows, { settings: S.settings, interruptions: S.intr, picks: S.picks });
+  if (S.maxSrc !== 'demo' && S.maxSrc !== 'imported') S.maxload = S.maxload.concat(derivedMax(S.audit, S.maxload));
   return S;
+}
+
+/** Where the maximum loading register has no row for an element and month, show the highest daily average MW
+ *  from the energy readings (day with the most MWh / hours). Marked der:true; never saved, never prefilled. */
+export function derivedMax(a, have) {
+  const out = [], got = new Set(have.map(r => r.el + '|' + r.ym)), pf = a.s.pf || 0.98, best = {};
+  for (const d of a.dates) {
+    const x = a.day(d); if (!x || !x.gap) continue; const ym = d.slice(0, 7);
+    for (const e of MAXEL) {
+      if (got.has(e.id + '|' + ym)) continue;
+      const v = e.avg.map(c => x.inc[c]); if (!v.some(n => Number.isFinite(n))) continue;
+      const mw = v.reduce((s, n) => s + (Number.isFinite(n) ? Math.abs(n) : 0), 0) / (24 * x.gap);
+      if (!(mw > 0) || mw > 5000) continue;
+      const k = e.id + '|' + ym; if (!best[k] || mw > best[k].MW) best[k] = { el: e.id, ym, MW: mw, date: d, e };
+    }
+  }
+  for (const k in best) {
+    const { el, ym, MW, date, e } = best[k], kV = e.kv, S_ = MW / pf, MVAr = Math.sqrt(Math.max(0, S_ * S_ - MW * MW));
+    out.push({ el, ym, MW: +MW.toFixed(1), MVAr: +MVAr.toFixed(1), kV, A: Math.round(S_ * 1000 / (Math.sqrt(3) * kV)), date, time: '', avg: null, by: 'readings', der: true });
+  }
+  return out;
 }

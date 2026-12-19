@@ -162,6 +162,8 @@ export function srcNote() {
   const n = S.maxload.length;
   if (S.maxSrc === 'demo') return `<div class="mx-src warn">${icon('info')}<span><b>Made-up register.</b> The Demo invents maximum loading around its synthetic readings, so the values are not your substation's. ${isAdmin() ? 'Use <b>Import workbook</b> with the MSETCL file: it is kept in this browser only and replaces the made-up register here.' : ''}</span></div>`;
   if (S.maxSrc === 'imported') return `<div class="mx-src">${icon('check')}<span><b>Your imported register</b> · ${n} monthly rows, kept in this browser only. The meter readings beside it are still the Demo's, so checks against the energy audit average are not meaningful here.</span><button class="btn ghost sm" id="mxForget">Remove it from this browser</button></div>`;
+  const nd = S.maxload.filter(r => r.der).length;
+  if (nd) return `<div class="mx-src warn">${icon('info')}<span><b>From the daily energy readings.</b> ${nd === n ? 'No maximum loading has been entered yet, so' : `${nd} of ${n} monthly rows have no entry, so`} these show the <b>highest daily average</b> of each month (MWh of that day ÷ 24 h; Amp and MVAr worked out at rated kV and pf ${S.audit?.s.pf ?? 0.98}). The true maximum is higher. ${isStaff() ? 'Use <b>Enter a month</b>' : 'An engineer can enter the month'}${isAdmin() ? ' or <b>Import workbook</b>' : ''} to record the real maximum; it replaces these values.</span></div>`;
   return '';
 }
 function monthView(main, ym, ms, head, actions, tabs) {
@@ -323,7 +325,7 @@ function entryModal(ym0) {
     </tbody></table></div>
     <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><button type="button" class="btn" data-close>Cancel</button><button class="btn pri" id="mlsave">${icon('check')} Save month</button></div></form>`, (card, close) => {
     const form = $('#mlf', card);
-    const fill = () => { const ym = form.ym.value; MAXEL.forEach(e => { const r = rowAt(e.id, ym) || {}; for (const k of ['A', 'MW', 'MVAr', 'kV', 'date', 'time']) form[`${e.id}.${k}`].value = r[k] ?? ''; }); MAXEL.forEach(e => live(e.id)); };
+    const fill = () => { const ym = form.ym.value; MAXEL.forEach(e => { const r0 = rowAt(e.id, ym), r = r0 && !r0.der ? r0 : {}; for (const k of ['A', 'MW', 'MVAr', 'kV', 'date', 'time']) form[`${e.id}.${k}`].value = r[k] ?? ''; }); MAXEL.forEach(e => live(e.id)); };
     const read = id => { const g = k => form[`${id}.${k}`].value.trim(); return { el: id, ym: form.ym.value, A: num(g('A')), MW: num(g('MW')), MVAr: num(g('MVAr')), kV: num(g('kV')), date: g('date'), time: g('time') }; };
     const live = id => { const r = read(id), e = EL[id], tr = $(`tr[data-el="${id}"] .calc`, card), ck = $(`tr[data-ck="${id}"] td`, card);
       tr.textContent = ok(r.MW) ? `${f(mvaOf(r), 1)} · ${f(loadPct(e, r))} %` : '–';

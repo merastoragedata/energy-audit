@@ -21,3 +21,6 @@ The portal scores every row of that date: substation loss away from its usual va
 
 ## 37. Loss limit
 The loss limit is 1.5 %. A loss within ±1.5 % is green and needs no correction. From 1.5 % to 3 % it is yellow; at 3 % or more it is orange/red. "Days over the limit" counts days at 1.5 % or more. Every page, card, download and the review list reads the same two numbers (ignoreBelow 1.5, alertAbove 3). An admin can change them on the Admin page; a value saved there overrides these defaults.
+
+## 38. Maximum loading without a register
+Where the maximum loading register has no row for an element and month, the page shows the highest daily average from the energy readings: the day with the most MWh in that month, divided by 24 h. Amp and MVAr are worked out at rated kV and the pf setting. These rows carry a notice saying the true maximum is higher. They are never saved and never prefilled into the entry form. A real entry or import replaces them.
