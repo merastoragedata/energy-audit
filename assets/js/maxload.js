@@ -164,7 +164,7 @@ export function srcNote() {
   if (S.maxSrc === 'imported') return `<div class="mx-src">${icon('check')}<span><b>Your imported register</b> · ${n} monthly rows, kept in this browser only. The meter readings beside it are still the Demo's, so checks against the energy audit average are not meaningful here.</span><button class="btn ghost sm" id="mxForget">Remove it from this browser</button></div>`;
   const nd = S.maxload.filter(r => r.der).length;
   const ns = S.maxload.filter(r => r.src === 'sheet').length, np = S.maxload.filter(r => r.src === 'portal').length, alt = S.maxload.filter(r => r.alt).length;
-  const wb = S.maxFile && !S.maxFile.none ? `<div class="mx-src">${icon('check')}<span><b>From the workbook “${esc(S.maxFile.name || 'Max Loading Info')}”</b> on Drive${S.maxFile.modified ? `, last changed ${fmtDate(S.maxFile.modified.slice(0, 10))}` : ''} · ${ns} monthly rows${np ? ` · ${np} entered on the portal for months the workbook does not have` : ''}${alt ? ` · <span class="warn-t">${alt} month${alt > 1 ? 's' : ''} where the portal entry differs from the workbook (the workbook is shown)</span>` : ''}. The workbook is only read, never changed.</span></div>` : '';
+  const wb = S.maxFile && !S.maxFile.none ? `<div class="mx-src">${icon('check')}<span><b>From the workbook “${esc(S.maxFile.name || 'Max Loading Info')}”</b> on Drive${S.maxFile.modified ? `, last changed ${fmtDate(S.maxFile.modified.slice(0, 10))}` : ''} · ${ns} monthly rows${np ? ` · ${np} entered on the portal for months the workbook does not have` : ''}${alt ? ` · <span class="warn-t">${alt} month${alt > 1 ? 's' : ''} where the portal entry differs from the workbook (the workbook is shown)</span>` : ''}. ${S.maxFile.master ? (S.maxFile.live ? 'The workbook is a Google Sheet: a month entered here is written into it, and an edit there reaches the portal at once.' : 'The workbook is an .xlsx, which can only be read: months entered here go to the Portal_MaxLoading tab. The admin can make it a Google Sheet (Admin page) to write both ways.') : 'The workbook is only read here; connect the master database to write both ways.'}</span></div>` : '';
   void nd;
   return wb;
 }
@@ -463,7 +463,7 @@ addEventListener('resize', () => { if (location.hash.startsWith('#/maxload/repor
 
 /** Read the maximum-loading workbook from Drive through the data service (only when it changed) and merge it. */
 export async function syncMaxFile() {
-  if (S.maxSrc === 'demo' || S.maxSrc === 'imported') return false;
+  if (S.maxSrc === 'demo' || S.maxSrc === 'imported' || S.maxFile?.master) return false;   // master: the rows came with the data
   let j; try { j = await api.run('maxfile', { since: S.maxFile?.modified || '' }); } catch { return false; }
   if (!j || !j.ok || j.none) { S.maxFile = j && j.none ? { none: true } : S.maxFile; return false; }
   if (j.same) { if (S.maxFile) S.maxFile.cached = false; return false; }

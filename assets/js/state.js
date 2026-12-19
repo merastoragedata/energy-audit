@@ -42,6 +42,8 @@ export async function load(j0) {
   S.picks = {}; for (const r of rowsOf(j.settings)) if (/^pick\.\d{4}-\d{2}-\d{2}$/.test(r.Key) && r.Value) S.picks[r.Key.slice(5)] = +r.Value;
   try { Object.assign(S.picks, JSON.parse(localStorage.getItem('kea.picks') || '{}')); } catch { }
   S.audit = new Audit(S.rows, { settings: S.settings, interruptions: S.intr, picks: S.picks });
+  // master database: the workbook's rows come with the data (Supabase table kea.maxsheet), so the file is not downloaded
+  if (j.master && j.maxInfo) { const n = v => v == null || v === '' ? null : +v; S.maxSheet = (j.maxsheet || []).map(r => ({ ...r, A: n(r.A), MW: n(r.MW), MVAr: n(r.MVAr), kV: n(r.kV), avg: r.avg === '' || r.avg == null ? '' : +r.avg })); S.maxFile = { ...j.maxInfo, n: S.maxSheet.length, master: true }; }
   if (S.maxSrc !== 'demo' && S.maxSrc !== 'imported') { if (!S.maxSheet) try { const c = JSON.parse(localStorage.getItem('kea.maxfile') || 'null'); if (c && c.rows) { S.maxSheet = c.rows; S.maxFile = { name: c.name, modified: c.modified, cached: true }; } } catch { } mergeMax(); }
   return S;
 }

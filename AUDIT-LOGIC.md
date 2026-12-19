@@ -59,3 +59,11 @@ Each day with proposed changes has **Accept changes**. It lists every reading, i
 
 ## 44. Loading speed
 All page modules are fetched in parallel (modulepreload in index.html) instead of one after another, and the web font no longer holds up the first paint. Sign-in with the master database is one request, and the last data on this device is shown while the fresh copy loads.
+
+## 45. Maximum loading in the master database, both ways
+- The workbook *Max Loading Info of ICTs and Lines* (Script property MAX_FILE_ID) is read by the data service into Supabase (table kea.maxsheet). The reader follows the same rules as the portal's .xlsx reader; on the real workbook both give the same 532 monthly rows, value for value.
+- **Workbook → Supabase.** If the workbook is a Google Sheet, a hand edit in an element tab goes to Supabase at once (trigger onMaxEdit). Either way, every hour the file is read again when it has changed.
+- **Portal → workbook.** A month entered on the portal is saved in Supabase (kea.maxload), copied to the Portal_MaxLoading tab, and written into the element's tab of the workbook, in that month's row. An empty month row is filled in place; a new month gets a new row in date order, with the formatting and formulas of the row next to it. Only Month, Amp, MW, Date, Time, C MVAr, C Voltage and Average are written, and never into a cell that holds a formula. A blank portal field leaves the workbook's value as it is.
+- While a portal month is waiting to be written, a read of the workbook does not overwrite it in Supabase.
+- **An .xlsx cannot be written by Apps Script.** It is read through a temporary Google Sheet copy, deleted at once. Admin → *Make it a Google Sheet* makes a Google Sheet copy beside the .xlsx and links the copy; the .xlsx is left unchanged as the archive. Enter later months in the Google Sheet or on the portal.
+- Where the workbook and a portal entry differ for the same month, the workbook is shown and the page says so (section 39).

@@ -21,7 +21,7 @@
  *                asks for the original data, every row that copy holds is read from it,
  *                and rows added since come from the live tab. Nothing is written to it.
  */
-var SERVICE_VERSION = '2026-12-20a';   // the portal warns when the deployed service is older than this
+var SERVICE_VERSION = '2026-12-21a';   // the portal warns when the deployed service is older than this
 var FORM_TAB = 'Form Responses 2';
 var FIRST_COL = 4;          // column D = first reading
 var N_READ = 49;            // D..AZ (48 bay registers + MSEDCL kWh)
@@ -48,7 +48,9 @@ function testSheet() {
   Logger.log('Tabs: ' + s.getSheets().map(function (x) { return x.getName(); }).join(', '));
   Logger.log(s.getSheetByName(name) ? 'OK: readings tab "' + name + '" found.' : 'PROBLEM: readings tab "' + name + '" is NOT in this spreadsheet. Fix SHEET_ID / TARGET_SHEET.');
   Logger.log('Supabase backup: ' + (prop_('SYNC_KEY') ? 'connected (triggers: ' + ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); }).join(', ') + ')' : 'not connected yet: Admin → Connect the Google Sheet backup'));
-  Logger.log('Max loading workbook: ' + (prop_('MAX_FILE_ID') ? DriveApp.getFileById(prop_('MAX_FILE_ID')).getName() : 'MAX_FILE_ID not set'));
+  if (prop_('MAX_FILE_ID')) { var mb = maxBook_(); var mr = maxReadAll_();
+    Logger.log('Max loading workbook: ' + mb.f.getName() + (mb.ss ? ' (Google Sheet: read and written)' : ' (.xlsx: read only; Admin → Make it a Google Sheet to write to it)') + ' · ' + mr.rows.length + ' monthly rows in ' + mr.els.length + ' tabs'); }
+  else Logger.log('Max loading workbook: MAX_FILE_ID not set');
   Logger.log('Portal_Users: ' + (s.getSheetByName(TABS.users[0]) ? 'present' : 'not created yet (made at the first sign-in)'));
 }
 
@@ -97,6 +99,10 @@ function doPost(e) {
         if (user.role !== 'Admin' || !req.sess) return json_({ ok: false, error: 'Sign in with an EPM admin account to connect the backup.' });
         lock.waitLock(30000);
         return json_(syncSetup_(req.sess));
+      case 'maxConvert':
+        if (user.role !== 'Admin') return json_({ ok: false, error: 'Only the admin can do this.' });
+        lock.waitLock(30000);
+        return json_(maxConvert_());
       case 'syncNow':
         if (!lock.tryLock(25000)) return json_({ ok: true, busy: true });
         return json_(syncOut_());
@@ -489,17 +495,20 @@ function syncSetup_(sess) {
   n.role_over = sbIn_('role_over', users, true);
   ['flags', 'intr', 'settings', 'plan'].forEach(function (k) { n[k] = sbIn_(k, tabObjs_(k), true); });
   n.maxload = sbIn_('maxload', readMaxLoad_(), true);
+  if (prop_('MAX_FILE_ID')) n.maxsheet = maxIn_(true);
   sbIn_('kv', [{ key: 'formInfo', value: formInfo_(target_()) }, { key: 'version', value: SERVICE_VERSION }, { key: 'imported', value: new Date().toISOString() }]);
   installTriggers_();
   return { ok: true, counts: n };
 }
 function installTriggers_() {
-  ScriptApp.getProjectTriggers().forEach(function (t) { if (['syncTick', 'onFormIn', 'onSheetEdit', 'syncHourly'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t); });
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (['syncTick', 'onFormIn', 'onSheetEdit', 'syncHourly', 'onMaxEdit'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t); });
   var s = ss_();
   ScriptApp.newTrigger('onFormIn').forSpreadsheet(s).onFormSubmit().create();
   ScriptApp.newTrigger('onSheetEdit').forSpreadsheet(s).onEdit().create();
   ScriptApp.newTrigger('syncTick').timeBased().everyMinutes(1).create();
   ScriptApp.newTrigger('syncHourly').timeBased().everyHours(1).create();
+  var mb = prop_('MAX_FILE_ID') ? maxBook_() : null;
+  if (mb && mb.ss) ScriptApp.newTrigger('onMaxEdit').forSpreadsheet(mb.ss).onEdit().create();
 }
 /** A form submission: its row goes to Supabase at once. */
 function onFormIn(e) {
@@ -520,7 +529,8 @@ function syncTick() { var l = LockService.getScriptLock(); if (!l.tryLock(5000))
 function syncHourly() {
   var l = LockService.getScriptLock(); if (!l.tryLock(20000)) return;
   try { syncOut_(); var form = formRows_(), seen = {}; form.forEach(function (x) { seen[x.date] = 1; }); sbIn_('form', form, true); sbIn_('hist', histAll_(seen), true);
-    sbIn_('kv', [{ key: 'formInfo', value: formInfo_(target_()) }, { key: 'version', value: SERVICE_VERSION }]); } finally { l.releaseLock(); }
+    sbIn_('kv', [{ key: 'formInfo', value: formInfo_(target_()) }, { key: 'version', value: SERVICE_VERSION }]);
+    if (prop_('MAX_FILE_ID')) try { maxIn_(false); } catch (err) { console.error(err); } } finally { l.releaseLock(); }
 }
 function writeTab_(key, rows) {
   var sh = tab_(key), w = TABS[key][1].length, last = sh.getLastRow();
@@ -547,9 +557,12 @@ function syncOut_() {
   if (kinds.indexOf('maxload') >= 0) { var ml = tab_('maxload'); writeTab_('maxload', j.maxload.map(function (x) { x[10] = x[10] ? new Date(x[10]) : ''; return x; }));
     if (j.maxload.length) ml.getRange(2, 1, j.maxload.length, 2).setNumberFormat('@'); }
   if (j.log && j.log.length) { var lg = tab_('log'); lg.getRange(lg.getLastRow() + 1, 1, j.log.length, 8).setValues(j.log.map(function (x) { x[0] = x[0] ? new Date(x[0]) : ''; return x.map(function (c) { return c === null ? '' : c; }); })); }
+  var mels = [];
+  if (j.maxcells && j.maxcells.length && prop_('MAX_FILE_ID')) try { mels = maxWrite_(j.maxcells); } catch (err) { console.error('max workbook: ' + err); }
   SpreadsheetApp.flush();
   var d = rpc_('kea_sync_done', { p_key: prop_('SYNC_KEY'), p_upto: j.upto, p_rows: done, p_log_to: j.logTo });
-  return { ok: !!d.ok, sent: (j.readings || []).length, kinds: kinds };
+  if (mels.length) try { maxIn_(true, mels); } catch (err) { console.error(err); }   // the workbook as it now stands goes back to Supabase
+  return { ok: !!d.ok, sent: (j.readings || []).length, kinds: kinds, workbook: mels.length };
 }
 
 /* ---------- maximum loading: one row per element and month ---------- */
@@ -595,7 +608,8 @@ function saveMaxLoad_(user, items, replace) {
     sh.getRange(r0, 1, add.length, 11).setNumberFormats(add.map(function () { return FMT; })).setValues(add);
   }
   log_(user, replace ? 'maxload-import' : 'maxload', '', '', '', items.length + ' row(s)', '');
-  return { ok: true, n: items.length };
+  var wb = 0; if (!replace && !prop_('SYNC_KEY') && prop_('MAX_FILE_ID')) try { wb = maxWrite_(items).length; } catch (err) { console.error('max workbook: ' + err); }
+  return { ok: true, n: items.length, workbook: wb };
 }
 function num_(x) { return x === '' || x === null || x === undefined || isNaN(+x) ? '' : +x; }
 
@@ -611,4 +625,140 @@ function savePlan_(user, it) {
   }
   log_(user, 'outage-plan', '', it.Id, '', it.Status || 'Requested', it.Purpose);
   return { ok: true, id: it.Id };
+}
+
+
+/* ---------- the maximum-loading workbook, both ways ----------
+ * MAX_FILE_ID names the workbook "Max Loading Info of ICTs and Lines".
+ *  - A Google Sheet is read and written: a hand edit goes to Supabase at once (trigger onMaxEdit),
+ *    and a month entered on the portal is written into that element's tab, in its month's row.
+ *  - An .xlsx can only be read (through a temporary Google Sheet copy, made again only when the file changes).
+ *    Admin → "Make it a Google Sheet" makes a Google Sheet copy beside it and links the copy; the .xlsx is kept unchanged.
+ * Only the columns Month, Amp, MW, Date, Time, C MVAr, C Voltage and Average are written, never a cell holding a formula. */
+var MAX_TABS = [['ict1', /^ICT\s*-?1$/i], ['ict2', /^ICT\s*-?2$/i], ['404', /^Gir.*1$/i], ['407', /^Gir.*2$/i], ['410', /^Lonik.*1$/i], ['413', /^Lonik.*2$/i],
+  ['205', /nagar/i], ['206', /bhose|belwandi/i], ['209', /shirsu/i], ['210', /bhigwan/i], ['211', /^Jeur.*1$/i], ['212', /^Jeur.*2$/i]];
+var GSHEET = 'application/vnd.google-apps.spreadsheet';
+function maxElOf_(name) { name = String(name).trim(); for (var i = 0; i < MAX_TABS.length; i++) if (MAX_TABS[i][1].test(name)) return MAX_TABS[i][0]; return null; }
+function maxBook_() {
+  var f = DriveApp.getFileById(prop_('MAX_FILE_ID'));
+  return { f: f, ss: f.getMimeType() === GSHEET ? SpreadsheetApp.openById(f.getId()) : null };
+}
+function driveCopy_(id, name, parent) {
+  var body = { name: name, mimeType: GSHEET }; if (parent) body.parents = [parent];
+  var r = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id + '/copy?supportsAllDrives=true', { method: 'post', contentType: 'application/json',
+    payload: JSON.stringify(body), headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+  var j = JSON.parse(r.getContentText()); if (!j.id) throw new Error('Drive could not copy the workbook: ' + r.getContentText().slice(0, 200));
+  return j.id;
+}
+const MAXP = { pad: function (n) { return ('0' + n).slice(-2); } };
+function maxYM_(v, tz) {
+  if (v instanceof Date) return Utilities.formatDate(v, tz, 'yyyy-MM');
+  if (typeof v === 'number') { var d = new Date(Date.UTC(1899, 11, 30) + Math.round(v * 864e5)); return d.getUTCFullYear() + '-' + MAXP.pad(d.getUTCMonth() + 1); }
+  var s = String(v), x = s.match(/(\d{4})-(\d{2})/); if (x) return x[1] + '-' + x[2];
+  x = s.match(/(\d{1,2})[./-](\d{1,2})[./-](\d{4})/); return x ? x[3] + '-' + MAXP.pad(+x[2]) : null;
+}
+function maxDate_(v, tz) {
+  if (v === '' || v === null) return '';
+  if (v instanceof Date) return Utilities.formatDate(v, tz, 'yyyy-MM-dd');
+  if (typeof v === 'number') { var d = new Date(Date.UTC(1899, 11, 30) + Math.round(v * 864e5)); return d.getUTCFullYear() + '-' + MAXP.pad(d.getUTCMonth() + 1) + '-' + MAXP.pad(d.getUTCDate()); }
+  var x = String(v).match(/(\d{1,2})[./-](\d{1,2})[./-](\d{4})/); return x ? x[3] + '-' + MAXP.pad(+x[2]) + '-' + MAXP.pad(+x[1]) : String(v);
+}
+function maxTime_(v, shown) {
+  if (v === '' || v === null) return '';
+  var x = String(shown || '').match(/(\d{1,2}):(\d{2})/); if (x) return MAXP.pad(+x[1]) + ':' + x[2];
+  if (typeof v === 'number') { var m = Math.round((v % 1) * 1440); return MAXP.pad(Math.floor(m / 60) % 24) + ':' + MAXP.pad(m % 60); }
+  x = String(v).match(/(\d{1,2}):(\d{2})/); return x ? MAXP.pad(+x[1]) + ':' + x[2] : String(v);
+}
+function maxNum_(x) { return x === '' || x === null || x === undefined || typeof x === 'boolean' || x instanceof Date || !isFinite(+x) ? null : +x; }
+/** One element tab: the rows of its MAX LOADING DETAILS table (same rules as the portal's reader of the .xlsx). */
+function maxReadTab_(sh, el, tz) {
+  var n = Math.min(sh.getLastRow(), 1800), out = { rows: [], head: 0, months: {}, last: 0 }; if (n < 2) return out;
+  var rg = sh.getRange(1, 1, n, 11), v = rg.getValues(), d = rg.getDisplayValues(), A = function (r) { return r >= 1 && r <= n ? v[r - 1][0] : ''; };
+  var r0 = 0; for (var r = 1; r < Math.min(n, 400); r++) if (String(A(r)).toUpperCase().indexOf('MAX LOADING DETAILS') >= 0) { r0 = r; break; }
+  if (!r0) return out;
+  while (r0 < Math.min(n, 420) && String(A(r0)).trim().toLowerCase() !== 'month') r0++;
+  out.head = r0;
+  for (var r = r0 + 1; r <= n && r < r0 + 1200; r++) {
+    var m = A(r); if (m === '' || m === null) { if (A(r + 1) === '' && A(r + 2) === '' && r > r0 + 2) break; continue; }
+    var ym = maxYM_(m, tz); if (!ym) continue;
+    if (!out.months[ym]) out.months[ym] = r; out.last = r;   // a month row, filled or still empty
+    var row = v[r - 1], a = maxNum_(row[1]), mw = maxNum_(row[2]); if (a === null && mw === null) continue;
+    out.rows.push({ el: el, ym: ym, A: a, MW: mw, date: maxDate_(row[3], tz), time: maxTime_(row[4], d[r - 1][4]), MVAr: maxNum_(row[5]), kV: maxNum_(row[6]), avg: maxNum_(row[10]) || '', tab: sh.getName(), sheet_row: r });
+  }
+  return out;
+}
+function maxReadSS_(ss, only) {
+  var tz = ss.getSpreadsheetTimeZone(), rows = [], els = [];
+  ss.getSheets().forEach(function (sh) { var el = maxElOf_(sh.getName()); if (!el || els.indexOf(el) >= 0 || (only && only.indexOf(el) < 0)) return;
+    els.push(el); rows = rows.concat(maxReadTab_(sh, el, tz).rows); });
+  return { rows: rows, els: els };
+}
+/** Every element tab of the workbook (an .xlsx is read through a temporary Google Sheet copy, deleted at once). */
+function maxReadAll_(only) {
+  var mb = maxBook_(); if (mb.ss) return maxReadSS_(mb.ss, only);
+  var tmp = driveCopy_(mb.f.getId(), 'tmp max loading read', null);
+  try { return maxReadSS_(SpreadsheetApp.openById(tmp), only); }
+  finally { UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + tmp + '?supportsAllDrives=true', { method: 'delete', headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true }); }
+}
+/** Workbook → Supabase. force: read even if the file has not changed. only: element ids to read. */
+function maxIn_(force, only) {
+  var mb = maxBook_(), mod = mb.f.getLastUpdated().toISOString();
+  if (!force && !only && prop_('MAX_SEEN') === mod) return 0;
+  var r = maxReadAll_(only);
+  var res = rpc_('kea_sync_maxsheet', { p_key: prop_('SYNC_KEY'), p_rows: { els: r.els, rows: r.rows, info: { name: mb.f.getName(), modified: mod, live: !!mb.ss, n: r.rows.length } } });
+  if (!res.ok) throw new Error('Supabase (max workbook): ' + (res.error || 'failed'));
+  if (!only) PropertiesService.getScriptProperties().setProperty('MAX_SEEN', mod);
+  return res.n;
+}
+/** A hand edit in the workbook (Google Sheet): that tab goes to Supabase at once. */
+function onMaxEdit(e) {
+  try { var sh = e && e.range && e.range.getSheet(), el = sh && maxElOf_(sh.getName()); if (!el || !prop_('SYNC_KEY')) return;
+    var tz = sh.getParent().getSpreadsheetTimeZone(), mb = maxBook_();
+    rpc_('kea_sync_maxsheet', { p_key: prop_('SYNC_KEY'), p_rows: { els: [el], rows: maxReadTab_(sh, el, tz).rows, info: { name: mb.f.getName(), modified: new Date().toISOString(), live: true } } });
+  } catch (err) { console.error(err); }
+}
+/** Portal months → the workbook's tabs. Returns the element ids written. An .xlsx is left alone. */
+function maxWrite_(items) {
+  var mb = maxBook_(); if (!mb.ss) return [];
+  var ss = mb.ss, tz = ss.getSpreadsheetTimeZone(), tabs = {}, done = [];
+  ss.getSheets().forEach(function (sh) { var el = maxElOf_(sh.getName()); if (el && !tabs[el]) tabs[el] = sh; });
+  items.forEach(function (it) {
+    var sh = tabs[it.el]; if (!sh || !/^\d{4}-\d{2}$/.test(it.ym)) return;
+    var t = maxReadTab_(sh, it.el, tz); if (!t.head) return;
+    var at = t.months[it.ym] || 0, before = 0, last = Math.max(t.head, t.last);
+    Object.keys(t.months).forEach(function (ym) { var r = t.months[ym]; if (ym > it.ym && (!before || r < before)) before = r; });
+    if (!at) {   // a new month: a row in date order, formatted and with formulas like its neighbour
+      var ref = before ? before : last;
+      if (before) { sh.insertRowBefore(before); at = before; ref = before + 1; } else { sh.insertRowAfter(last); at = last + 1; }
+      if (ref !== t.head) {
+        var src = sh.getRange(ref, 1, 1, sh.getLastColumn()), fx = src.getFormulasR1C1()[0];
+        src.copyTo(sh.getRange(at, 1, 1, fx.length), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+        fx.forEach(function (f, c) { if (f) sh.getRange(at, c + 1).setFormulaR1C1(f); });
+      }
+      var m0 = sh.getRange(ref, 1).getValue();
+      sh.getRange(at, 1).setValue(m0 instanceof Date || ref === t.head ? Utilities.parseDate(it.ym + '-01', tz, 'yyyy-MM-dd') : Utilities.formatDate(Utilities.parseDate(it.ym + '-01', tz, 'yyyy-MM-dd'), tz, 'MMM-yyyy'));
+    }
+    var cur = sh.getRange(at, 1, 1, 11), fml = cur.getFormulas()[0], vals = cur.getValues()[0];
+    var put = function (col, val) { if (val === '' || val === null || val === undefined) return; if (fml[col - 1]) return; sh.getRange(at, col).setValue(val); };
+    put(2, maxNum_(it.A)); put(3, maxNum_(it.MW));
+    if (it.date && /^\d{4}-\d{2}-\d{2}$/.test(it.date)) {
+      var dv = Utilities.parseDate(it.date, tz, 'yyyy-MM-dd');
+      put(4, vals[3] === '' || vals[3] instanceof Date || typeof vals[3] === 'number' ? dv : Utilities.formatDate(dv, tz, 'dd-MM-yyyy'));
+    }
+    if (it.time && /^\d{1,2}:\d{2}$/.test(it.time)) put(5, it.time);
+    put(6, maxNum_(it.MVAr)); put(7, maxNum_(it.kV)); put(11, maxNum_(it.avg));
+    if (done.indexOf(it.el) < 0) done.push(it.el);
+  });
+  return done;
+}
+/** Admin: make a Google Sheet copy of the .xlsx beside it and link the copy (the .xlsx itself is not changed). */
+function maxConvert_() {
+  if (!prop_('MAX_FILE_ID')) return { ok: false, error: 'MAX_FILE_ID is not set.' };
+  var mb = maxBook_(); if (mb.ss) return { ok: true, already: true, name: mb.f.getName(), url: mb.ss.getUrl() };
+  var par = null; try { var it = mb.f.getParents(); if (it.hasNext()) par = it.next().getId(); } catch (e) { }
+  var id = driveCopy_(mb.f.getId(), mb.f.getName().replace(/\.xlsx$/i, '') + ' (Google Sheet)', par);
+  var P = PropertiesService.getScriptProperties(); P.setProperty('MAX_FILE_XLSX', mb.f.getId()); P.setProperty('MAX_FILE_ID', id); P.deleteProperty('MAX_SEEN');
+  var n = 0; if (prop_('SYNC_KEY')) { installTriggers_(); n = maxIn_(true); }
+  var f = DriveApp.getFileById(id);
+  return { ok: true, name: f.getName(), url: f.getUrl(), rows: n };
 }
