@@ -47,7 +47,8 @@ function testSheet() {
   Logger.log('Spreadsheet: ' + s.getName() + (prop_('SHEET_ID') ? ' (from SHEET_ID)' : ' (the sheet this script is bound to)'));
   Logger.log('Tabs: ' + s.getSheets().map(function (x) { return x.getName(); }).join(', '));
   Logger.log(s.getSheetByName(name) ? 'OK: readings tab "' + name + '" found.' : 'PROBLEM: readings tab "' + name + '" is NOT in this spreadsheet. Fix SHEET_ID / TARGET_SHEET.');
-  Logger.log('Supabase backup: ' + (prop_('SYNC_KEY') ? 'connected (triggers: ' + ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); }).join(', ') + ')' : 'not connected yet: Admin → Connect the Google Sheet backup'));
+  CacheService.getScriptCache().remove('syncOk');
+  Logger.log('Master database (Supabase): ' + (syncKeyOk_() ? 'connected (triggers: ' + ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); }).join(', ') + ')' : 'NOT connected. ' + NOT_LINKED + ' Until then the portal reads and writes the sheet directly, and the timed triggers do nothing.'));
   if (prop_('MAX_FILE_ID')) { var mb = maxBook_(); var mr = maxReadAll_();
     Logger.log('Max loading workbook: ' + mb.f.getName() + (mb.ss ? ' (Google Sheet: read and written)' : ' (.xlsx: read only; Admin → Make it a Google Sheet to write to it)') + ' · ' + mr.rows.length + ' monthly rows in ' + mr.els.length + ' tabs'); }
   else Logger.log('Max loading workbook: MAX_FILE_ID not set');
@@ -467,11 +468,21 @@ function sessUser_(sess) {
   return { name: o.name, role: EPM_ROLE[String(o.role).toLowerCase()] || 'Viewer', sess: sess };
 }
 function sha256_(s) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
+var NOT_LINKED = 'The Google Sheet is not connected to the master database yet (or its key was reset). Open the portal as the EPM admin: Admin → Connect the master database.';
 function sbIn_(kind, rows, replace) {
   var r = rpc_('kea_sync_in', { p_key: prop_('SYNC_KEY'), p_kind: kind, p_rows: rows, p_replace: !!replace });
-  if (!r.ok) throw new Error('Supabase (' + kind + '): ' + (r.error || 'failed'));
+  if (!r.ok) throw new Error('Supabase (' + kind + '): ' + (/key not accepted/i.test(r.error || '') ? NOT_LINKED : (r.error || 'failed')));
   return r.n;
 }
+/** True when Supabase accepts this script's sync key (an empty, harmless call). Cached for 10 minutes. */
+function syncKeyOk_() {
+  if (!prop_('SYNC_KEY')) return false;
+  var c = CacheService.getScriptCache(), v = c.get('syncOk'); if (v) return v === '1';
+  var r = rpc_('kea_sync_in', { p_key: prop_('SYNC_KEY'), p_kind: 'kv', p_rows: [], p_replace: false }), ok = !!r.ok;
+  if (!r.down) c.put('syncOk', ok ? '1' : '0', 600); return ok;
+}
+/** The timed and sheet triggers do nothing until the backup is connected: no failure e-mails every hour. */
+function linked_(who) { if (syncKeyOk_()) return true; console.warn(who + ': ' + NOT_LINKED); return false; }
 function formRows_() {
   var sh = target_(), last = sh.getLastRow(), out = []; if (last < 2) return out;
   var v = sh.getRange(2, 1, last - 1, FIRST_COL - 1 + N_READ).getValues();
@@ -499,7 +510,7 @@ function tabObjs_(key) { return readTab_(key).rows.map(function (o) { delete o._
 function syncSetup_(sess) {
   var key = prop_('SYNC_KEY');
   if (!key) { key = Utilities.getUuid() + Utilities.getUuid(); PropertiesService.getScriptProperties().setProperty('SYNC_KEY', key); }
-  var r = rpc_('kea_sync_setkey', { p_session: sess, p_hash: sha256_(key) });
+  var r = rpc_('kea_sync_setkey', { p_session: sess, p_hash: sha256_(key) }); CacheService.getScriptCache().remove('syncOk');
   if (!r.ok) return { ok: false, error: r.error || 'Supabase refused the key.' };
   var form = formRows_(), seen = {}; form.forEach(function (x) { seen[x.date] = 1; });
   var n = { form: sbIn_('form', form, true), hist: sbIn_('hist', histAll_(seen), true) };
@@ -525,11 +536,13 @@ function installTriggers_() {
 }
 /** A form submission: its row goes to Supabase at once. */
 function onFormIn(e) {
+  if (!linked_('onFormIn')) return;
   try { var r = e && e.range ? e.range.getRow() : target_().getLastRow(), sh = target_();
     var x = formRow_(sh.getRange(r, 1, 1, FIRST_COL - 1 + N_READ).getValues()[0], r); if (x) sbIn_('form', [x]); } catch (err) { console.error(err); }
 }
 /** A hand edit in Form Responses 2: the rows touched go to Supabase. Edits made by this script do not fire it. */
 function onSheetEdit(e) {
+  if (!linked_('onSheetEdit')) return;
   try {
     var rg = e && e.range; if (!rg || rg.getSheet().getName() !== target_().getName()) return;
     var r0 = Math.max(2, rg.getRow()), n = rg.getLastRow() - r0 + 1; if (n < 1) return;
@@ -538,8 +551,9 @@ function onSheetEdit(e) {
     if (rows.length) sbIn_('form', rows);
   } catch (err) { console.error(err); }
 }
-function syncTick() { var l = LockService.getScriptLock(); if (!l.tryLock(5000)) return; try { syncOut_(); } finally { l.releaseLock(); } }
+function syncTick() { if (!linked_('syncTick')) return; var l = LockService.getScriptLock(); if (!l.tryLock(5000)) return; try { syncOut_(); } finally { l.releaseLock(); } }
 function syncHourly() {
+  if (!linked_('syncHourly')) return;
   var l = LockService.getScriptLock(); if (!l.tryLock(20000)) return;
   try { syncOut_(); var form = formRows_(), seen = {}; form.forEach(function (x) { seen[x.date] = 1; }); sbIn_('form', form, true); sbIn_('hist', histAll_(seen), true);
     sbIn_('kv', [{ key: 'formInfo', value: formInfo_(target_()) }, { key: 'version', value: SERVICE_VERSION }]);
@@ -621,7 +635,7 @@ function saveMaxLoad_(user, items, replace) {
     sh.getRange(r0, 1, add.length, 11).setNumberFormats(add.map(function () { return FMT; })).setValues(add);
   }
   log_(user, replace ? 'maxload-import' : 'maxload', '', '', '', items.length + ' row(s)', '');
-  var wb = 0; if (!replace && !prop_('SYNC_KEY') && prop_('MAX_FILE_ID')) try { wb = maxWrite_(items).length; } catch (err) { console.error('max workbook: ' + err); }
+  var wb = 0; if (!replace && !syncKeyOk_() && prop_('MAX_FILE_ID')) try { wb = maxWrite_(items).length; } catch (err) { console.error('max workbook: ' + err); }
   return { ok: true, n: items.length, workbook: wb };
 }
 function num_(x) { return x === '' || x === null || x === undefined || isNaN(+x) ? '' : +x; }
@@ -728,7 +742,7 @@ function maxIn_(force, only) {
 }
 /** A hand edit in the workbook (Google Sheet): that tab goes to Supabase at once. */
 function onMaxEdit(e) {
-  try { var sh = e && e.range && e.range.getSheet(), el = sh && maxElOf_(sh.getName()); if (!el || !prop_('SYNC_KEY')) return;
+  try { var sh = e && e.range && e.range.getSheet(), el = sh && maxElOf_(sh.getName()); if (!el || !linked_('onMaxEdit')) return;
     var tz = sh.getParent().getSpreadsheetTimeZone(), mb = maxBook_();
     rpc_('kea_sync_maxsheet', { p_key: prop_('SYNC_KEY'), p_rows: { els: [el], rows: maxReadTab_(sh, el, tz).rows, info: { name: mb.f.getName(), modified: new Date().toISOString(), live: true } } });
   } catch (err) { console.error(err); }
@@ -779,7 +793,7 @@ function maxConvert_() {
   var par = null; try { var it = mb.f.getParents(); if (it.hasNext()) par = it.next().getId(); } catch (e) { }
   var id = driveCopy_(mb.f.getId(), mb.f.getName().replace(/\.xlsx$/i, '') + ' (Google Sheet)', par);
   var P = PropertiesService.getScriptProperties(); P.setProperty('MAX_FILE_XLSX', mb.f.getId()); P.setProperty('MAX_FILE_ID', id); P.deleteProperty('MAX_SEEN');
-  var n = 0; if (prop_('SYNC_KEY')) { installTriggers_(); n = maxIn_(true); }
+  var n = 0; if (syncKeyOk_()) { installTriggers_(); n = maxIn_(true); }
   var f = DriveApp.getFileById(id);
   return { ok: true, name: f.getName(), url: f.getUrl(), rows: n };
 }

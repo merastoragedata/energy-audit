@@ -82,3 +82,6 @@ The source note is not shown. "One element" opens on a chooser with every ICT an
 
 ## 50. Live updates
 An open page does not wait for a reload. Every minute while it is visible, and at once when the tab or phone app comes back to the front, the portal asks the data service for a small fingerprint of the readings tab (its last 80 rows) and of the portal tabs; when it changes (a new form entry, a corrected cell, a flag, an outage) the data is loaded again and the page redrawn in place. If someone is typing or a dialog is open, the update waits until they finish. A data service older than this (no fingerprint) is reloaded in full every two minutes instead; the master database is reloaded every 45 seconds.
+
+## 51. Timed triggers before the master database is connected
+The sync triggers (each minute, each hour, form submit, sheet edit, max-workbook edit) first check, once per 10 minutes, that Supabase accepts the script's sync key. Until the EPM admin presses Admin → Connect the master database, they do nothing and only write a note in the Apps Script log, so there are no hourly failure e-mails. A key left from an unfinished setup no longer counts as connected: portal saves of maximum loading keep going straight into the workbook. testSheet says plainly whether the master database is connected.
