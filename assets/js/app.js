@@ -2,7 +2,7 @@
 import { api, store, serviceUrl, account, journal, sendJournal, masterState } from './api.js';
 import { SERVICE_VERSION } from './config.js';
 import { vals } from './vals.js';
-import { fmt, fmtDate, iso, addDays, parse, LIM } from './engine.js';
+import { fmt, fmtDate, fmtDT, iso, addDays, parse, LIM } from './engine.js';
 import { CHANNELS, CH, AUDIT_BAYS, BAYS } from './channels.js';
 import { $, $$, esc, icon, toast, modal, countUp, typewrite, sparkline, reduced } from './ui.js';
 import { flowSVG } from './viz.js';
@@ -50,6 +50,22 @@ function pwEyes(root) {
     w.append(b);
   });
 }
+// every date box shows the portal's date format (20-Dec-2026) over the browser's own picker, which stays for choosing
+const VALUE = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+function dateText(inp) { const v = VALUE.get.call(inp); if (!v) return ''; if (inp.type === 'date') return fmtDate(v); if (inp.type === 'month') return `${MONS[+v.slice(5, 7) - 1]}-${v.slice(0, 4)}`; return fmtDT(v); }
+function dateFx(root) {
+  root.querySelectorAll('input[type=date]:not([data-dfx]),input[type=datetime-local]:not([data-dfx]),input[type=month]:not([data-dfx])').forEach(inp => {
+    inp.dataset.dfx = '1';
+    const w = document.createElement('span'); w.className = 'dfx'; inp.parentNode.insertBefore(w, inp); w.append(inp);
+    const lab = document.createElement('span'); lab.className = 'dfx-t'; lab.setAttribute('aria-hidden', 'true'); w.append(lab);
+    const upd = () => { const t = dateText(inp); lab.textContent = t || (inp.type === 'month' ? 'Mmm-yyyy' : inp.type === 'date' ? 'dd-Mmm-yyyy' : 'dd-Mmm-yyyy hh:mm'); w.classList.toggle('empty', !t); };
+    Object.defineProperty(inp, 'value', { configurable: true, get() { return VALUE.get.call(this); }, set(v) { VALUE.set.call(this, v); upd(); } });
+    inp.addEventListener('input', upd); inp.addEventListener('change', upd);
+    inp.addEventListener('click', () => { try { inp.showPicker(); } catch { } });
+    upd();
+  });
+}
+new MutationObserver(() => dateFx(document.body)).observe(document.documentElement, { childList: true, subtree: true });
 new MutationObserver(() => pwEyes(document.body)).observe(document.documentElement, { childList: true, subtree: true });
 // ---------- boot ----------
 async function boot() {

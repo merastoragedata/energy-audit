@@ -1,6 +1,7 @@
 // Excel from the paper on screen: one sheet for each A4 page, in the same order and with the same
 // headings, key figures, tables (with their fills, merged headers and bold totals) and notes.
 // Each graph is placed in the sheet as the same picture the PDF carries, so the two files match.
+import { fmtDT } from './engine.js';
 import { zip } from './report.js';
 
 const enc = new TextEncoder();
@@ -167,7 +168,7 @@ export async function pagesXLSX(pages, names, opt = {}) {
     };
     await walk(pg);
     const ft = scr ? null : pg.querySelector('.ft'); if (ft) { line([]); line([{ v: [...ft.children].map(T).filter(Boolean).join('  ·  ') || T(ft), s: 18 }]); }
-    if (scr && opt.footer) { line([]); line([{ v: `${opt.footer} · exported ${new Date().toLocaleString('en-IN')}`, s: 18 }]); }
+    if (scr && opt.footer) { line([]); line([{ v: `${opt.footer} · exported ${fmtDT(new Date())}`, s: 18 }]); }
     sheets.push({ name: names?.[pi] || (() => { const h1 = T(pg.querySelector('h1')), same = pages.filter(x => T(x.querySelector('h1')) === h1).length > 1; return `${pi + 1} ${same ? T(pg.querySelector('h2')) || h1 : h1}`.slice(0, 31); })(), widths, rows, merges, images, heights, pxPerChar });
   }
   return book(sheets);

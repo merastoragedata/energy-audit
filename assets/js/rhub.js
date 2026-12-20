@@ -2,7 +2,7 @@
 // four findings picked from the data, loss health against the band, a loading league,
 // where the energy comes from and goes to, and a card for every element.
 import { esc, icon } from './ui.js';
-import { LIM } from './engine.js';
+import { LIM, fmtDate } from './engine.js';
 import { spark, ring } from './chart.js';
 
 const ok = v => v != null && Number.isFinite(v);
@@ -58,7 +58,7 @@ export function hubHTML(c) {
   // four findings
   const ins = [
     c.settle && { ic: 'check', lab: 'To settle', cls: c.settle.days.length ? 'warn' : 'good', name: c.settle.days.length ? `Days beyond ±${LIM.lo} %` : `Every day within ±${LIM.lo} %`, val: String(c.settle.days.length), u: c.settle.days.length === 1 ? 'day' : 'days',
-      foot: `${c.settle.days.length ? `latest ${c.settle.days.at(-1).slice(8)}/${c.settle.days.at(-1).slice(5, 7)} · ` : ''}${c.settle.open ? `${c.settle.open} reading${c.settle.open > 1 ? 's' : ''} waiting for review · ` : ''}open the settlement plan`, href: `#/settle/${ym}` },
+      foot: `${c.settle.days.length ? `latest ${fmtDate(c.settle.days.at(-1))} · ` : ''}${c.settle.open ? `${c.settle.open} reading${c.settle.open > 1 ? 's' : ''} waiting for review · ` : ''}open the settlement plan`, href: `#/settle/${ym}` },
     busy && { ic: 'gauge', lab: 'Most loaded on average', cls: sevP(sum[busy.id].ap), name: busy.name, val: f(sum[busy.id].ap, 0), u: '% of rating', foot: `${f(sum[busy.id].mw, 0)} MW average`, href: `#/card/${busy.id}/${ym}` },
     { ic: 'bolt', lab: 'Highest maximum', cls: pkd ? sevP(sum[pkd.id].pp) : '', name: pkd ? pkd.name : 'Not entered', val: pkd ? f(sum[pkd.id].pp, 0) : '–', u: '% of rating', foot: pkd ? `from the maximum loading register${nFlag ? ` · ${nFlag} to check` : ''}` : `${nMax} elements entered`, href: `#/maxload/${ym}` },
     mover && { ic: 'report', lab: 'Biggest change', cls: Math.abs(mover.d) > 25 ? 'warn' : 'info', name: mover.e.name, val: `${mover.d >= 0 ? '+' : '−'}${Math.abs(mover.d).toFixed(0)}`, u: '% typical MW', foot: `typical day ${f(pv[mover.e.id].med, 0)} → ${f(sum[mover.e.id].med, 0)} MW against the month before`, href: `#/card/${mover.e.id}/${ym}` },

@@ -2,7 +2,7 @@
 // Every suggestion shows its effect on loss and on average loading, for this day and
 // the next, before it is applied. Nothing changes until the operator chooses.
 import { api, store } from './api.js';
-import { Audit, fmt, fmtDate, addDays, iso, LIM } from './engine.js';
+import { Audit, fmt, fmtDate, fmtDT, addDays, iso, LIM } from './engine.js';
 import { CHANNELS, CH, BAYS, AUDIT_BAYS, BALANCES, colLetter, INTERRUPTION_TYPES, AUX, N_VALS } from './channels.js';
 import { $, $$, esc, icon, toast, modal } from './ui.js';
 import { S, canEdit, isAdmin, today } from './state.js';
@@ -25,10 +25,7 @@ const reg = v => v == null ? '–' : String(Number.isInteger(v) ? v : +v.toFixed
 const num = s => { s = String(s ?? '').replace(/,/g, '').trim(); if (s === '') return null; const v = +s; return Number.isFinite(v) ? v : NaN; };
 
 function defaultDate() {
-  const a = S.audit, miss = a.missingDates().filter(d => d >= addDays(today(), -45));
-  if (miss.length) return miss[0];
-  const y = addDays(today(), -1);
-  return a.has(y) ? y : (a.dates.at(-1) && a.dates.at(-1) < y ? addDays(a.dates.at(-1), 1) : y);
+  return addDays(today(), -1);   // readings are entered the next morning: always yesterday
 }
 
 export function entryPage(main, d) {
@@ -50,7 +47,7 @@ export function entryPage(main, d) {
 function render(main) {
   const { d, exists, ent, readonly } = E;
   const prev = addDays(d, -1), next = addDays(d, 1);
-  const who = exists ? `${esc(ent.first.by || 'form')}${ent.first.ts ? ' · ' + new Date(ent.first.ts).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : ''}` : '';
+  const who = exists ? `${esc(ent.first.by || 'form')}${ent.first.ts ? ' · ' + fmtDT(ent.first.ts) : ''}` : '';
   main.innerHTML = top(exists ? 'Edit readings' : 'Enter readings', `${fmtDate(d)} · ${exists ? `row ${ent.first.row} in Form Responses 2` : 'new date'}`,
     `<div class="row"><a class="btn sm" href="#/entry/${prev}" aria-label="Previous day">‹</a><input type="date" id="dpick" value="${d}" max="${today()}" aria-label="Date"><a class="btn sm" href="#/entry/${next}" aria-label="Next day">›</a></div>`) +
   (readonly ? `<div class="alert">${icon('alert')}<div><b>Read only.</b> ${ent && ent.first.hist ? `These readings come from the older register in <b>${esc(S.history || 'MWh Data')}</b>, row ${ent.first.hist}. Correct them there; the portal shows them for the audit and reports.` : d > today() ? 'This date is in the future.' : 'Only Admin can change dates before last month. You can still view the checks and suggestions.'}</div></div>` : '') +
@@ -102,7 +99,7 @@ function dupHtml(ent) {
   const p = ent.pick || {}, a = S.audit, d = E.d;
   const lossWith = r => { const o = { [d]: {} }; CHANNELS.forEach(c => { o[d][c.key] = r.vals[c.idx]; }); const x = a.day(d, o); return x ? x.bal.SS.loss : null; };
   const rows = ent.all.map(r => { const L = lossWith(r), use = r.row === p.row, first = r === ent.sheet;
-    return `<tr class="${use ? 'mx' : ''}"><td>Row ${r.row}${first ? ' <small class="muted">first · used by the sheet</small>' : ''}</td><td>${esc(r.by || '')}${r.ts ? `<br><small class="muted">${new Date(r.ts).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</small>` : ''}</td>
+    return `<tr class="${use ? 'mx' : ''}"><td>Row ${r.row}${first ? ' <small class="muted">first · used by the sheet</small>' : ''}</td><td>${esc(r.by || '')}${r.ts ? `<br><small class="muted">${fmtDT(r.ts)}</small>` : ''}</td>
       <td class="num ${L == null ? '' : Math.abs(L) < LIM.lo ? 'good-t' : Math.abs(L) < LIM.hi ? 'warn-t' : 'bad-t'}">${L == null ? '–' : L.toFixed(2) + ' %'}</td>
       <td>${use ? `<span class="status good">used by the portal</span>` : `<button class="btn sm" type="button" data-pick="${r.row}">Use this row</button>`}</td></tr>`; }).join('');
   const better = p.row !== ent.sheet.row;
@@ -315,7 +312,7 @@ function draftRestore() {
   if (dr.note && $('#note')) $('#note').value = dr.note;
   if (ch.length) apply(ch, 'restored draft');
   const n = ch.length + (dr.intr ? 1 : 0); if (!n && !dr.note) return;
-  const t = new Date(dr.t), when = t.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+  const t = new Date(dr.t), when = fmtDT(t);
   const b = document.createElement('div'); b.className = 'banner draftb'; b.id = 'draftb';
   b.innerHTML = `${icon('save')}<span><b>Unsaved work restored:</b> ${ch.length ? `${ch.length} reading${ch.length > 1 ? 's' : ''}` : ''}${dr.intr ? `${ch.length ? ' and ' : ''}the interruptions` : ''}${!n ? 'the note' : ''} typed ${dr.by ? 'by ' + esc(dr.by) + ' ' : ''}on ${when}. Kept on this device until you save.</span><button class="btn ghost sm" id="draftx" type="button">Discard</button>`;
   $('.top')?.after(b);

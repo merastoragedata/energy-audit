@@ -12,6 +12,8 @@ export const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toIS
 export const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 export const addDays = (s, n) => iso(new Date(parse(s).getTime() + n * DAY));
 export const fmtDate = s => parse(s).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).replace(/ /g, '-');
+/** A date and time as 20-Dec-2026 14:30 (local time), the portal's one date format. */
+export const fmtDT = t => { const d = t instanceof Date ? t : new Date(t); if (isNaN(d)) return ''; const p = n => String(n).padStart(2, '0'); return `${p(d.getDate())}-${d.toLocaleDateString('en-GB', { month: 'short' })}-${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
 

@@ -88,3 +88,6 @@ The sync triggers (each minute, each hour, form submit, sheet edit, max-workbook
 
 ## 52. Hiding the duplicate-row note
 When a date has more than one form row and the row the portal uses is already the first row (the sheet's), nothing needs doing, so the note has an "OK, hide" button. It is hidden per date and row and remembered per user; a further row for that date brings the note back. A date whose best row is not yet the first row stays in the note until it is copied into the first row (adopted or accepted), and can then be hidden too.
+
+## 53. Entry date and date format
+Enter readings opens on yesterday's date (readings are entered the next morning); missing dates are still listed on the home page. Every date in the portal reads like 20-Dec-2026, and a date with a time like 20-Dec-2026 14:30. Date boxes show that format over the browser's own calendar picker, which is still used to choose the date.

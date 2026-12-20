@@ -1,6 +1,6 @@
 // Review queue, monthly report, interruptions register, outage planning, admin.
 import { api, store, journal, account } from './api.js';
-import { fmt, fmtDate, addDays, iso, DEFAULTS } from './engine.js';
+import { fmt, fmtDate, fmtDT, addDays, iso, DEFAULTS } from './engine.js';
 import { CHANNELS, BAYS, AUDIT_BAYS, BALANCES, INTERRUPTION_TYPES } from './channels.js';
 import { $, $$, esc, icon, toast, modal, download, sparkline } from './ui.js';
 import { S, isStaff, isAdmin, today } from './state.js';
@@ -11,7 +11,7 @@ import { epmUsersPanel } from './accounts.js';
 
 const bayName = b => BAYS.find(x => x.bay === b)?.name || b;
 const status = s => `<span class="status ${s === 'Open' || s === 'Requested' ? 'warn' : s === 'Accepted' || s === 'Approved' || s === 'Completed' ? 'good' : s === 'Rejected' ? 'bad' : 'info'}">${esc(s)}</span>`;
-const when = t => t ? new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+const when = t => t ? fmtDT(t) : '';
 
 // a strip of figures at the top of a page (shared look with the report cards hub)
 const strip = items => `<div class="hstrip">${items.filter(Boolean).map(([lab, v, ft, cls = '', href]) => `<${href ? `a href="${href}"` : 'div'} class="hs"><span class="lab">${lab}</span><b class="${cls}">${v}</b><span class="ft">${ft || ''}</span></${href ? 'a' : 'div'}>`).join('')}</div>`;
@@ -216,7 +216,7 @@ export async function adminPage(main) {
     <p class="small muted">${store.demo ? 'Demo data in this browser.' : `Connected. The link is kept in the database (Supabase, table kea_config) and reaches every device by itself. Writing to: <b>${esc(S.target)}</b>.`} After a new Apps Script deployment with a new link, change it there.</p></section>
   ${store.demo ? '' : `<section class="card" style="margin-bottom:16px"><h3>${icon('report')} Master database and Google Sheet backup</h3>
     ${S.master ? `<p><span class="status good">On</span> The portal reads and writes the <b>Supabase master database</b>. Every change is copied to the Google Sheet within a minute (at once after each save). Form submissions and hand edits in Form Responses 2 come into Supabase at once.</p>
-      <p class="small muted">Last copied to the sheet: <b>${S.lastSync ? esc(new Date(S.lastSync).toLocaleString('en-IN')) : 'not yet'}</b>${S.pending ? ` · <span class="warn-t">${S.pending} change${S.pending > 1 ? 's' : ''} waiting</span>` : ' · nothing waiting'}.</p>
+      <p class="small muted">Last copied to the sheet: <b>${S.lastSync ? esc(fmtDT(S.lastSync)) : 'not yet'}</b>${S.pending ? ` · <span class="warn-t">${S.pending} change${S.pending > 1 ? 's' : ''} waiting</span>` : ' · nothing waiting'}.</p>
       ${account.isEpmAdmin ? `<div class="row" style="gap:8px"><button class="btn sm" id="syncNow">${icon('check')} Copy to the sheet now</button><button class="btn ghost sm" id="syncSetup">Import the sheet again</button></div>` : ''}
 `
     : `<p>The portal reads the Google Sheet through the data service, which is slow. Connect the <b>Supabase master database</b> for fast loading: the whole sheet is imported once, then the portal works on Supabase and every change is copied back to the sheet as a backup.</p>

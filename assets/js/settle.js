@@ -79,7 +79,7 @@ function dayCard(p) {
       <div class="small muted">Load ${p.before?.load == null ? '–' : fmt(p.before.load, 0)} MW</div></div>
       <div class="row st-b">${p.changes.length && canEdit(p.date) ? `<button class="btn sm pri" data-acc="${p.date}">${icon('check')} Accept changes</button>` : ''}${p.changes.length ? `<button class="btn sm ai" data-open="${p.date}">${icon('edit')} Open in editor</button>` : `<a class="btn sm" href="#/entry/${p.date}">${icon('edit')} Open the day</a>`}</div></header>
     <div class="st-cs">${chip('Substation', p.before.SS, p.after.SS)}${chip('400 kV', p.before.B4, p.after.B4)}${chip('220 kV', p.before.B2, p.after.B2)}${chip('ICTs', p.before.ICT, p.after.ICT)}
-      ${p.next && p.nextBefore ? chip(`Next day ${p.next.slice(8)}/${p.next.slice(5, 7)}`, p.nextBefore.SS, p.nextAfter?.SS) : ''}</div>
+      ${p.next && p.nextBefore ? chip(`Next day ${fmtDate(p.next)}`, p.nextBefore.SS, p.nextAfter?.SS) : ''}</div>
     ${p.changes.length ? `<table class="tbl st-t"><thead><tr><th>Reading</th><th class="r">Now</th><th class="r">Proposed</th><th>Why</th></tr></thead><tbody>
       ${p.changes.map(c => `<tr><td>${esc(c.name)}<small>column ${esc(CH[c.k] ? colOf(c.k) : '')}</small></td><td class="r num">${reg(c.from)}</td><td class="r num"><b>${reg(c.v)}</b></td><td class="why">${esc(c.how)}</td></tr>`).join('')}</tbody></table>` : ''}
     ${p.note ? `<p class="small st-n">${esc(p.note)}</p>` : ''}</section>`;
