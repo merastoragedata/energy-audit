@@ -305,7 +305,7 @@ export function route() {
   $('#side')?.classList.remove('open');
   const main = $('#main');
   if (main && !main.dataset.ruled) { main.dataset.ruled = 1; ruleObs.observe(main, { childList: true, subtree: true }); }
-  const render = () => { main.onclick = null; window.onresize = null; main.className = 'main'; window.scrollTo(0, 0); main.scrollTop = 0; const r = PAGES[id](main, arg ? decodeURIComponent(arg) : undefined); document.body.dataset.page = id; main.classList.add('enter'); wireTop(); badges(); if (r && r.then) r.then(wireTop); };
+  const render = () => { main.onclick = null; window.onresize = null; document.body.classList.remove('typing'); main.className = 'main'; window.scrollTo(0, 0); main.scrollTop = 0; const r = PAGES[id](main, arg ? decodeURIComponent(arg) : undefined); document.body.dataset.page = id; main.classList.add('enter'); wireTop(); badges(); if (r && r.then) r.then(wireTop); };
   if (document.startViewTransition && !reduced() && main.childElementCount) { const vt = document.startViewTransition(render); vt.ready.catch(() => {}); vt.finished.catch(() => {}); } else render();
 }
 function moveInd() {

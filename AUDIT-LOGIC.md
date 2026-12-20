@@ -108,3 +108,9 @@ Loss stays in the tables and checks; the graphs show load analytics instead.
 - **Monthly audit:** the loss chips on top became Energy in, Energy out, Through the ICTs, Average loading, Peak day and Load factor. The Monthly Overview chart (screen, PDF and Excel) shows load only: the Excel export drops the line series and its % axis, and the title loses "and substation loss".
 - **Downloads:** the daily report's 30-day chart shows load with its 30-day average; the element report has no loss line and shows **Energy per day, each month** instead of Monthly loss; the monthly summary shows **Load factor for the month** for each element instead of Loss for the month.
 - **Maximum loading** had no loss graph; it is unchanged.
+
+## 56. Typing a reading on a phone
+
+- While a reading box has focus (`body.typing`), the bottom menu hides, the section pills stop sticking to the top, and the action bar shrinks to **Next ›** and **Save** just above the keyboard.
+- The box being typed is scrolled into the clear upper part of the screen, again when the keyboard finishes opening (`visualViewport` resize).
+- Import and export boxes stay inside their half of the row; the live impact lines under a box are plain rows that wrap, not round pills spilling over the next box. The two boxes of a bay line up at the top.

@@ -1172,7 +1172,26 @@ details.ml-mbm[open]>summary{margin-bottom:10px}
   .actbar .sp,.actbar .ab-chg{display:none}
   .actbar:has(~ .entry input:focus) .ab-st,.actbar:has(~ .entry input:focus) #undo,.actbar:has(~ .entry input:focus) #redo,.actbar:has(~ .entry input:focus) #abmore{display:none}
   .actbar:has(~ .entry input:focus){grid-template-areas:"next save save save save"}
-  body[data-page=entry] .main{padding-bottom:calc(var(--tabbar, 64px) + 160px + env(safe-area-inset-bottom))}
+  body[data-page=entry] .main{padding-bottom:calc(var(--tabbar, 64px) + 160px + env(safe-area-inset-bottom))}body.typing[data-page=entry] .main{padding-bottom:55vh}
 }
 @media (max-width:400px){.actbar .ab-p{display:none}.actbar .ab-loss{padding:6px 9px}}
 @media (max-width:860px){.actbar #save[disabled]{opacity:.6;filter:none;box-shadow:none}}
+/* typing a reading on a phone: nothing sits over the boxes, only Next and Save stay just above the keyboard */
+@media (max-width:860px){
+  body.typing .tabbar{display:none}
+  body.typing .gnav{position:static}
+  body.typing .actbar{bottom:calc(6px + env(safe-area-inset-bottom));grid-template-areas:"next save save save save";padding:6px 8px;box-shadow:0 -4px 16px rgba(15,23,42,.10)}
+  body.typing .actbar .ab-st,body.typing .actbar #undo,body.typing .actbar #redo,body.typing .actbar #abmore,body.typing .actbar .ab-tools{display:none!important}
+  body.typing .actbar #nextb,body.typing .actbar #save{height:44px}
+  body.typing .field:focus-within{position:relative;z-index:2;box-shadow:0 0 0 3px color-mix(in srgb,var(--a1) 35%,transparent)}
+  body.typing .field input.num:focus{font-size:20px;font-weight:700}
+}
+/* phones: import/export boxes stay inside their half; the live impact lines are plain rows, never round blobs over the next box */
+@media (max-width:860px){
+  .eb-f>.field{grid-template-columns:minmax(0,1fr)!important;min-width:0;padding:10px 10px}
+  .eb-f>.field>*{min-width:0;grid-column:1/-1;max-width:100%}
+  .field input.num{width:100%;min-width:0;box-sizing:border-box}
+  .field .live{display:grid;gap:3px}
+  .lv{display:block;border-radius:8px;padding:3px 8px;overflow-wrap:anywhere;line-height:1.35}
+}
+@media (max-width:860px){.eb-f{align-items:start}.eb-f>.field{align-content:start;align-self:start}}

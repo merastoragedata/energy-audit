@@ -149,12 +149,20 @@ function complete(k, s) {
   if (m[1].length < pw) return false;
   return pDec ? m[2] != null && m[2].length === 2 : m[2] == null || m[2].length === 2;
 }
+// on a phone the keyboard takes the lower half: put the box being typed in the clear upper part of what is left
+function clearView(inp) {
+  if (!matchMedia('(max-width: 860px)').matches) return;
+  const go = () => { if (document.activeElement !== inp) return; const vv = window.visualViewport, h = vv ? vv.height : innerHeight, r = inp.getBoundingClientRect();
+    const want = Math.max(70, h * 0.28); if (r.top < 60 || r.bottom > h - 90) window.scrollBy({ top: r.top - want, behavior: 'smooth' }); };
+  setTimeout(go, 60); setTimeout(go, 420);
+  if (window.visualViewport && !clearView.on) { clearView.on = 1; visualViewport.addEventListener('resize', () => { const a = document.activeElement; if (a?.matches?.('#fields input.num')) clearView(a); }); }
+}
 const autoNext = () => localStorage.getItem('kea.autonext') !== 'off';
 function focusNext(from) {
   const all = $$('input.num[id^="f-"]', $('#fields')).filter(x => x.offsetParent && !x.readOnly), i = all.indexOf(from);
   const nx = all.slice(i + 1).find(x => x.value === '') || all[i + 1];
   // keep the keyboard open on phones: focus without a scroll jump, then bring the box into view gently
-  if (nx) { nx.focus({ preventScroll: true }); if (nx.value) nx.select?.(); nx.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } else if (!matchMedia('(pointer: coarse)').matches) $('#save')?.focus();
+  if (nx) { nx.focus({ preventScroll: true }); if (nx.value) nx.select?.(); if (matchMedia('(max-width: 860px)').matches) clearView(nx); else nx.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } else if (!matchMedia('(pointer: coarse)').matches) $('#save')?.focus();
 }
 
 function fieldHtml(k) {
@@ -222,7 +230,8 @@ function wire(main) {
   };
   $('#spare').onchange = e => { $('[data-g="5"]').hidden = !e.target.checked; };
   $('#autonx').checked = autoNext(); $('#autonx').onchange = e => localStorage.setItem('kea.autonext', e.target.checked ? 'on' : 'off');
-  let lastInp = null; $('#fields').addEventListener('focusin', e => { if (e.target.matches('input.num[id^="f-"]')) { lastInp = e.target; e.target.dataset.v0 = e.target.value; } });
+  let lastInp = null, typT = 0; $('#fields').addEventListener('focusin', e => { if (e.target.matches('input.num[id^="f-"]')) { lastInp = e.target; e.target.dataset.v0 = e.target.value; clearTimeout(typT); document.body.classList.add('typing'); clearView(e.target); } });
+  $('#fields').addEventListener('focusout', () => { clearTimeout(typT); typT = setTimeout(() => { if (!document.activeElement?.matches?.('#fields input.num')) document.body.classList.remove('typing'); }, 150); });
   $('#nextb').onmousedown = e => e.preventDefault();
   $('#nextb').onclick = () => { const cur = document.activeElement?.matches('input.num[id^="f-"]') ? document.activeElement : lastInp; if (cur) focusNext(cur); else { const first = $$('input.num[id^="f-"]').find(x => x.offsetParent && x.value === ''); first?.focus(); first?.scrollIntoView({ block: 'center', behavior: 'smooth' }); } };
   $('#applyAll').onclick = applyAll;
