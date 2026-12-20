@@ -138,7 +138,8 @@ export function maxloadPage(main, arg) {
     <a role="tab" href="#/maxload/${ym}" aria-selected="${view === 'month'}">${icon('cal')} Month</a>
     <a role="tab" href="#/maxload/all" aria-selected="${view === 'all'}">${icon('report')} All-time and yearly</a>
     <a role="tab" href="#/maxload/el${e ? '/' + e.id : ''}" aria-selected="${view === 'el'}">${icon('gauge')} One element</a>
-    <a role="tab" href="#/maxload/report/${ym}" aria-selected="${view === 'report'}">${icon('download')} Report</a></nav>`;
+    <a role="tab" href="#/maxload/report/${ym}" aria-selected="${view === 'report'}">${icon('download')} Report</a>
+    <a role="tab" href="#/maxsheet" aria-selected="false">${icon('report')} Google Sheet</a></nav>`;
   if (view === 'month') monthView(main, ym, ms, head, actions, tabs);
   else if (view === 'all') allView(main, head, actions, tabs);
   else if (view === 'el') e ? elView(main, e, head, actions, tabs) : pickView(main, ms[0], head, actions, tabs);

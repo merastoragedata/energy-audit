@@ -120,3 +120,12 @@ Loss stays in the tables and checks; the graphs show load analytics instead.
 - A box is locked (read only, so no phone keyboard) when the account is **View only** in EPM, the date is before the start of last month (non-Admin), the date is in the future, or the readings come from the older register.
 - The yellow note names the exact reason; a View-only account is told to ask the Admin for the **User** role in EPM and to sign in again. Tapping a locked box shows the same reason; locked boxes are hatched and dashed.
 - Tapping an open box focuses it inside the tap itself, which makes Android show the keyboard even where an earlier focus did not.
+
+## 58. Max loading sheet: the Google Sheet in the portal, both ways
+
+- Page **Max loading sheet** (`#/maxsheet/<tab>`, also the "Google Sheet" tab on Maximum loading) shows the linked workbook tab by tab, as the sheet draws it: values as shown, fill and text colours, bold/italic, font sizes, alignment, wrapping, borders, merged cells, column widths, row heights and hidden rows/columns.
+- Code.gs `maxGrid` reads one tab (up to 700 rows, 30 columns) through the Sheets API, which gives the exact formatting with borders. If that API is off, it falls back to Apps Script (everything except borders) and says so under the grid.
+- **Edit:** tap a cell, change it in the bar at the top, press Save (Enter). Code.gs `maxCell` writes only the value, so the cell keeps its number format, colours, fonts and borders. Formula cells are refused (change the cells they use). If the cell was changed in the sheet since the page read it, nothing is written and the page shows the new value. Dates may be typed as 20-Dec-2026, 20-12-2026 or 2026-12-20; months as Dec-2026.
+- Admin (or Engineer) edits; other accounts see the sheet read only. Each edit is logged (action `maxsheet`).
+- **Sheet → portal:** a hand edit in the sheet goes to Supabase by the onMaxEdit trigger, and this page looks for sheet changes every 30 s. **Portal → sheet:** the edit is in the sheet at once; its tab is then sent to Supabase and the maximum loading pages reload, so formulas in the sheet (percent loading, averages) and the portal agree.
+- Needs Code.gs `2026-12-23a` and the workbook as a Google Sheet (makeMaxGoogleSheet).

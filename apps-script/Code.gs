@@ -21,7 +21,7 @@
  *                asks for the original data, every row that copy holds is read from it,
  *                and rows added since come from the live tab. Nothing is written to it.
  */
-var SERVICE_VERSION = '2026-12-22a';   // the portal warns when the deployed service is older than this
+var SERVICE_VERSION = '2026-12-23a';   // the portal warns when the deployed service is older than this
 var FORM_TAB = 'Form Responses 2';
 var FIRST_COL = 4;          // column D = first reading
 var N_READ = 49;            // D..AZ (48 bay registers + MSEDCL kWh)
@@ -30,7 +30,7 @@ var REMEMBER_DAYS = 30;     // "Remember me on this device"
 var SUPA_URL = 'https://vjakvbaxkspozyplpnan.supabase.co';            // public project URL
 var SUPA_KEY = 'sb_publishable_qVSvP7DYEKpgP_YcfKvszQ_42Q_r5jE';       // publishable key (public by design)
 var EPM_ROLE = { admin: 'Admin', user: 'Operator', viewer: 'Viewer' };
-var READ_ACTIONS = { data: 1, stamp: 1, log: 1, maxfile: 1, syncNow: 1 };
+var READ_ACTIONS = { data: 1, stamp: 1, log: 1, maxfile: 1, syncNow: 1, maxGrid: 1 };
 var TABS = {
   users: ['Portal_Users', ['Name', 'Role', 'Salt', 'PinHash', 'Active', 'Created', 'FailCount', 'LockedUntil']],
   log: ['Portal_Log', ['Time', 'User', 'Action', 'Date', 'Cell', 'Old value', 'New value', 'Reason']],
@@ -97,6 +97,10 @@ function doPost(e) {
         lock.waitLock(20000);
         return json_(savePlan_(user, req.item));
       case 'maxfile': return json_(maxFile_(req.since));
+      case 'maxGrid': return json_(maxGrid_(req.tab, req.since));
+      case 'maxCell':
+        lock.waitLock(20000);
+        return json_(maxCell_(user, req));
       case 'syncSetup':
         if (user.role !== 'Admin' || !req.sess) return json_({ ok: false, error: 'Sign in with an EPM admin account to connect the backup.' });
         lock.waitLock(30000);
@@ -796,4 +800,115 @@ function maxConvert_() {
   var n = 0; if (syncKeyOk_()) { installTriggers_(); n = maxIn_(true); }
   var f = DriveApp.getFileById(id);
   return { ok: true, name: f.getName(), url: f.getUrl(), rows: n };
+}
+
+
+/* ---------- the maximum-loading Google Sheet, cell by cell, as it looks ----------
+ * maxGrid: one tab with its values as shown, colours, fonts, borders, merges, widths and heights.
+ * maxCell: one cell written from the portal. Only the value changes, so the sheet keeps its formatting;
+ * formula cells are refused, and a cell changed in the sheet since the portal read it is not overwritten.
+ * The edited tab then goes to Supabase like a hand edit (onMaxEdit), so the sheet and the portal stay the same. */
+var MAXG_ROWS = 700, MAXG_COLS = 30;
+function maxColA1_(c) { var s = ''; while (c > 0) { var m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = Math.floor((c - 1) / 26); } return s; }
+function maxGrid_(tab, since) {
+  if (!prop_('MAX_FILE_ID')) return { ok: false, error: 'The maximum loading workbook is not linked (Script property MAX_FILE_ID).' };
+  var mb = maxBook_(); if (!mb.ss) return { ok: false, xlsx: true, error: 'The linked workbook is an .xlsx file. Admin: run makeMaxGoogleSheet once (or Admin → Make it a Google Sheet) so it can be shown and edited here.' };
+  var ss = mb.ss, mod = mb.f.getLastUpdated().toISOString(), sheets = ss.getSheets();
+  var tabs = sheets.filter(function (x) { return !x.isSheetHidden(); }).map(function (x) { return x.getName(); });
+  var sh = (tab && ss.getSheetByName(tab)) || sheets.filter(function (x) { return maxElOf_(x.getName()); })[0] || sheets[0];
+  if (since && since === mod + '|' + sh.getName()) return { ok: true, same: true, modified: mod };
+  var nr = Math.max(1, Math.min(sh.getLastRow(), MAXG_ROWS)), nc = Math.max(1, Math.min(sh.getLastColumn(), MAXG_COLS));
+  var g = null; try { g = maxGridApi_(ss.getId(), sh, nr, nc); } catch (err) { console.warn('Sheets API: ' + err); }
+  if (!g) g = maxGridApp_(sh, nr, nc);
+  g.ok = true; g.modified = mod; g.tab = sh.getName(); g.tabs = tabs; g.nr = nr; g.nc = nc; g.more = sh.getLastRow() > nr;
+  g.name = mb.f.getName(); g.frozen = [sh.getFrozenRows(), sh.getFrozenColumns()];
+  return g;
+}
+function maxHex_(c) { if (!c) return ''; var h = function (x) { return ('0' + Math.round((x || 0) * 255).toString(16)).slice(-2); }; return '#' + h(c.red) + h(c.green) + h(c.blue); }
+function maxBorder_(b) {
+  if (!b || !b.style || b.style === 'NONE') return '';
+  var w = { SOLID_MEDIUM: 2, SOLID_THICK: 3, DOUBLE: 3 }[b.style] || 1, st = { DASHED: 'dashed', DOTTED: 'dotted', DOUBLE: 'double' }[b.style] || 'solid';
+  return w + 'px ' + st + ' ' + (maxHex_(b.colorStyle && b.colorStyle.rgbColor || b.color) || '#000');
+}
+/** Through the Sheets API: the exact look, borders included. */
+function maxGridApi_(id, sh, nr, nc) {
+  var rng = "'" + sh.getName().replace(/'/g, "''") + "'!A1:" + maxColA1_(nc) + nr;
+  var f = 'sheets(merges,data(rowMetadata(pixelSize,hiddenByUser),columnMetadata(pixelSize,hiddenByUser),rowData(values(formattedValue,userEnteredValue,effectiveValue,effectiveFormat(backgroundColor,borders,horizontalAlignment,verticalAlignment,wrapStrategy,textFormat(foregroundColor,bold,italic,fontSize,fontFamily,underline,strikethrough))))))';
+  var r = UrlFetchApp.fetch('https://sheets.googleapis.com/v4/spreadsheets/' + id + '?includeGridData=true&ranges=' + encodeURIComponent(rng) + '&fields=' + encodeURIComponent(f),
+    { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error(r.getResponseCode() + ' ' + r.getContentText().slice(0, 160));
+  var S0 = JSON.parse(r.getContentText()).sheets[0], D = S0.data[0], st = [], sx = {}, cells = [];
+  var sid = function (css) { if (sx[css] == null) { sx[css] = st.length; st.push(css); } return sx[css]; };
+  for (var i = 0; i < nr; i++) {
+    var vs = (D.rowData && D.rowData[i] && D.rowData[i].values) || [], row = [];
+    for (var j = 0; j < nc; j++) {
+      var v = vs[j] || {}, e = v.effectiveFormat || {}, t = e.textFormat || {}, b = e.borders || {}, css = [];
+      var bg = maxHex_(e.backgroundColor); if (bg && bg !== '#ffffff') css.push('background:' + bg);
+      var fg = maxHex_(t.foregroundColor); if (fg && fg !== '#000000') css.push('color:' + fg);
+      if (t.bold) css.push('font-weight:700'); if (t.italic) css.push('font-style:italic');
+      if (t.underline || t.strikethrough) css.push('text-decoration:' + (t.underline ? 'underline ' : '') + (t.strikethrough ? 'line-through' : ''));
+      if (t.fontSize && t.fontSize !== 10) css.push('font-size:' + (t.fontSize * 4 / 3).toFixed(1) + 'px');
+      var num = v.effectiveValue && v.effectiveValue.numberValue != null;
+      var ha = e.horizontalAlignment ? e.horizontalAlignment.toLowerCase() : num ? 'right' : '';
+      if (ha && ha !== 'left') css.push('text-align:' + ha);
+      if (e.verticalAlignment && e.verticalAlignment !== 'BOTTOM') css.push('vertical-align:' + (e.verticalAlignment === 'MIDDLE' ? 'middle' : 'top'));
+      if (e.wrapStrategy === 'WRAP') css.push('white-space:normal');
+      ['top', 'right', 'bottom', 'left'].forEach(function (k) { var x = maxBorder_(b[k]); if (x) css.push('border-' + k + ':' + x); });
+      var fx = v.userEnteredValue && v.userEnteredValue.formulaValue ? 1 : 0;
+      row.push(fx ? [v.formattedValue || '', sid(css.join(';')), 1] : [v.formattedValue || '', sid(css.join(';'))]);
+    }
+    cells.push(row);
+  }
+  var px = function (m, n, d) { var o = []; for (var k = 0; k < n; k++) { var x = m && m[k]; o.push(x && x.hiddenByUser ? 0 : (x && x.pixelSize) || d); } return o; };
+  return { api: true, styles: st, cells: cells, cols: px(D.columnMetadata, nc, 100), rows: px(D.rowMetadata, nr, 21),
+    merges: (S0.merges || []).filter(function (m) { return m.startRowIndex < nr && m.startColumnIndex < nc; }).map(function (m) { return [m.startRowIndex, m.startColumnIndex, Math.min(m.endRowIndex, nr), Math.min(m.endColumnIndex, nc)]; }) };
+}
+/** Without the Sheets API: the same, from SpreadsheetApp (no borders: Apps Script cannot read them). */
+function maxGridApp_(sh, nr, nc) {
+  var R = sh.getRange(1, 1, nr, nc), dv = R.getDisplayValues(), fm = R.getFormulas(), val = R.getValues(), bg = R.getBackgrounds(), fc = R.getFontColors(), fw = R.getFontWeights(),
+    fs = R.getFontStyles(), sz = R.getFontSizes(), ha = R.getHorizontalAlignments(), va = R.getVerticalAlignments(), wr = R.getWraps(), st = [], sx = {}, cells = [];
+  var sid = function (css) { if (sx[css] == null) { sx[css] = st.length; st.push(css); } return sx[css]; };
+  for (var i = 0; i < nr; i++) { var row = [];
+    for (var j = 0; j < nc; j++) { var css = [];
+      if (bg[i][j] && bg[i][j] !== '#ffffff') css.push('background:' + bg[i][j]); if (fc[i][j] && fc[i][j] !== '#000000') css.push('color:' + fc[i][j]);
+      if (fw[i][j] === 'bold') css.push('font-weight:700'); if (fs[i][j] === 'italic') css.push('font-style:italic');
+      if (sz[i][j] && sz[i][j] !== 10) css.push('font-size:' + (sz[i][j] * 4 / 3).toFixed(1) + 'px');
+      var h = String(ha[i][j] || '').replace('general-', ''), num = typeof val[i][j] === 'number';
+      if (h === 'center' || h === 'right') css.push('text-align:' + h); else if (!h || h === 'general') { if (num) css.push('text-align:right'); }
+      if (va[i][j] === 'middle' || va[i][j] === 'top') css.push('vertical-align:' + va[i][j]); if (wr[i][j]) css.push('white-space:normal');
+      row.push(fm[i][j] ? [dv[i][j], sid(css.join(';')), 1] : [dv[i][j], sid(css.join(';'))]); }
+    cells.push(row); }
+  var cols = [], rows = []; for (var c = 1; c <= nc; c++) cols.push(sh.isColumnHiddenByUser(c) ? 0 : sh.getColumnWidth(c));
+  for (var r = 1; r <= nr; r++) rows.push(sh.isRowHiddenByUser(r) ? 0 : sh.getRowHeight(r));
+  return { api: false, styles: st, cells: cells, cols: cols, rows: rows,
+    merges: R.getMergedRanges().map(function (m) { return [m.getRow() - 1, m.getColumn() - 1, m.getRow() - 1 + m.getNumRows(), m.getColumn() - 1 + m.getNumColumns()]; }) };
+}
+var MAXG_MON = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+function maxCell_(user, req) {
+  if (user.role !== 'Admin' && user.role !== 'Engineer') return { ok: false, error: 'Only the Admin (or an Engineer) edits the maximum loading sheet.' };
+  var mb = maxBook_(); if (!mb.ss) return { ok: false, error: 'The workbook is an .xlsx file: make it a Google Sheet first.' };
+  var sh = mb.ss.getSheetByName(String(req.tab || '')); if (!sh) return { ok: false, error: 'Tab "' + req.tab + '" is not in the workbook.' };
+  var r = +req.r, c = +req.c; if (!(r >= 1 && c >= 1)) return { ok: false, error: 'Bad cell.' };
+  var cell = sh.getRange(r, c), a1 = cell.getA1Notation();
+  if (cell.getFormula()) return { ok: false, error: a1 + ' is worked out by a formula in the sheet; change the cells it uses.' };
+  var mr = cell.getMergedRanges(); if (mr.length && mr[0].getRow() !== r) return { ok: false, error: 'Edit the top-left cell of the merged block.' };
+  var now = cell.getDisplayValue();
+  if (req.old !== undefined && req.old !== null && String(req.old) !== now) return { ok: false, conflict: true, now: now, error: a1 + ' was changed in the sheet to "' + now + '" while you were editing. Look again and retry.' };
+  var cur = cell.getValue(), tz = mb.ss.getSpreadsheetTimeZone(), s = String(req.value == null ? '' : req.value).trim(), v = s, m;
+  if (s === '') { cell.clearContent(); }
+  else {
+    if (/^[-+]?\d+(\.\d+)?$/.test(s)) v = +s;
+    else if ((m = s.match(/^(\d{1,2})[-\/. ]([A-Za-z]{3})[A-Za-z]*[-\/. ](\d{4})$/)) && MAXG_MON[m[2].toLowerCase()] != null) v = new Date(+m[3], MAXG_MON[m[2].toLowerCase()], +m[1]);
+    else if ((m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/))) v = new Date(+m[3], +m[2] - 1, +m[1]);
+    else if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/))) v = new Date(+m[1], +m[2] - 1, +m[3]);
+    else if ((m = s.match(/^([A-Za-z]{3})[A-Za-z]*[-\/. ](\d{4})$/)) && MAXG_MON[m[1].toLowerCase()] != null && cur instanceof Date) v = new Date(+m[2], MAXG_MON[m[1].toLowerCase()], 1);
+    cell.setValue(v);   // only the value: the cell keeps its number format, colours, fonts and borders
+  }
+  SpreadsheetApp.flush();
+  log_(user, 'maxsheet', '', sh.getName() + '!' + a1, now, cell.getDisplayValue(), '');
+  var el = maxElOf_(sh.getName()), synced = false;
+  if (el && syncKeyOk_()) try {
+    rpc_('kea_sync_maxsheet', { p_key: prop_('SYNC_KEY'), p_rows: { els: [el], rows: maxReadTab_(sh, el, tz).rows, info: { name: mb.f.getName(), modified: new Date().toISOString(), live: true } } });
+    synced = true; } catch (err) { console.error('max sync: ' + err); }
+  return { ok: true, a1: a1, text: cell.getDisplayValue(), old: now, synced: synced, modified: DriveApp.getFileById(mb.f.getId()).getLastUpdated().toISOString() };
 }
