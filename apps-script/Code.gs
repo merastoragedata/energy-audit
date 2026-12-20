@@ -21,7 +21,7 @@
  *                asks for the original data, every row that copy holds is read from it,
  *                and rows added since come from the live tab. Nothing is written to it.
  */
-var SERVICE_VERSION = '2026-12-21a';   // the portal warns when the deployed service is older than this
+var SERVICE_VERSION = '2026-12-22a';   // the portal warns when the deployed service is older than this
 var FORM_TAB = 'Form Responses 2';
 var FIRST_COL = 4;          // column D = first reading
 var N_READ = 49;            // D..AZ (48 bay registers + MSEDCL kWh)
@@ -30,7 +30,7 @@ var REMEMBER_DAYS = 30;     // "Remember me on this device"
 var SUPA_URL = 'https://vjakvbaxkspozyplpnan.supabase.co';            // public project URL
 var SUPA_KEY = 'sb_publishable_qVSvP7DYEKpgP_YcfKvszQ_42Q_r5jE';       // publishable key (public by design)
 var EPM_ROLE = { admin: 'Admin', user: 'Operator', viewer: 'Viewer' };
-var READ_ACTIONS = { data: 1, log: 1, maxfile: 1, syncNow: 1 };
+var READ_ACTIONS = { data: 1, stamp: 1, log: 1, maxfile: 1, syncNow: 1 };
 var TABS = {
   users: ['Portal_Users', ['Name', 'Role', 'Salt', 'PinHash', 'Active', 'Created', 'FailCount', 'LockedUntil']],
   log: ['Portal_Log', ['Time', 'User', 'Action', 'Date', 'Cell', 'Old value', 'New value', 'Reason']],
@@ -74,6 +74,7 @@ function doPost(e) {
       return json_({ ok: false, error: 'View-only user: changes are not allowed.' });
     switch (a) {
       case 'data': return json_(data_(user, req.original));
+      case 'stamp': return json_(stamp_());
       case 'save':
         lock.waitLock(20000);
         return json_(save_(user, req));
@@ -116,6 +117,18 @@ function doPost(e) {
   } finally {
     try { lock.releaseLock(); } catch (x) {}
   }
+}
+
+/* A light fingerprint of the readings and the portal tabs: the portal asks for it every minute and
+   loads the data again only when it changes (a new form entry, a corrected cell, a flag, an outage). */
+function stamp_() {
+  var sh = target_(), last = sh.getLastRow(), n = Math.min(80, Math.max(0, last - 1)), parts = [last];
+  if (n) parts.push(JSON.stringify(sh.getRange(last - n + 1, 1, n, FIRST_COL - 1 + N_READ).getValues()));
+  ['flags', 'intr', 'plan', 'settings', 'maxload'].forEach(function (k) {
+    var t = peek_(k); if (!t) { parts.push(k + ':0'); return; }
+    var lr = t.getLastRow(); parts.push(k + ':' + lr + ':' + (lr > 1 ? JSON.stringify(t.getRange(lr, 1, 1, t.getLastColumn()).getValues()) : ''));
+  });
+  return { ok: true, stamp: hash_(parts.join('|')).slice(0, 24) };
 }
 
 /* ---------- helpers ---------- */

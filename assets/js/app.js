@@ -69,10 +69,47 @@ async function boot() {
   if (!store.demo && !store.localOnly && journal.get().length) {   // changes kept on this device by the earlier setting: written to the sheet by themselves
     sendJournal().then(async n => { S.jrnErr = ''; toast(`${n} change${n > 1 ? 's' : ''} kept on this device ${n > 1 ? 'were' : 'was'} written to the sheet.`, 'good', 6000); await reload(); route(); })
       .catch(async err => { S.jrnErr = err.message; await reload(); route(); }); }
+  liveStart();
   syncPrefs().then(ch => { if (ch) { applyTheme(); applyLv(); route(); } }).catch(() => { });
   import('./maxload.js').then(m => m.syncMaxFile()).then(ch => { if (ch && /^#\/(maxload|reports|downloads|sld|card)/.test(location.hash)) route(); }).catch(() => { });
 }
 window.addEventListener('hashchange', () => S.audit && route());
+
+// ---------- live: a form entry, a sheet correction or a change made on another device reaches an open page ----------
+// Every minute while the page is visible, and at once when the tab or phone app comes back to the front, the portal
+// asks the data service for a small fingerprint of the readings; it loads the data again only when that changes.
+// (An older data service without the fingerprint, and the master database, get the full data instead.)
+const live = { stamp: null, at: Date.now(), busy: false, noStamp: false, held: false };
+const dataSig = () => { try { return JSON.stringify([S.rows.length, S.rows.slice(-40), S.flags.length, S.intrRows.length, (S.plan || []).length, (S.maxload || []).length, S.settings]); } catch { return String(Math.random()); } };
+async function liveCheck() {
+  if (live.busy || store.demo || store.localOnly || !S.audit || document.hidden || !navigator.onLine) return;
+  live.busy = true;
+  try {
+    let fetchAll = false;
+    if (!store.master && !live.noStamp) {
+      try { const j = await api.run('stamp'); if (live.stamp && j.stamp !== live.stamp) fetchAll = true; live.stamp = j.stamp; }
+      catch (e) { if (e.auth) return; if (/unknown action/i.test(e.message)) live.noStamp = true; else return; }
+    }
+    if ((store.master || live.noStamp) && Date.now() - live.at > (store.master ? 45e3 : 120e3)) fetchAll = true;
+    if (!fetchAll) return;
+    const before = dataSig(); await load(); live.at = Date.now(); badges();
+    if (dataSig() === before) return;
+    liveShow(true);
+  } catch { } finally { live.busy = false; }
+}
+function liveShow(fresh) {
+  const busy = document.querySelector('.modal') || (document.activeElement && document.activeElement.closest && document.activeElement.closest('main input, main textarea, main select'));
+  if (busy) { if (!live.held) { live.held = true; toast('New readings arrived. They show as soon as you finish here.', 'good', 5000); } return; }
+  live.held = false; const y = window.scrollY; route(); window.scrollTo(0, y);
+  if (fresh) toast('Updated with the latest readings from the sheet.', 'good', 3500);
+}
+setInterval(liveCheck, 60e3);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) liveCheck(); });
+window.addEventListener('focus', () => liveCheck());
+window.addEventListener('online', () => liveCheck());
+document.addEventListener('focusout', () => { if (live.held) setTimeout(() => live.held && liveShow(false), 400); });
+document.addEventListener('click', e => { if (live.held && e.target.closest && e.target.closest('[data-close]')) setTimeout(() => live.held && liveShow(false), 400); });
+function liveStart() { live.at = Date.now(); if (!store.master && !store.demo && !store.localOnly) api.run('stamp').then(j => { live.stamp = j.stamp; }).catch(e => { if (/unknown action/i.test(e.message)) live.noStamp = true; }); }
 
 function fatal(e) {
   app.innerHTML = `<div class="login"><div class="card box"><h1>Cannot reach the data service</h1><p>${esc(e.message)}</p><div class="row"><button class="btn pri" id="retry">Try again</button><button class="btn" id="out">Sign out</button></div></div></div>`;

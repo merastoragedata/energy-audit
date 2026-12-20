@@ -79,3 +79,6 @@ The Excel file uses the same column widths as the page, and every number or wrap
 
 ## 49. Maximum loading page
 The source note is not shown. "One element" opens on a chooser with every ICT and line (latest maximum % and trend); an element's page has a strip to move between elements, and its month-by-month table is collapsed until opened.
+
+## 50. Live updates
+An open page does not wait for a reload. Every minute while it is visible, and at once when the tab or phone app comes back to the front, the portal asks the data service for a small fingerprint of the readings tab (its last 80 rows) and of the portal tabs; when it changes (a new form entry, a corrected cell, a flag, an outage) the data is loaded again and the page redrawn in place. If someone is typing or a dialog is open, the update waits until they finish. A data service older than this (no fingerprint) is reloaded in full every two minutes instead; the master database is reloaded every 45 seconds.
