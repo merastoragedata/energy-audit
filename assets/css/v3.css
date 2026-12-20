@@ -1195,3 +1195,5 @@ details.ml-mbm[open]>summary{margin-bottom:10px}
   .lv{display:block;border-radius:8px;padding:3px 8px;overflow-wrap:anywhere;line-height:1.35}
 }
 @media (max-width:860px){.eb-f{align-items:start}.eb-f>.field{align-content:start;align-self:start}}
+/* a locked reading box looks locked */
+.field input.num[readonly]{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--ink) 4%,transparent) 0 6px,transparent 6px 12px);color:var(--ink-2);border-style:dashed;cursor:not-allowed}

@@ -5,7 +5,7 @@ import { api, store } from './api.js';
 import { Audit, fmt, fmtDate, fmtDT, addDays, iso, LIM } from './engine.js';
 import { CHANNELS, CH, BAYS, AUDIT_BAYS, BALANCES, colLetter, INTERRUPTION_TYPES, AUX, N_VALS } from './channels.js';
 import { $, $$, esc, icon, toast, modal } from './ui.js';
-import { S, canEdit, isAdmin, today } from './state.js';
+import { S, canEdit, isAdmin, isViewer, today } from './state.js';
 import { top, reload, route } from './app.js';
 import { intrForm, card } from './intr.js';
 
@@ -41,6 +41,10 @@ export function entryPage(main, d) {
   ea.intr = { ...S.intr, [d]: intr };
   E = { d, ea, exists, ent, base, work: { ...base }, hist: [], fut: [], reapply: {}, reasons: {}, intr, intr0: JSON.stringify(intr), showSpare: false,
     readonly: !canEdit(d) || d > today() || !!(ent && ent.first.hist) };
+  E.why = !E.readonly ? '' : ent && ent.first.hist ? `These readings come from the older register in <b>${esc(S.history || 'MWh Data')}</b>, row ${ent.first.hist}. Correct them there; the portal shows them for the audit and reports.`
+    : d > today() ? 'This date is in the future.'
+    : isViewer() ? `Your account <b>${esc(S.user?.name || '')}</b> is <b>View only</b> in the EPM portal, so the boxes are locked and no keyboard opens. Ask the Admin to set your role to <b>User</b> in EPM, then sign out and in again.`
+    : `Only Admin can change dates before ${fmtDate(iso(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1)))}. You can still view the checks and suggestions.`;
   render(main);
 }
 
@@ -50,7 +54,7 @@ function render(main) {
   const who = exists ? `${esc(ent.first.by || 'form')}${ent.first.ts ? ' · ' + fmtDT(ent.first.ts) : ''}` : '';
   main.innerHTML = top(exists ? 'Edit readings' : 'Enter readings', `${fmtDate(d)} · ${exists ? `row ${ent.first.row} in Form Responses 2` : 'new date'}`,
     `<div class="row"><a class="btn sm" href="#/entry/${prev}" aria-label="Previous day">‹</a><input type="date" id="dpick" value="${d}" max="${today()}" aria-label="Date"><a class="btn sm" href="#/entry/${next}" aria-label="Next day">›</a></div>`) +
-  (readonly ? `<div class="alert">${icon('alert')}<div><b>Read only.</b> ${ent && ent.first.hist ? `These readings come from the older register in <b>${esc(S.history || 'MWh Data')}</b>, row ${ent.first.hist}. Correct them there; the portal shows them for the audit and reports.` : d > today() ? 'This date is in the future.' : 'Only Admin can change dates before last month. You can still view the checks and suggestions.'}</div></div>` : '') +
+  (readonly ? `<div class="alert" id="roAlert">${icon('alert')}<div><b>Read only.</b> ${E.why}</div></div>` : '') +
   (exists ? `<div class="banner">${icon('info')}<span><b>Readings for ${fmtDate(d)} are already saved</b> (${who}). The saved values are shown below; edit any of them, or use a suggestion. Revert puts the saved value back.</span></div>${ent.all.length > 1 ? dupHtml(ent) : ''}`
           : `<div class="banner">${icon('info')}<span>New date. Type the readings from the panel. Checks run as you go; suggestions appear only where a reading looks wrong.${isAdmin() ? ' As Admin you can enter any date.' : ''}</span></div>`) +
   pendingHtml() + formBanner() +
@@ -231,6 +235,11 @@ function wire(main) {
   $('#spare').onchange = e => { $('[data-g="5"]').hidden = !e.target.checked; };
   $('#autonx').checked = autoNext(); $('#autonx').onchange = e => localStorage.setItem('kea.autonext', e.target.checked ? 'on' : 'off');
   let lastInp = null, typT = 0; $('#fields').addEventListener('focusin', e => { if (e.target.matches('input.num[id^="f-"]')) { lastInp = e.target; e.target.dataset.v0 = e.target.value; clearTimeout(typT); document.body.classList.add('typing'); clearView(e.target); } });
+  $('#fields').addEventListener('click', e => {
+    const inp = e.target.closest('input.num[id^="f-"]'); if (!inp) return;
+    if (inp.readOnly) { toast(E.why.replace(/<[^>]+>/g, ''), 'bad', 6000); $('#roAlert')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    if (document.activeElement !== inp) inp.focus();   // a focus inside the tap itself makes Android show the keyboard
+  });
   $('#fields').addEventListener('focusout', () => { clearTimeout(typT); typT = setTimeout(() => { if (!document.activeElement?.matches?.('#fields input.num')) document.body.classList.remove('typing'); }, 150); });
   $('#nextb').onmousedown = e => e.preventDefault();
   $('#nextb').onclick = () => { const cur = document.activeElement?.matches('input.num[id^="f-"]') ? document.activeElement : lastInp; if (cur) focusNext(cur); else { const first = $$('input.num[id^="f-"]').find(x => x.offsetParent && x.value === ''); first?.focus(); first?.scrollIntoView({ block: 'center', behavior: 'smooth' }); } };

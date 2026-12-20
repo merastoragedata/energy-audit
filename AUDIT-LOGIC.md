@@ -114,3 +114,9 @@ Loss stays in the tables and checks; the graphs show load analytics instead.
 - While a reading box has focus (`body.typing`), the bottom menu hides, the section pills stop sticking to the top, and the action bar shrinks to **Next ›** and **Save** just above the keyboard.
 - The box being typed is scrolled into the clear upper part of the screen, again when the keyboard finishes opening (`visualViewport` resize).
 - Import and export boxes stay inside their half of the row; the live impact lines under a box are plain rows that wrap, not round pills spilling over the next box. The two boxes of a bay line up at the top.
+
+## 57. Locked reading boxes say why
+
+- A box is locked (read only, so no phone keyboard) when the account is **View only** in EPM, the date is before the start of last month (non-Admin), the date is in the future, or the readings come from the older register.
+- The yellow note names the exact reason; a View-only account is told to ask the Admin for the **User** role in EPM and to sign in again. Tapping a locked box shows the same reason; locked boxes are hatched and dashed.
+- Tapping an open box focuses it inside the tap itself, which makes Android show the keyboard even where an earlier focus did not.
