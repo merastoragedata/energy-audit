@@ -4,7 +4,7 @@
 import { store, rpc } from './api.js';
 import { VIEW } from './report.js';
 
-const KEYS = ['kea.lv', 'kea.vals', 'kea.axis3', 'kea.rep.view2', 'kea.motion', 'kea.theme', 'kea.autonext', 'kea.reptab'];
+const KEYS = ['kea.lv', 'kea.vals', 'kea.axis3', 'kea.rep.view2', 'kea.motion', 'kea.theme', 'kea.autonext', 'kea.reptab', 'kea.dupok'];
 let pushT = 0, quiet = false;
 const snapshot = () => { const o = {}; KEYS.forEach(k => { const v = localStorage.getItem(k); if (v != null) o[k] = v; }); return o; };
 function schedule() {

@@ -74,6 +74,11 @@ async function boot() {
   import('./maxload.js').then(m => m.syncMaxFile()).then(ch => { if (ch && /^#\/(maxload|reports|downloads|sld|card)/.test(location.hash)) route(); }).catch(() => { });
 }
 window.addEventListener('hashchange', () => S.audit && route());
+// duplicate-row notes the user has hidden (date@row), kept per user with the other preferences
+function dupOk() { try { return JSON.parse(localStorage.getItem('kea.dupok') || '[]'); } catch { return []; } }
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-dupok]'); if (!b) return;
+  const L = [...new Set([...dupOk(), ...b.dataset.dupok.split(',')])].slice(-200); localStorage.setItem('kea.dupok', JSON.stringify(L));
+  const ban = b.closest('.banner'); if (ban) { ban.style.transition = 'opacity .25s'; ban.style.opacity = '0'; setTimeout(() => route(), 260); } else route(); });
 
 // ---------- live: a form entry, a sheet correction or a change made on another device reaches an open page ----------
 // Every minute while the page is visible, and at once when the tab or phone app comes back to the front, the portal
@@ -322,9 +327,16 @@ function homePage(main) {
   main.innerHTML = top('Overview', `Latest readings: <b>${fmtDate(last)}</b>${sel !== last ? ` · viewing ${fmtDate(sel)} <a href="#/home" id="tolast">back to latest</a>` : ''}`) +
   (miss.length ? `<div class="alert" role="alert">${icon('alert')}<div><b>${miss.length} date${miss.length > 1 ? 's are' : ' is'} not entered.</b> The audit for these days and the day after each cannot be finished until they are entered.
      <div class="chips">${miss.map(d => `<a class="chip" href="#/entry/${d}">${fmtDate(d)}</a>`).join('')}</div></div></div>` : '') +
-  (dups.length ? (() => { const moved = dups.filter(d => { const p = a.entry(d).pick; return p && p.row !== p.sheetRow; });
-    return `<div class="banner">${icon('info')}<span>${dups.length} recent date${dups.length > 1 ? 's have' : ' has'} more than one row in the form. For each, the portal uses the row that fits the checks best${moved.length ? `; on ${moved.length} of them that is not the first row, which the sheet uses, so open the date to copy it into the first row` : ' (the first row every time)'}.
-      <span class="chips">${dups.slice(-6).map(d => { const p = a.entry(d).pick; return `<a class="chip ${p && p.row !== p.sheetRow ? 'warn' : ''}" href="#/entry/${d}">${fmtDate(d)}${p ? ` · row ${p.row}` : ''}</a>`; }).join('')}</span></span></div>`; })() : '') +
+  (dups.length ? (() => {
+    // a date whose chosen row is already the first row (the sheet's) needs nothing more: the user can hide it.
+    // Hidden per date and row, kept per user; a further row for that date brings it back.
+    const pick = d => a.entry(d).pick, key = d => `${d}@${pick(d)?.row ?? ''}`, ok = dupOk();
+    const moved = dups.filter(d => { const p = pick(d); return p && p.row !== p.sheetRow; });
+    const show = dups.filter(d => moved.includes(d) || !ok.includes(key(d))); if (!show.length) return '';
+    const settled = show.filter(d => !moved.includes(d));
+    return `<div class="banner">${icon('info')}<span>${show.length} recent date${show.length > 1 ? 's have' : ' has'} more than one row in the form. For each, the portal uses the row that fits the checks best${moved.length ? `; on ${moved.length} of them that is not the first row, which the sheet uses, so open the date to copy it into the first row` : ' (the first row every time, so nothing needs doing)'}.
+      <span class="chips">${show.slice(-6).map(d => { const p = pick(d); return `<a class="chip ${p && p.row !== p.sheetRow ? 'warn' : ''}" href="#/entry/${d}">${fmtDate(d)}${p ? ` · row ${p.row}` : ''}</a>`; }).join('')}</span></span>
+      ${settled.length ? `<button class="btn ghost xs" data-dupok="${esc(settled.map(key).join(','))}" title="Hide this note for ${settled.length > 1 ? 'these dates' : 'this date'}">${icon('check')} ${moved.length ? `Hide the ${settled.length} settled` : 'OK, hide'}</button>` : ''}</div>`; })() : '') +
   periodBar('day', sel) +
   `<div class="hero stagger">
     <section class="card lead ai-card" aria-label="Audit assistant">

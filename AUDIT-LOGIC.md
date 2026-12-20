@@ -85,3 +85,6 @@ An open page does not wait for a reload. Every minute while it is visible, and a
 
 ## 51. Timed triggers before the master database is connected
 The sync triggers (each minute, each hour, form submit, sheet edit, max-workbook edit) first check, once per 10 minutes, that Supabase accepts the script's sync key. Until the EPM admin presses Admin → Connect the master database, they do nothing and only write a note in the Apps Script log, so there are no hourly failure e-mails. A key left from an unfinished setup no longer counts as connected: portal saves of maximum loading keep going straight into the workbook. testSheet says plainly whether the master database is connected.
+
+## 52. Hiding the duplicate-row note
+When a date has more than one form row and the row the portal uses is already the first row (the sheet's), nothing needs doing, so the note has an "OK, hide" button. It is hidden per date and row and remembered per user; a further row for that date brings the note back. A date whose best row is not yet the first row stays in the note until it is copied into the first row (adopted or accepted), and can then be hidden too.
