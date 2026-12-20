@@ -126,7 +126,7 @@ export function cardsPage(main, arg) {
       <select id="hmon" aria-label="Month">${months.map(x => `<option value="${x}" ${x === ym ? 'selected' : ''}>${ymLabel(x)}</option>`).join('')}</select>
       <a class="btn sm" ${ym < lastYm ? `href="#/cards/${ymShift(ym, 1)}"` : 'aria-disabled="true"'} aria-label="Next month">›</a>
       <a class="btn sm" href="#/report/${ym}">${icon('report')}<span>Monthly audit</span></a></div>`) + repSeg('cards') +
-    hubHTML({ ENT, byId, sum, pv, ym, trend: lifetime(byId.ss).filter(r => r.ym <= ym).slice(-12), label: ymLabel(ym) + (ym === lastYm ? ' so far' : ''), nDays, upto, recent, metric, nMax, nFlag,
+    hubHTML({ ENT, byId, sum, pv, ym, days: md, trend: lifetime(byId.ss).filter(r => r.ym <= ym).slice(-12), label: ymLabel(ym) + (ym === lastYm ? ' so far' : ''), nDays, upto, recent, metric, nMax, nFlag,
       settle: { days: md.filter(o => o.x && ['SS', 'B4', 'B2'].some(k => { const l = o.x.bal[k].loss; return l != null && Math.abs(l) >= LIM.lo; })).map(o => o.d), open: (S.flags || []).filter(g => String(g.Status || 'Open') === 'Open' && String(g.Date || '').startsWith(ym)).length } });
   wireHub(main);
   $('#hmon').onchange = ev => { location.hash = '#/cards/' + ev.target.value; };

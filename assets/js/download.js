@@ -288,7 +288,7 @@ function dailyHTML(d) {
     <div class="two" style="margin-top:12px"><div class="box"><h2 style="margin-top:2px">Where the energy came from</h2>${donut(imp.map((r, i) => ({ label: r.b.name, v: r.mI, color: pal[i % pal.length] })), { centre: f(imp.reduce((t, r) => t + r.mI, 0) / 1000, 2), sub: 'MU import' })}</div>
       <div class="box"><h2 style="margin-top:2px">Where the 220 kV energy went</h2>${donut(f220.map((r, i) => ({ label: r.b.name, v: r.mE, color: pal[i % pal.length] })), { centre: f(f220.reduce((t, r) => t + r.mE, 0) / 1000, 2), sub: 'MU to feeders' })}</div></div>
     ${foot(`Daily energy audit ${fmtDate(d)}`, 1, 2)}</section>`;
-  const tl = trendD.map(z => z.slice(8)), lossV = trend.map(t => t && ok(t.bal.SS.loss) && Math.abs(t.bal.SS.loss) < 5 ? t.bal.SS.loss : null);
+  const tl = trendD.map(z => z.slice(8));
   const intr = AUDIT_BAYS.map(b => ({ b, i: D.a.intrOf(d, b.bay) })).filter(z => z.i);
   const page2 = `<section class="pg">${header('Daily energy audit', fmtDate(d), 'Meter readings', `form row ${ent?.first.row ?? '–'}${ent?.first.by ? ' · ' + ent.first.by : ''}`)}
     <h2>Meter readings and energy (MWh)</h2>
@@ -296,8 +296,8 @@ function dailyHTML(d) {
       <tr><th class="imp">Previous</th><th class="imp">Today</th><th class="imp">MWh</th><th class="exp">Previous</th><th class="exp">Today</th><th class="exp">MWh</th></tr></thead>
     <tbody>${bays.map(r => `<tr><td class="l"><b>${esc(r.b.name)}</b>${r.intr ? `<small>${esc(r.intr.type)}${r.intr.hours ? ' · ' + r.intr.hours + ' h' : ''}</small>` : ''}</td><td>${fc(r.pI, 2)}</td><td>${fc(r.cI, 2)}</td><td><b>${fc(r.mI, 2)}</b></td><td>${fc(r.pE, 2)}</td><td>${fc(r.cE, 2)}</td><td><b>${fc(r.mE, 2)}</b></td><td><b>${fc(r.net)}</b><small>${fc(r.n7)}</small></td></tr>`).join('')}
       <tr class="tot"><td class="l">${esc(AUX.name)} (kWh)</td><td colspan="3"></td><td>${fc(aux.p)}</td><td>${fc(aux.c)}</td><td>${fc(aux.k)}</td><td>kWh</td></tr></tbody></table>
-    <h2>Last 30 days · average load and substation loss</h2><div class="box"><div class="dlg"><span><i style="background:${C.blue}"></i>Average load, MW</span><span><i style="background:${C.amb}"></i>Substation loss, %</span></div>
-      ${combo({ labels: tl, bars: trend.map(t => t?.loadMW ?? null), line: lossV, w: 700, h: 200, barColorOf: (v, i) => trendD[i] === d ? C.vio : C.blue, lineRange: [-0.5, 1.5] })}</div>
+    <h2>Last 30 days · average load</h2><div class="box"><div class="dlg"><span><i style="background:${C.blue}"></i>Average load, MW</span><span><i style="background:${C.vio}"></i>This day</span></div>
+      ${combo({ labels: tl, bars: trend.map(t => t?.loadMW ?? null), line: null, ref: (() => { const v = trend.map(t => t?.loadMW).filter(ok); return v.length ? [{ v: v.reduce((p, q) => p + q, 0) / v.length, label: `30-day avg ${fc(v.reduce((p, q) => p + q, 0) / v.length)} MW` }] : []; })(), w: 700, h: 200, barColorOf: (v, i) => trendD[i] === d ? C.vio : C.blue, lineRange: [-0.5, 1.5] })}</div>
     <div class="two" style="margin-top:12px"><div class="box"><h2 style="margin-top:2px">Interruptions</h2>${intr.length ? `<table><tbody>${intr.map(z => `<tr><td class="l"><b>${esc(z.b.name)}</b></td><td class="l">${esc(z.i.type)}</td><td>${esc(z.i.hours || '')} h</td></tr>`).join('')}</tbody></table>` : '<div class="cap" style="font-size:11.5px">No interruption recorded on this day.</div>'}</div>
       <div class="box"><h2 style="margin-top:2px">Remarks</h2><ul class="rm">${ins.slice(0, 6).map(i => `<li>${esc(i.text)}</li>`).join('') || '<li>Nothing to note.</li>'}</ul></div></div>
     ${foot(`Daily energy audit ${fmtDate(d)}`, 2, 2)}</section>`;
@@ -343,8 +343,8 @@ function elemHTML(e, ym) {
     <div class="kp k6" style="margin-top:10px">${kp(esc(e.inL), f(I, 3), 'MU')}${kp(esc(e.outL), f(O, 3), 'MU')}
       ${isBay ? kp('Net', f(Math.abs(I - O), 3), 'MU', I >= O ? 'into the substation' : 'out of the substation') : kp('Loss', f(loss), '%', `${f(I - O, 3)} MU`, lossCls(loss))}
       ${kp('Average load', fc(mw), 'MW', (() => { const pv = D.lt.find(r => r.ym === prevYm(ym)); const pa = pv && (isBay ? Math.abs(pv.avg) : pv.avg); return ok(pa) && pa > 1 && ok(mw) ? `${mw >= pa ? '▲' : '▼'} ${f(Math.abs(100 * (mw - pa) / pa), 1)} % on ${ymLabel(prevYm(ym))}` : ''; })())}${kp('Highest day', pk ? fc(pk.m.mw) : '–', 'MW', pk ? fmtDate(pk.d) : '')}${kp(e.kind === 'ict' ? 'Loading' : 'Lowest day', e.kind === 'ict' ? f(avg(got.map(r => r.m.pct)), 0) : lo ? fc(lo.m.mw) : '–', e.kind === 'ict' ? '% of 501 MVA' : 'MW', e.kind === 'ict' ? '' : lo ? fmtDate(lo.d) : '')}</div>
-    <h2>Day by day · ${ymLabel(ym)}</h2><div class="box"><div class="dlg"><span><i style="background:${col}"></i>${isBay ? 'Average MW (above 0 import, below 0 export)' : 'Average MW'}</span>${isBay ? '' : `<span><i style="background:${C.amb}"></i>Loss %</span>`}</div>
-      ${combo({ labels: labs, bars: mv, line: isBay ? null : rows.map(r => r.m && ok(r.m.loss) && Math.abs(r.m.loss) < 5 ? r.m.loss : null), barColor: col, barColorOf: isBay ? v => v >= 0 ? C.blue : C.vio : null, ref: ok(mw) ? [{ v: isBay ? avg(mv) : mw, label: `month avg ${fc(isBay ? avg(mv) : mw)} MW` }] : [], h: 230, every: 2, lineRange: [-0.5, 1.5] })}</div>
+    <h2>Day by day · ${ymLabel(ym)}</h2><div class="box"><div class="dlg"><span><i style="background:${col}"></i>${isBay ? 'Average MW (above 0 import, below 0 export)' : 'Average MW'}</span></div>
+      ${combo({ labels: labs, bars: mv, line: null, barColor: col, barColorOf: isBay ? v => v >= 0 ? C.blue : C.vio : null, ref: ok(mw) ? [{ v: isBay ? avg(mv) : mw, label: `month avg ${fc(isBay ? avg(mv) : mw)} MW` }] : [], h: 230, every: 2, lineRange: [-0.5, 1.5] })}</div>
     <div class="two" style="margin-top:12px"><div class="box"><h2 style="margin-top:2px">Load duration · ${ymLabel(ym)}</h2>${combo({ labels: dur.map((_, i) => String(i + 1)), bars: dur, barColor: col, h: 170, w: 340 })}<div class="cap">Days sorted from the highest average load to the lowest.</div></div>
       <div class="box"><h2 style="margin-top:2px">Month at a glance</h2><table><tbody>
         <tr><td class="l">Days entered</td><td>${got.length} / ${D.md.length}</td></tr><tr><td class="l">${esc(e.inL)}</td><td>${f(I, 3)} MU</td></tr><tr><td class="l">${esc(e.outL)}</td><td>${f(O, 3)} MU</td></tr>
@@ -361,7 +361,7 @@ function elemHTML(e, ym) {
   const page3 = `<section class="pg">${header(`${e.grp} · monthly energy report`, e.name, 'Since the first reading', `${ymLabel(lt[0]?.ym || ym)} to ${ymLabel(lt.at(-1)?.ym || ym)}`)}
     <h2>Monthly average load, with the range of daily averages</h2><div class="box">${lt.length ? rangeLine({ labels: ll, lo: lt.map(r => r.lo), hi: lt.map(r => r.hi), mid: lt.map(r => r.avg), color: col, sel }) : ''}<div class="cap">The shaded month is ${ymLabel(ym)}.</div></div>
     ${isBay ? `<h2>Net energy each month (MU)</h2><div class="box"><div class="dlg"><span><i style="background:${C.blue}"></i>Net import (above 0)</span><span><i style="background:${C.vio}"></i>Net export (below 0)</span></div>${combo({ labels: ll, bars: lt.map(r => r.I - r.O), barColorOf: v => v >= 0 ? C.blue : C.vio, bu: 'MU', h: 200 })}</div>`
-      : `<h2>Monthly loss</h2><div class="box">${combo({ labels: ll, bars: lt.map(r => ok(r.loss) && Math.abs(r.loss) < 5 ? r.loss : null), barColor: C.ink2, barColorOf: v => Math.abs(v) < LIM.lo ? C.good : Math.abs(v) >= LIM.hi ? C.bad : C.mute, bu: 'loss %', h: 180, ref: usual != null ? [{ v: usual, label: `usual ${f(usual)} %` }] : [] })}</div>`}
+      : `<h2>Energy per day, each month (MU)</h2><div class="box">${combo({ labels: ll, bars: lt.map(r => r.n ? r.I / r.n : null), barColor: col, bu: 'MU/day', h: 180, bfmt: v => v.toFixed(2) })}<div class="cap">Energy received per day entered: growth or fall in throughput, month on month.</div></div>`}
     <h2>Month by month</h2><table><thead><tr><th class="l">Month</th><th>Days</th><th>${esc(e.inL)}<small style="display:block;font-weight:400">MU</small></th><th>${esc(e.outL)}<small style="display:block;font-weight:400">MU</small></th><th>Average<small style="display:block;font-weight:400">MW</small></th><th>Range<small style="display:block;font-weight:400">MW</small></th>${isBay ? '' : '<th>Loss<small style="display:block;font-weight:400">%</small></th>'}</tr></thead>
     <tbody>${lt.slice().reverse().map(r => `<tr${r.ym === ym ? ' style="font-weight:700"' : ''}><td class="l">${ymLabel(r.ym)}</td><td>${r.n}</td><td>${f(r.I, 3)}</td><td>${f(r.O, 3)}</td><td>${fc(r.avg)}</td><td>${fc(r.lo)} – ${fc(r.hi)}</td>${isBay ? '' : `<td class="${lossCls(r.loss)}">${f(r.loss)}</td>`}</tr>`).join('')}</tbody></table>
     ${foot(`${e.name} · ${ymLabel(ym)}`, 3, 3)}</section>`;
@@ -423,9 +423,7 @@ function groupHTML(g, ym) {
   const R = groupRows(g, ym), any = R.some(r => r.D.got.length);
   if (!any) return '';
   const bays = R.filter(r => r.D.isBay), lossy = R.filter(r => !r.D.isBay && ok(r.D.loss));
-  const worst = lossy.slice().sort((p, q) => Math.abs(q.D.loss) - Math.abs(p.D.loss))[0];
   const say = [`${ymLabel(ym)}: ${R.length} elements, ${R[0].D.got.length} of ${R[0].D.md.length} days entered.`,
-    worst ? `Highest loss ${esc(worst.e.name)} at ${f(worst.D.loss)} %.` : '',
     bays.length ? `Bays: ${f(bays.reduce((t, r) => t + r.D.I, 0), 3)} MU imported and ${f(bays.reduce((t, r) => t + r.D.O, 0), 3)} MU exported.` : ''].filter(Boolean).join(' ');
   const colOf = e => e.kind === 'ict' ? C.teal : e.kind === 'bal' ? C.mute : ['205', '206', '209', '210', '211', '212'].includes(e.id) ? C.vio : C.blue;
   const page = `<section class="pg">${header('Monthly energy report · summary', g.name, ymLabel(ym), g.sub || `${R.length} elements`)}
@@ -435,7 +433,7 @@ function groupHTML(g, ym) {
     <tbody>${R.map(({ e, D, net }) => `<tr><td class="l"><b>${esc(e.name)}</b></td><td>${D.got.length}</td><td>${f(D.I, 3)}</td><td>${f(D.O, 3)}</td><td>${fc(D.mw)}</td><td>${D.pk ? fc(D.pk.m.mw) : '–'}</td><td>${D.lo ? fc(D.lo.m.mw) : '–'}</td>
       ${D.isBay ? `<td>${net >= 0 ? '+' : '−'}${f(Math.abs(net), 3)} MU</td>` : `<td class="${lossCls(D.loss)}">${f(D.loss)} %</td>`}</tr>`).join('')}</tbody></table>
     <h2>Average load</h2><div class="box">${hbars(R.map(({ e, smw }) => ({ label: e.name, v: smw, color: colOf(e) })), { cap: bays.length ? 'MW. Bays: right of the line = into the substation, left = out of it.' : 'MW' })}</div>
-    ${lossy.length > 1 ? `<h2>Loss for the month</h2><div class="box">${hbars(lossy.map(({ e, D }) => ({ label: e.name, v: D.loss, color: Math.abs(D.loss) < LIM.lo ? C.good : Math.abs(D.loss) >= LIM.hi ? C.bad : C.mute })), { unit: '%', cap: 'Loss %, under 1 % is normal' })}</div>` : ''}
+    ${(() => { const pr = R.filter(({ D }) => D.pk && ok(D.mw) && D.pk.m.mw > 0); return pr.length > 1 ? `<h2>Load factor for the month</h2><div class="box">${hbars(pr.map(({ e, D }) => ({ label: e.name, v: 100 * Math.abs(D.mw) / Math.abs(D.pk.m.mw), color: colOf(e) })), { unit: '%', cap: 'Average load as a share of the busiest day: high = steady loading, low = peaky' })}</div>` : ''; })()}
     ${foot(`${g.name} · ${ymLabel(ym)}`, 1, 1)}</section>`;
   return page + R.map(({ e }) => elemHTML(e, ym)).join('');
 }

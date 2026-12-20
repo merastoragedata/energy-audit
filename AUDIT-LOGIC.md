@@ -91,3 +91,20 @@ When a date has more than one form row and the row the portal uses is already th
 
 ## 53. Entry date and date format
 Enter readings opens on yesterday's date (readings are entered the next morning); missing dates are still listed on the home page. Every date in the portal reads like 20-Dec-2026, and a date with a time like 20-Dec-2026 14:30. Date boxes show that format over the browser's own calendar picker, which is still used to choose the date.
+
+## 54. Entry on phones: keyboard, auto next and the Save bar
+
+- **Auto next only for fresh entries.** A box moves on to the next one by itself only when it was empty when it got focus. Correcting a saved value never jumps away after the first key, which used to close or confuse the Android keyboard.
+- The next box gets focus without a scroll jump (`preventScroll`), then scrolls gently into view; on touch phones focus never jumps to Save.
+- Each route clears the previous page's `main.onclick` and `window.onresize`, so handlers left by the monthly audit cannot act on the entry page.
+- On touch screens the field row no longer slides or blurs on focus, which some Android keyboards treat as the box moving away.
+- **Phone action bar:** two rows. Top: progress, SS chip, undo, redo, more tools. Bottom: **Next ›** and a full-width **Save**. While a reading box has focus, only Next and Save stay, so the bar is short above the keyboard.
+
+## 55. No loss % graphs on report cards, monthly audit and downloads
+
+Loss stays in the tables and checks; the graphs show load analytics instead.
+
+- **Report cards hub:** the loss ring is now a **load factor** ring (month average ÷ busiest day's average). The KPI "Days entered" became **Peak day load**. The "To settle" finding became **Most variable bay** (spread of daily MW around the mean). "Loss health" became **Load profile**: the load-duration curve, the day-of-week rhythm and energy per day for the last months. Element tiles show **% of rating** instead of loss.
+- **Monthly audit:** the loss chips on top became Energy in, Energy out, Through the ICTs, Average loading, Peak day and Load factor. The Monthly Overview chart (screen, PDF and Excel) shows load only: the Excel export drops the line series and its % axis, and the title loses "and substation loss".
+- **Downloads:** the daily report's 30-day chart shows load with its 30-day average; the element report has no loss line and shows **Energy per day, each month** instead of Monthly loss; the monthly summary shows **Load factor for the month** for each element instead of Loss for the month.
+- **Maximum loading** had no loss graph; it is unchanged.

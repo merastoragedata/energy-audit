@@ -153,7 +153,8 @@ const autoNext = () => localStorage.getItem('kea.autonext') !== 'off';
 function focusNext(from) {
   const all = $$('input.num[id^="f-"]', $('#fields')).filter(x => x.offsetParent && !x.readOnly), i = all.indexOf(from);
   const nx = all.slice(i + 1).find(x => x.value === '') || all[i + 1];
-  if (nx) { nx.focus(); nx.select?.(); nx.scrollIntoView({ block: 'center', behavior: 'smooth' }); } else $('#save')?.focus();
+  // keep the keyboard open on phones: focus without a scroll jump, then bring the box into view gently
+  if (nx) { nx.focus({ preventScroll: true }); if (nx.value) nx.select?.(); nx.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } else if (!matchMedia('(pointer: coarse)').matches) $('#save')?.focus();
 }
 
 function fieldHtml(k) {
@@ -221,7 +222,7 @@ function wire(main) {
   };
   $('#spare').onchange = e => { $('[data-g="5"]').hidden = !e.target.checked; };
   $('#autonx').checked = autoNext(); $('#autonx').onchange = e => localStorage.setItem('kea.autonext', e.target.checked ? 'on' : 'off');
-  let lastInp = null; $('#fields').addEventListener('focusin', e => { if (e.target.matches('input.num[id^="f-"]')) lastInp = e.target; });
+  let lastInp = null; $('#fields').addEventListener('focusin', e => { if (e.target.matches('input.num[id^="f-"]')) { lastInp = e.target; e.target.dataset.v0 = e.target.value; } });
   $('#nextb').onmousedown = e => e.preventDefault();
   $('#nextb').onclick = () => { const cur = document.activeElement?.matches('input.num[id^="f-"]') ? document.activeElement : lastInp; if (cur) focusNext(cur); else { const first = $$('input.num[id^="f-"]').find(x => x.offsetParent && x.value === ''); first?.focus(); first?.scrollIntoView({ block: 'center', behavior: 'smooth' }); } };
   $('#applyAll').onclick = applyAll;
@@ -246,7 +247,8 @@ function wire(main) {
     const inp = e.target.closest('input.num[id^="f-"]'); if (!inp) return;
     draftSave();
     clearTimeout(liveT); liveT = setTimeout(() => live(inp.id.slice(2), num(inp.value)), 140);
-    if (autoNext() && e.inputType !== 'deleteContentBackward' && complete(inp.id.slice(2), inp.value)) setTimeout(() => { if (document.activeElement === inp) focusNext(inp); }, 250);
+    // auto next only for a fresh entry: the box was empty when it got focus, so a value being corrected never jumps away
+    if (autoNext() && inp.dataset.v0 === '' && /^insert/.test(e.inputType || 'insert') && complete(inp.id.slice(2), inp.value)) setTimeout(() => { if (document.activeElement === inp) focusNext(inp); }, 450);
   });
   const f = $('#fields');
   f.addEventListener('change', e => {

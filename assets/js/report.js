@@ -301,10 +301,10 @@ export function sheetHTML(layout, name, vals, view = VIEW) {
       const ch = (sh.charts || []).find(x => x.at[0] === r && x.at[1] === c);
       if (ch) {
         let cw = 0, chh = 0; for (const cc of vc) if (cc >= ch.at[1] && cc <= ch.at[3]) cw += cwid[cc - 1]; for (const rr of vr) if (rr >= ch.at[0] && rr <= ch.at[2]) chh += sh.rows[rr - 1].h;
-        h += `<td${sp ? `${sp[0] > 1 ? ` rowspan="${sp[0]}"` : ''}${sp[1] > 1 ? ` colspan="${sp[1]}"` : ''}` : ''} style="${css};padding:0">${chartSVG(ch, k => vals && k in vals ? vals[k] : (sh.cells[k] || [])[0], cw, chh, { font: isOv ? HEAD_FONT : undefined, values: VALS.on, loss: view.ssloss !== false })}</td>`;
+        h += `<td${sp ? `${sp[0] > 1 ? ` rowspan="${sp[0]}"` : ''}${sp[1] > 1 ? ` colspan="${sp[1]}"` : ''}` : ''} style="${css};padding:0">${chartSVG(ch, k => vals && k in vals ? vals[k] : (sh.cells[k] || [])[0], cw, chh, { font: isOv ? HEAD_FONT : undefined, values: VALS.on, loss: false })}</td>`;
         continue;
       }
-      const txt = isOv && view.ssloss === false && typeof v === 'string' ? v.replace(/\s+and substation loss/i, '') : fmtCell(v, s.nf || 'General');
+      const txt = isOv && typeof v === 'string' ? v.replace(/\s+and substation loss/i, '') : fmtCell(v, s.nf || 'General');
       // nothing clips: numbers and the longest word of wrapped text shrink to fit their cell (Excel's "shrink to fit")
       let fit = '';
       if (txt) { let cw = 0; for (const cc of vc) if (cc >= c && cc <= (sp ? sp[3] : c)) cw += cwid[cc - 1];
@@ -411,6 +411,12 @@ export async function reportXLSX(rep, filled, view = VIEW) {
   const st = files.find(x => x.name === 'xl/styles.xml');
   if (st) st.data = enc.encode(dec.decode(st.data).replace(/style="(medium|thick|double|mediumDashed|slantDashDot|mediumDashDot|mediumDashDotDot)"/g, 'style="thin"')
     .replace(/<name val="Oswald[^"]*"\/>/g, '<name val="Arial Narrow"/>').replace(/<name val="Arimo[^"]*"\/>/g, '<name val="Arial"/>').replace(/<family val="\d+"\/>(?=\s*<\/font>)/g, ''));
+  // the overview chart shows load only: drop the substation loss line, its % axis and the words in the title
+  for (const fl of files) {
+    if (/^xl\/charts\/chart\d+\.xml$/.test(fl.name)) { let t = dec.decode(fl.data); if (t.includes('<lineChart>')) { const ax = (t.match(/<lineChart>[\s\S]*?<\/lineChart>/)[0].match(/<axId val="(\d+)"\/>/g) || []).map(a => a.match(/\d+/)[0]);
+      t = t.replace(/<lineChart>[\s\S]*?<\/lineChart>/, ''); t = t.replace(/<valAx>[\s\S]*?<\/valAx>/g, m => { const id = (m.match(/<axId val="(\d+)"/) || [])[1]; const bar = (t.match(/<barChart>[\s\S]*?<\/barChart>/) || [''])[0]; return ax.includes(id) && !bar.includes(`<axId val="${id}"/>`) ? '' : m; }); fl.data = enc.encode(t); } }
+    else if (/^xl\/worksheets\/sheet\d+\.xml$/.test(fl.name)) { const t = dec.decode(fl.data); if (/ and substation loss/i.test(t)) fl.data = enc.encode(t.replace(/ and substation loss/gi, '')); }
+  }
   return zip(files);
 }
 
