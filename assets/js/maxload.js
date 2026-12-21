@@ -44,6 +44,18 @@ export function auditAvg(e, ym) {
   for (const d of a.dates) { if (!d.startsWith(ym)) continue; const x = a.day(d); if (!x) continue; mwh += e.avg.reduce((s, c) => s + (x.inc[c] || 0), 0); h += 24 * x.gap; n++; }
   const v = h ? { mw: mwh / h, days: n } : null; avgCache.set(k, v); return v;
 }
+const dsCache = new Map();
+/** Each day's average MW of an element in a month (MWh over the hours), with the busiest and the lightest day. */
+export function dayStats(e, ym) {
+  const a = S.audit; if (!a) return null; const k = e.id + ym + a.dates.length;
+  if (dsCache.has(k)) return dsCache.get(k);
+  const by = {}; let hi = null, lo = null, sum = 0, n = 0;
+  for (const d of a.dates) { if (!d.startsWith(ym)) continue; const x = a.day(d); if (!x) continue;
+    const v = e.avg.map(c => x.inc[c]); if (!v.some(z => ok(z))) continue;
+    const mw = v.reduce((s, z) => s + (ok(z) ? Math.abs(z) : 0), 0) / (24 * x.gap); if (mw > 5000) continue;
+    by[d] = mw; sum += mw; n++; if (!hi || mw > hi.mw) hi = { d, mw }; if (!lo || mw < lo.mw) lo = { d, mw }; }
+  const v = n ? { by, hi, lo, mean: sum / n, n } : null; dsCache.set(k, v); return v;
+}
 export const rowsOf = id => S.maxload.filter(r => r.el === id && ok(r.A ?? r.MW)).sort((p, q) => p.ym.localeCompare(q.ym));
 export const rowAt = (id, ym) => S.maxload.find(r => r.el === id && r.ym === ym);
 const peak = rows => rows.reduce((b, r) => !b || (r.A ?? -1) > (b.A ?? -1) ? r : b, null);   // by Amp, as the MSETCL all-time sheet
@@ -55,16 +67,30 @@ export const kvOk = (e, kV) => e.kv === 400 ? kV >= 340 && kV <= 450 : kV >= 180
 export function checks(e, r, ym) {
   const out = [], au = auditAvg(e, ym), S_ = mvaOf(r);
   if (!r || !ok(r.MW ?? r.A)) { if (au && au.days > 20) out.push({ lv: 'warn', t: 'Not entered, though the energy audit has this month' }); return out; }
-  if (ok(r.kV) && !kvOk(e, r.kV)) { const g = [r.kV - 600, r.kV / 10, r.kV - 100].find(x => kvOk(e, x)); out.push({ lv: 'bad', t: `Voltage ${f(r.kV)} kV is not possible on a ${e.kv} kV ${e.kind === 'ict' ? 'ICT (HV side)' : 'line'}${g ? `; ${f(g)} kV is likely meant` : ''}` }); }
+  if (ok(r.kV) && !kvOk(e, r.kV)) { const g = [r.kV - 600, r.kV / 10, r.kV - 100].find(x => kvOk(e, x)); out.push({ lv: 'bad', t: `Voltage ${f(r.kV)} kV is not possible on a ${e.kv} kV ${e.kind === 'ict' ? 'ICT (HV side)' : 'line'}${g ? `; ${f(g)} kV is likely meant` : ''}`, fix: g ? { kV: +g.toFixed(0) } : null }); }
   else if (ok(r.A) && ok(r.kV) && ok(S_) && S_ > 5) {
     const calc = SQ3 * r.kV * r.A / 1000, d = (calc - S_) / S_, Aexp = S_ * 1000 / (SQ3 * r.kV);
-    if (Math.abs(d) > 0.1) out.push({ lv: Math.abs(d) > 0.25 ? 'bad' : 'warn', t: `Amp does not agree with MW, MVAr and kV: ${f(r.MW)} MW and ${f(r.MVAr, 1)} MVAr at ${f(r.kV)} kV give about ${f(Aexp)} A, the register has ${f(r.A)} A (${d > 0 ? '+' : ''}${f(100 * d)} %)` });
+    if (Math.abs(d) > 0.1) out.push({ lv: Math.abs(d) > 0.25 ? 'bad' : 'warn', t: `Amp does not agree with MW, MVAr and kV: ${f(r.MW)} MW and ${f(r.MVAr, 1)} MVAr at ${f(r.kV)} kV give about ${f(Aexp)} A, the register has ${f(r.A)} A (${d > 0 ? '+' : ''}${f(100 * d)} %)`, fix: { A: Math.round(Aexp) } });
   }
+  if (r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) && new Date(r.date + 'T00:00:00') > new Date()) out.push({ lv: 'bad', t: `Date ${fmtDate(r.date)} is still to come` });
   if (r.date && !String(r.date).startsWith(ym)) out.push({ lv: 'warn', t: `Date ${fmtDate(r.date)} is not in ${ymLong(ym)}` });
   if (!r.date) out.push({ lv: 'info', t: 'Date of the maximum not entered' });
   const p = loadPct(e, r);
   if (ok(p) && p > 100) out.push({ lv: 'bad', t: `Loaded to ${f(p)} % of its rating (${rating(e).v} ${rating(e).u})` });
   else if (ok(p) && p > 80) out.push({ lv: 'warn', t: `Above 80 % of its rating: ${f(p)} %` });
+  const ds = dayStats(e, ym);
+  if (ds && ok(r.MW) && ds.hi.mw > r.MW * 1.02 && !(au && au.mw > r.MW * 1.01)) out.push({ lv: 'bad', t: `The busiest day, ${fmtDate(ds.hi.d)}, averaged ${f(ds.hi.mw)} MW over 24 hours, above this maximum of ${f(r.MW)} MW. The maximum can never be below a daily average: check the MW, or that day's readings.` });
+  if (ds && ok(r.MW) && r.date && String(r.date).startsWith(ym) && ds.by[r.date] != null && ds.mean > 10 && ds.by[r.date] < 0.5 * ds.mean)
+    out.push({ lv: 'warn', t: `On ${fmtDate(r.date)}, the date given for the maximum, the element averaged only ${f(ds.by[r.date])} MW (month ${f(ds.mean)} MW). A maximum falls on a loaded day: check the date. The busiest day was ${fmtDate(ds.hi.d)}.`, fix: { date: ds.hi.d }, fixL: `Use ${fmtDate(ds.hi.d)}` });
+  if (ds && ds.mean > 10 && ds.lo.mw < 0.05 * ds.mean) out.push({ lv: 'info', t: `Lowest day ${fmtDate(ds.lo.d)}: ${f(ds.lo.mw)} MW, close to nothing. An outage that day, or readings not taken.` });
+  if (ok(r.MW) && ok(r.MVAr) && r.MW > 20 && Math.abs(r.MVAr) > r.MW) out.push({ lv: 'warn', t: `MVAr ${f(r.MVAr, 1)} is larger than MW ${f(r.MW)} (power factor ${(r.MW / Math.hypot(r.MW, r.MVAr)).toFixed(2)}). MW and MVAr may be swapped.`, fix: { MW: r.MVAr, MVAr: r.MW }, fixL: 'Swap MW and MVAr' });
+  if (r.time && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(r.time))) out.push({ lv: 'warn', t: `Time "${r.time}" is not a time of day (hh:mm)` });
+  // against the element's own record: a maximum far from its usual level is a spike or a typing error (a digit too many or too few)
+  const past = S.maxload.filter(x => x.el === e.id && x.ym < ym && x.ym >= ymAdd(ym, -12) && ok(x.MW) && x.MW > 0 && !x.der).map(x => x.MW).sort((p, q) => p - q);
+  if (ok(r.MW) && past.length >= 3) { const md = past[past.length >> 1];
+    if (md > 20 && (r.MW > 1.8 * md || r.MW < 0.45 * md)) {
+      const alt = [r.MW / 10, r.MW * 10, r.MW / 100].find(x => x >= 0.6 * md && x <= 1.6 * md);
+      out.push({ lv: 'warn', t: `${f(r.MW)} MW is ${r.MW > md ? f(r.MW / md, 1) + ' times' : f(100 * r.MW / md) + ' % of'} its usual maximum (median of the last ${past.length} months: ${f(md)} MW)${alt ? `; ${f(alt, 1)} MW fits its record` : ''}. Check for a typing error.`, fix: alt ? { MW: +alt.toFixed(1) } : null }); } }
   if (au && ok(r.MW)) {
     if (au.mw > r.MW * 1.01) out.push({ lv: 'bad', t: `The energy audit's average, ${f(au.mw)} MW, is above this maximum of ${f(r.MW)} MW. One of them is wrong: check the maximum entry and the month's meter readings.` });
     else { const lf = au.mw / r.MW; if (lf < 0.25 && au.days > 20) out.push({ lv: 'warn', t: `Load factor ${f(100 * lf)} % is very low: the maximum may be a short spike or a typing error` }); }
@@ -139,7 +165,7 @@ export function maxloadPage(main, arg) {
     <a role="tab" href="#/maxload/all" aria-selected="${view === 'all'}">${icon('report')} All-time and yearly</a>
     <a role="tab" href="#/maxload/el${e ? '/' + e.id : ''}" aria-selected="${view === 'el'}">${icon('gauge')} One element</a>
     <a role="tab" href="#/maxload/report/${ym}" aria-selected="${view === 'report'}">${icon('download')} Report</a>
-    <a role="tab" href="#/maxsheet" aria-selected="false">${icon('report')} Google Sheet</a></nav>`;
+    <a role="tab" href="#/maxsheet" aria-selected="false">${icon('edit')} Edit register</a></nav>`;
   if (view === 'month') monthView(main, ym, ms, head, actions, tabs);
   else if (view === 'all') allView(main, head, actions, tabs);
   else if (view === 'el') e ? elView(main, e, head, actions, tabs) : pickView(main, ms[0], head, actions, tabs);
@@ -382,7 +408,7 @@ function lineChart({ labels, series, w = 718, h = 220, unit = 'MW', refs = [] })
     if (se.bar) { se.v.forEach((v, i) => { if (ok(v)) s += `<rect x="${(L + i * xw + xw * 0.18).toFixed(1)}" y="${y(v).toFixed(1)}" width="${(xw * 0.64).toFixed(1)}" height="${(y(Math.max(0, A.lo)) - y(v)).toFixed(1)}" rx="1.5" fill="${se.c}" opacity=".85"/>`; }); return; }
     s += curveSeries(se.v, { X, Y: y, base: y(Math.max(0, A.lo)), color: se.c, area: !!se.fill, dash: se.dash ? '5 3' : '' });
   });
-  s += pointLabels(series.filter(se => !se.bar).map(se => ({ vals: se.v, Y: y, fmt: v => v.toFixed(0), color: series.length > 1 ? se.c : C.ink })), n, X, xw, T, T + ih);
+  s += pointLabels(series.filter(se => !se.bar).map(se => ({ vals: se.v, Y: y, name: se.name, fmt: v => v.toFixed(0), color: series.length > 1 ? se.c : C.ink })), n, X, xw, T, T + ih);
   const ev = Math.max(1, Math.ceil(n / 14));
   labels.forEach((l, i) => { if (i % ev === 0 && (i === n - 1 || n - 1 - i >= ev * 0.7) || i === n - 1 && (n - 1) % ev >= ev * 0.7) s += tx(X(i), h - 8, l, 'text-anchor="middle" class="tk"'); });
   return `<div class="dlg">${series.map(se => `<span><i style="background:${se.c}"></i>${esc(se.name)}</span>`).join('')}</div>` + s + `<line x1="${L}" x2="${L + iw}" y1="${y(Math.max(0, A.lo))}" y2="${y(Math.max(0, A.lo))}" stroke="${C.mute}"/></svg>`;

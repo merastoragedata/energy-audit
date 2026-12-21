@@ -121,11 +121,40 @@ Loss stays in the tables and checks; the graphs show load analytics instead.
 - The yellow note names the exact reason; a View-only account is told to ask the Admin for the **User** role in EPM and to sign in again. Tapping a locked box shows the same reason; locked boxes are hatched and dashed.
 - Tapping an open box focuses it inside the tap itself, which makes Android show the keyboard even where an earlier focus did not.
 
-## 58. Max loading sheet: the Google Sheet in the portal, both ways
+## 58. Max loading register (replaces the Google Sheet view)
+The page **Max loading register** (`#/maxsheet`, `maxreg.js`) shows the register as a table, not as a copy of the sheet.
+- **One month, all elements** or **one element, all months**. The entry columns are Amp, MW, MVAr, kV, Date and Time, as in the workbook. Beside them the portal works out MVA, the loading as % of the rating, the energy audit's average MW, the busiest and the lightest day (24-hour averages from the readings), the load factor and the checks.
+- **Edit** (Admin or Engineer) turns the entry cells into boxes that are typed into directly. Enter or ↓ moves down, ↑ up, Esc restores the saved value. Dates: `17`, `17-11-2026` or `17-Nov-2026`; time `19:00`, `1900` or `19`. The analysis and the checks follow as you type. A changed cell is marked; nothing is written until **Save**, which lists every change first.
+- Save uses `saveMaxLoad`, the same path as the monthly form: the values go into the workbook's own row for the month (formats and formulas stay; a new month gets a row formatted like its neighbour) and into the master database. A hand edit in the workbook reaches the portal by the edit trigger, as before.
+- **Checks on the same page**, in a panel beside the table (above it on smaller screens). Each check only points. Where a value can be worked out, the check offers it; pressing it puts the value in the box, and it is written only on Save.
 
-- Page **Max loading sheet** (`#/maxsheet/<tab>`, also the "Google Sheet" tab on Maximum loading) shows the linked workbook tab by tab, as the sheet draws it: values as shown, fill and text colours, bold/italic, font sizes, alignment, wrapping, borders, merged cells, column widths, row heights and hidden rows/columns.
-- Code.gs `maxGrid` reads one tab (up to 700 rows, 30 columns) through the Sheets API, which gives the exact formatting with borders. If that API is off, it falls back to Apps Script (everything except borders) and says so under the grid.
-- **Edit:** tap a cell, change it in the bar at the top, press Save (Enter). Code.gs `maxCell` writes only the value, so the cell keeps its number format, colours, fonts and borders. Formula cells are refused (change the cells they use). If the cell was changed in the sheet since the page read it, nothing is written and the page shows the new value. Dates may be typed as 20-Dec-2026, 20-12-2026 or 2026-12-20; months as Dec-2026.
-- Admin (or Engineer) edits; other accounts see the sheet read only. Each edit is logged (action `maxsheet`).
-- **Sheet → portal:** a hand edit in the sheet goes to Supabase by the onMaxEdit trigger, and this page looks for sheet changes every 30 s. **Portal → sheet:** the edit is in the sheet at once; its tab is then sent to Supabase and the maximum loading pages reload, so formulas in the sheet (percent loading, averages) and the portal agree.
-- Needs Code.gs `2026-12-23a` and the workbook as a Google Sheet (makeMaxGoogleSheet).
+### Checks for the maximum and the minimum
+- The amps must agree with MW, MVAr and kV (√3·kV·A against √(MW²+MVAr²), 10 % / 25 %). The check offers the amps that fit.
+- The voltage must be possible for the element; a likely meant value is offered (for example 4000 → 400).
+- The date must fall in the month and must not be still to come. The time must be a time of day.
+- **The maximum can never be below a daily average.** If the busiest day of the month (MWh ÷ 24 h) is above the maximum MW, the entry or that day's readings are wrong.
+- **A maximum falls on a loaded day.** If the element averaged less than half its monthly average on the date given, the date is doubtful; the busiest day is offered.
+- **The minimum**: the lightest day is shown; a day near zero is noted (an outage, or readings not taken).
+- MVAr larger than MW (power factor below 0.7) suggests MW and MVAr were swapped; the swap is offered.
+- Against the element's own record: a maximum above 1.8 times or below 0.45 times the median of its last 12 months is a spike or a typing error. If dividing or multiplying by 10 fits the record, that value is offered.
+- The checks that were already there stay: above 80 % and 100 % of the rating, the energy audit's average above the maximum, a very low load factor, the register's average against the audit's, the twin circuit or ICT.
+
+## 59. Formatting of the online MWh sheet
+A row the portal adds to `Form Responses 2` (a new date, or a row copied from the master database) gets the formatting of the row above it: number formats, fonts, colours and borders (`keepRowFormat_`). Column B is left empty, as the form leaves it; the change log keeps who saved the row. An existing row is changed one cell at a time with the value only, so its format stays.
+
+## 60. Station load (MSEDCL)
+The page **Station load (MSEDCL)** (`#/station`) is the substation's own consumption, from the MSEDCL station-supply meter (column AZ, cumulative kWh read with the other meters).
+- Day's use = difference of two readings (times the meter's multiplying factor, if one is set in the meter details); average kW = kWh ÷ 24 h.
+- For the month: energy used, average kW (against the month before), the highest and the lowest day, peak ÷ average, kWh per MU passed by the substation, and the same month last year.
+- Graphs: each day with its 7-day average; month by month with the range of days; the load duration curve; the weekdays.
+- A reading is checked against the median of the 30 days around it: below the reading before, above 1.8 or 3 times the usual, or below a quarter of it. Such a day is left out of the month's figures and listed with a link to the day; the entry page offers a value (a typing error, or the last reading plus the usual use).
+
+## 61. Reading time: readings taken at another hour
+When the meters are read late one morning and on time the next, one day gets more than 24 hours of energy and the next day less. All meters move together, so the losses stay right, but the daily MU and the average load swing and the moving average is disturbed (example: 10–12 Dec 2026).
+- **Finding it** (`#/timing`, under Reading check): for each day and each active meter, the day's MWh against the median of the same meter 2 to 8 days either side. The day's deviation is the median over the meters. A day is off when it is 6 % or more and at least 70 % of the meters agree in direction.
+- A **run** is a set of such days that swing up and down (at most one quiet day between), whose deviations cancel (the net is at most half the swing) and where one day at least is 10 % off. A real change of load does not cancel, and ordinary swings of a few per cent are not taken for it. The page shows each run with the hours each reading was off.
+- **The proposal**: two readings taken on time are kept, A and B (the run's ends, or any two the operator picks). Every meter's reading in between, the station supply too, is set at its share of the time between A and B. The energy of the run stays as metered, each day follows the trend, and each day's loss becomes the run's average.
+- The page shows the import MU, load and loss of every day before and after, and the readings meter by meter. Nothing is saved until the operator accepts one day or all; each reading goes to the first row of its date with the reason in the change log. Only the Admin can change dates before last month.
+
+## 62. Values on graphs
+Where a graph has more than one series, only one is labelled: the MW (or the main series). The others are read from the legend and the tooltip. Labels are placed so none touches another: the highest, the lowest, the last and the first value first, then the turning points, then the rest. A label that would touch one already placed, a reference line's label, or the edge of the plot is left out. On bars a label sits above the bar. The same placing is used on the screen, in the PDFs and in the monthly audit.

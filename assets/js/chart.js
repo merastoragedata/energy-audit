@@ -1,6 +1,7 @@
 // Charts drawn for engineers: real pixel size (sharp on phones), a y-axis that fits the data
 // (a load that moves in a 1080–1120 MW band shows its daily swing, not a flat line on a 0-based axis),
 // outliers clipped and marked instead of squashing everything else, and a linear loss meter.
+import { placeLabels, mainSeries } from './labels.js';
 import { esc } from './ui.js';
 import { vals } from './vals.js';
 import { lv, lvToggle, bindLv } from './lv.js';
@@ -159,7 +160,7 @@ function draw(el) {
     }
   });
   s += '</g>';
-  s += valueLabels(c, n, bw, X, Yl, Yr, dl, dr, fl, fr, P, ih, mob);
+  s += valueLabels(c, n, bw, X, Yl, Yr, dl, dr, fl, fr, P, ih, mob, W);
   // clipped outliers: a small arrow at the edge, the real value is in the tooltip
   c.series.forEach(sr => { if (sr.type === 'range') return; const d = sr.axis === 'r' ? dr : dl;
     sr.values.forEach((v, i) => { if (!ok(v)) return; if (v > d.hi) s += `<path class="ol" d="M${X(i) - 5} ${P.t + 9} l5 -8 l5 8 z" fill="${sr.color}"><title>${esc(c.labels[i])}: ${esc((sr.fmt || fl)(v))} (off the scale)</title></path>`;
@@ -199,40 +200,15 @@ function draw(el) {
 // Values at the points, only when every one fits without touching its neighbour.
 // The number is the start of the series' own format (units are on the axis). Where two series
 // meet at a point, the upper value goes above and the lower below.
-function valueLabels(c, n, bw, X, Yl, Yr, dl, dr, fl, fr, P, ih, mob) {
+function valueLabels(c, n, bw, X, Yl, Yr, dl, dr, fl, fr, P, ih, mob, W) {
   if (!vals.on) return '';
-  const ser = c.series.filter(sr => sr.type !== 'range' && sr.labels !== false && sr.values.some(ok));
+  const ser = mainSeries(c.series.filter(sr => sr.type !== 'range' && sr.labels !== false && sr.values.some(ok)));
   if (!ser.length) return '';
-  const lab = sr => v => { const t = String((sr.fmt || (sr.axis === 'r' ? fr : fl))(v)); const m = t.match(/^[−+\-]?\d[\d.,]*/); return m ? m[0] : t; };
-  const fmts = ser.map(lab);
-  let wmax = 0; ser.forEach((sr, j) => sr.values.forEach(v => { if (ok(v)) wmax = Math.max(wmax, String(fmts[j](v)).length); }));
-  let s = '<g class="vls">';
-  if (n > 40 || bw < wmax * (mob ? 8.2 : 7.2) + 8) {
-    // close points: the values stay level and alternate between two heights, so neighbours do not touch
-    const tw = wmax * (mob ? 8.2 : 7.2) + 6, step = Math.max(1, Math.ceil(tw / bw));   // one label per label-width, so even values clamped to one height never touch
-    for (let i = 0, q = 0; i < n; i += step, q++) {
-      const pts = ser.map((sr, j) => { const v = sr.values[i], d = sr.axis === 'r' ? dr : dl, Y = sr.axis === 'r' ? Yr : Yl;
-        return ok(v) && v >= d.lo && v <= d.hi ? { y: Y(v), t: fmts[j](v), col: ser.length > 1 ? sr.color : null } : null; }).filter(Boolean).sort((a, b) => a.y - b.y);
-      pts.forEach((p, k) => { let up = k === 0 ? q % 2 === 0 : false, y = up ? p.y - 7 : p.y + 16;
-        if (up && y - 9 < P.t) y = p.y + 16; else if (!up && y > P.t + ih - 2) y = p.y - 7; if (k > 0 && y < pts[0].y + 10) return;
-        s += `<text class="vl vs" x="${X(i).toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle"${p.col ? ` style="fill:${p.col}"` : ''}>${esc(p.t)}</text>`; });
-    }
-    return s + '</g>';
-  }
-  for (let i = 0; i < n; i++) {
-    const pts = ser.map((sr, j) => { const v = sr.values[i], d = sr.axis === 'r' ? dr : dl, Y = sr.axis === 'r' ? Yr : Yl;
-      return ok(v) && v >= d.lo && v <= d.hi ? { y: Y(v), t: fmts[j](v), col: ser.length > 1 ? sr.color : null } : null; }).filter(Boolean).sort((a, b) => a.y - b.y);
-    pts.forEach((p, k) => {
-      let below = k > 0;
-      if (!below && p.y - 9 < P.t + 4) below = true;
-      if (below && k > 0 && p.y - pts[k - 1].y < 18 && k < pts.length - 1) return;
-      if (below && p.y + 16 > P.t + ih) { if (k > 0) return; below = false; }
-      const y = below ? p.y + 16 : p.y - 8;
-      if (k > 0 && !below && y > pts[k - 1].y - 14) return;
-      s += `<text class="vl" x="${X(i).toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle"${p.col ? ` style="fill:${p.col}"` : ''}>${esc(p.t)}</text>`;
-    });
-  }
-  return s + '</g>';
+  const sr = ser[0], d = sr.axis === 'r' ? dr : dl, Y = sr.axis === 'r' ? Yr : Yl;
+  const fmt = v => { const t = String((sr.fmt || (sr.axis === 'r' ? fr : fl))(v)); const m = t.match(/^[−+\-]?\d[\d.,]*/); return m ? m[0] : t; };
+  const vs = sr.values.map(v => ok(v) && v >= d.lo && v <= d.hi ? v : null);
+  return '<g class="vls">' + placeLabels(vs, X, Y, fmt, { top: P.t, bottom: P.t + ih, cw: mob ? 8.2 : 7.4, h: 13, gapUp: 8, gapDn: 17, cls: 'vl', onlyUp: sr.type === 'bar' && !curve(c, sr),
+    avoid: (c.ref || []).filter(r => r.v >= dl.lo && r.v <= dl.hi).map(r => ({ x0: W - P.r - 4 - String(r.label).length * 7.4, x1: W - P.r, y0: Yl(r.v) - 17, y1: Yl(r.v) - 2 })) }) + '</g>';
 }
 
 /**

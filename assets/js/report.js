@@ -2,6 +2,7 @@
 // Layout and formatting come from assets/report (made from the workbook, no meter data in it).
 // The Excel download is the same workbook layout, with live formulas and the readings written in.
 
+import { placeLabels } from './labels.js';
 import { vals as VALS } from './vals.js';
 const BASE = new URL('../report/', import.meta.url);
 let cache;
@@ -183,14 +184,12 @@ export function chartSVG(ch, get, W, H, o = {}) {
       if (n <= 16 || j % 2 === 0) g += text(x + bw / 2, pt + hh + 16, cats[i], { a: 'middle', sz: 10 }); });
     if (line && yb.a < 0) g += `<line x1="${pl}" x2="${pl + w}" y1="${Y2(0)}" y2="${Y2(0)}" stroke="${sub}" stroke-width="0.8"/>`;
     // values above the bars, level, on two alternating heights when the bars are close
-    if (showV) { const tw = 4 * 5.2 + 3, alt = bw < tw; idx.forEach((i, j) => { const v = bv[i]; if (v == null) return; const x = pl + j * bw + bw / 2;
-      g += `<text x="${x.toFixed(1)}" y="${(Y(v) - 3 - (alt && j % 2 ? 10 : 0)).toFixed(1)}" text-anchor="middle" font-size="${alt ? 8.5 : 9.5}" font-weight="600" fill="${ink}">${Math.round(v)}</text>`; }); }
+    // values on the bars only (the MW), placed so no two touch; crowded ones are skipped
+    if (showV) { const xs = idx.map((i, j) => pl + j * bw + bw / 2); g += placeLabels(idx.map(i => bv[i]), j => xs[j], Y, v => String(Math.round(v)), { top: 2, bottom: pt + hh, cw: 5.4, h: 9.5, gapUp: 3, gapDn: 12, style: `font-size:9.5px;font-weight:600;fill:${ink}` }); }
     if (line) {
       const pts = idx.map((i, j) => lv[i] == null ? null : [pl + j * bw + bw / 2, Y2(Math.max(yb.a, Math.min(yb.b, lv[i] * 100))), lv[i] * 100 > yb.b ? 1 : lv[i] * 100 < yb.a ? -1 : 0]).filter(Boolean);
       g += `<polyline fill="none" stroke="${line.color}" stroke-width="2" stroke-linejoin="round" points="${pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')}"/>`;
       for (const [x, y, o] of pts) g += o ? `<path d="M${x - 4},${y + (o > 0 ? 6 : -6)}L${x + 4},${y + (o > 0 ? 6 : -6)}L${x},${y}Z" fill="${line.color}"/>` : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.6" fill="#fff" stroke="${line.color}" stroke-width="1.6"/>`;
-      if (showV) idx.forEach((i, j) => { if (lv[i] == null) return; const v = lv[i] * 100; if (v > yb.b || v < yb.a) return; const x = pl + j * bw + bw / 2, y = Y2(v) + 13 + (bw < 24 && j % 2 ? 9 : 0);
-        g += `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-size="8" font-weight="700" fill="${line.color}" style="paint-order:stroke;stroke:#fff;stroke-width:2.5px">${v.toFixed(2)}</text>`; });
     }
     g += legend(line ? [[bars.name, bars.color], [line.name, line.color, 1]] : [[bars.name, bars.color]], pl, 18);
   } else if (ch.type === 'cbar') {

@@ -16,7 +16,9 @@ import { cardsPage, cardPage } from './card.js';
 import { settlePage } from './settle.js';
 import { downloadsPage } from './download.js';
 import { maxloadPage, rowAt, checks, loadPct } from './maxload.js';
-import { maxSheetPage } from './maxsheet.js';
+import { maxRegPage } from './maxreg.js';
+import { stationPage } from './station.js';
+import { timingPage } from './timing.js';
 import { MAXEL } from './channels.js';
 import { monthX, loadingRows, ymShift, avgPct, avgMW } from './flowdata.js';
 import { lvToggle, bindLv, applyLv } from './lv.js';
@@ -32,7 +34,8 @@ const NAV = [
   { id: 'cards', label: 'Report cards', ic: 'cards' },
   { id: 'report', label: 'Monthly audit', ic: 'report' },
   { id: 'maxload', label: 'Maximum loading', ic: 'gauge' },
-  { id: 'maxsheet', label: 'Max loading sheet', ic: 'report' },
+  { id: 'maxsheet', label: 'Max loading register', ic: 'edit' },
+  { id: 'station', label: 'Station load (MSEDCL)', ic: 'bolt' },
   { id: 'downloads', label: 'Downloads', ic: 'download' },
   { id: 'sld', label: 'Energy flow', ic: 'sld' },
   { sec: 'Operations' },
@@ -41,7 +44,7 @@ const NAV = [
   { sec: 'System', admin: true },
   { id: 'admin', label: 'Admin', ic: 'cog', admin: true },
 ];
-const PAGES = { home: homePage, entry: entryPage, review: reviewPage, report: reportPage, cards: cardsPage, card: cardPage, settle: settlePage, downloads: downloadsPage, maxload: maxloadPage, maxsheet: maxSheetPage, sld: sldPage, interruptions: intrPage, planning: planPage, admin: adminPage };
+const PAGES = { home: homePage, entry: entryPage, review: reviewPage, report: reportPage, cards: cardsPage, card: cardPage, settle: settlePage, downloads: downloadsPage, maxload: maxloadPage, maxsheet: maxRegPage, station: stationPage, timing: timingPage, sld: sldPage, interruptions: intrPage, planning: planPage, admin: adminPage };
 
 // ---------- show password ----------
 function pwEyes(root) {
@@ -213,7 +216,7 @@ function shell() {
   badges();
 }
 const TABS = [{ id: 'home', label: 'Home', ic: 'home' }, { id: 'entry', label: 'Enter', ic: 'edit' }, { id: 'cards', label: 'Reports', ic: 'cards' }, { id: 'downloads', label: 'Downloads', ic: 'download' }, { id: 'more', label: 'More', ic: 'menu' }];
-const TAB_OF = { home: 'home', entry: 'entry', cards: 'cards', card: 'cards', report: 'cards', maxload: 'cards', maxsheet: 'cards', downloads: 'downloads' };
+const TAB_OF = { home: 'home', entry: 'entry', cards: 'cards', card: 'cards', report: 'cards', maxload: 'cards', maxsheet: 'cards', station: 'cards', downloads: 'downloads' };
 function moreSheet() {
   const close = modal(`<div class="sheet"><div class="grab" aria-hidden="true"></div><h3>All pages</h3><div class="sheet-g">${NAV.filter(n => n.id && (!n.admin || isAdmin())).map(n => `<a href="#/${n.href || n.id}" data-close>${icon(n.ic)}<span>${n.label}</span>${n.badge && n.badge() ? `<b class="soon">${n.badge()}</b>` : ''}</a>`).join('')}</div>
     <div class="sheet-me"><div class="avatar">${esc(S.user.name[0] || '?')}</div><div style="flex:1"><b>${esc(S.user.name)}</b><div class="muted small">${esc(S.user.role)}</div></div><button class="btn sm" id="sh-pw">${icon('lock')} Password</button><button class="btn sm" id="sh-out">${icon('out')} Sign out</button></div></div>`, card => {
@@ -225,11 +228,11 @@ function moreSheet() {
 export function badges() { $$('[data-badge]').forEach(b => { const n = NAV.find(x => x.id === b.dataset.badge).badge(); b.textContent = n || ''; b.style.display = n ? '' : 'none'; }); }
 
 // the three report sections, side by side at the top of each
-const NAV_OF = { settle: 'review' };
+const NAV_OF = { settle: 'review', timing: 'review' };
 /** Reading check: Review and Settlement plan under one menu entry. */
 export function chkSeg(cur) {
   const n = S.flags.filter(f => f.Status === 'Open').length;
-  const it = [['settle', '#/settle', 'wand', 'Settlement plan', 'changes that settle the losses'], ['review', '#/review', 'review', 'Review', n ? `${n} waiting · days outside the band` : 'flags and days outside the band']];
+  const it = [['settle', '#/settle', 'wand', 'Settlement plan', 'changes that settle the losses'], ['review', '#/review', 'review', 'Review', n ? `${n} waiting · days outside the band` : 'flags and days outside the band'], ['timing', '#/timing', 'clock', 'Reading time', 'days read at another hour']];
   return `<nav class="repseg chkseg" aria-label="Reading check">${it.map(([id, h, ic, t, s]) => `<a href="${h}" ${id === cur ? 'aria-current="page"' : ''}>${icon(ic)}<span><b>${t}</b><small>${s}</small></span></a>`).join('')}</nav>`;
 }
 export function repSeg(cur) {

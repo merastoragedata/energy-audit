@@ -1,6 +1,7 @@
 // Downloads: the daily energy audit, and a monthly report for each feeder, bus and transformer.
 // Each is shown here as paper, prints to PDF (A4, with its graphs) and saves as an Excel file.
 // Graphs are plain SVG with fixed print colours, so the PDF looks the same on every device.
+import { placeLabels, mainSeries } from './labels.js';
 import { fmt, fmtDate, addDays, LIM } from './engine.js';
 import { CH, AUDIT_BAYS, BALANCES, AUX } from './channels.js';
 import { $, $$, esc, icon, toast } from './ui.js';
@@ -66,31 +67,8 @@ function curveSeries(vals, { X, Y, base, color, dotOf, area = true, width = 2, d
  */
 function pointLabels(sets, n, X, xw, top, bottom, size = 8.5) {
   if (!vals.on) return '';
-  sets = sets.filter(z => z.vals.some(ok));
-  if (!sets.length) return '';
-  let wmax = 0; sets.forEach(z => z.vals.forEach(v => { if (ok(v)) wmax = Math.max(wmax, String(z.fmt(v)).length); }));
-  let s = '';
-  if (xw < wmax * size * 0.6 + 3) {
-    // close points: the values stay level and alternate between two heights, so neighbours do not touch
-    const sz = Math.min(size, 7.5), tw = wmax * sz * 0.6 + 3, step = Math.max(1, Math.ceil(tw / (2 * xw)));
-    for (let i = 0, q = 0; i < n; i += step, q++) {
-      const pts = sets.map(z => ok(z.vals[i]) ? { y: z.Y(z.vals[i]), t: String(z.fmt(z.vals[i])), c: z.color } : null).filter(Boolean).sort((a, b) => a.y - b.y);
-      pts.forEach((p, k) => { const up = k === 0 && q % 2 === 0; let y = up ? p.y - 5 : p.y + sz + 4;
-        if (up && y - sz < top) y = p.y + sz + 4; else if (!up && y > bottom - 2) y = p.y - 5; if (k > 0 && y < pts[0].y + sz) return;
-        s += `<text x="${X(i).toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" class="pv" style="fill:${p.c};font-size:${sz}px">${esc(p.t)}</text>`; });
-    }
-    return s;
-  }
-  for (let i = 0; i < n; i++) {
-    const pts = sets.map(z => ok(z.vals[i]) ? { y: z.Y(z.vals[i]), t: z.fmt(z.vals[i]), c: z.color } : null).filter(Boolean).sort((a, b) => a.y - b.y);
-    pts.forEach((p, k) => {
-      let below = k > 0 || p.y - size - 2 < top;
-      if (k > 0 && p.y - pts[k - 1].y < size * 2.2) return;
-      if (below && p.y + size + 4 > bottom) { if (k > 0) return; below = false; }
-      s += `<text x="${X(i).toFixed(1)}" y="${(below ? p.y + size + 4 : p.y - 5).toFixed(1)}" text-anchor="middle" class="pv" style="fill:${p.c}">${esc(String(p.t))}</text>`;
-    });
-  }
-  return s;
+  const z = mainSeries(sets.filter(q => q.vals.some(ok)))[0]; if (!z) return '';
+  return placeLabels(z.vals, X, z.Y, v => String(z.fmt(v)), { top, bottom, cw: size * 0.6, h: size, gapUp: 4, gapDn: size + 3, cls: 'pv', style: `fill:${sets.length > 1 && z.color ? z.color : C.ink};font-size:${size}px` });
 }
 /** The main series on the left axis as a smooth curve (asBars: true keeps bars), a second series on the right axis. */
 function combo({ labels, bars, line, w = 700, h = 230, barColor = C.blue, barColorOf, lineColor = C.amb, bu = 'MW', lu = 'loss %', ref, lineRange, every, asBars, values = true, bfmt, lfmt }) {

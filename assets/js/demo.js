@@ -24,6 +24,9 @@ export function demoRows(days = 150) {
       BCE: 900 + 300 * r(), '205I': 40 * r() };
     for (const c of CHANNELS) reg[c.key] += inc[c.key] || 0;
     const vals = CHANNELS.map(c => c.kind === 'spare' ? null : (Number.isInteger(Math.round(reg[c.key])) && c.volt === 400 && c.kind === 'line' ? Math.round(reg[c.key]) : Math.round(reg[c.key] * 100) / 100));
+    // two mornings read at another hour (3 h late, then 2 h early): every meter moves together, the loss does not
+    const late = n === days - 30 ? 3 : n === days - 29 ? -2 : 0;
+    if (late) CHANNELS.forEach(c => { const i = c.idx, x = inc[c.key]; if (vals[i] != null && x) vals[i] = Math.round((vals[i] + x * late / 24) * 100) / 100; });
     if (n === days - 12) continue;                       // one date not entered
     if (n === days - 20) vals[CHANNELS.find(c => c.key === '212E').idx] = Math.round(vals[CHANNELS.find(c => c.key === '212E').idx] / 10); // missing digit
     if (n === days - 6) { const i = CHANNELS.find(c => c.key === 'L2I').idx; vals[i] = +(vals[i] + 3000).toFixed(2); } // one digit wrong
