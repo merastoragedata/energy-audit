@@ -29,7 +29,7 @@ export function stationDays() {
     const v0 = a.raw(p, 'AUX'), v1 = a.raw(d, 'AUX'); if (v0 == null || v1 == null) continue;
     const gap = Math.round((P(d) - P(p)) / DAY); if (gap < 1) continue;
     const kwh = (v1 - v0) * mf;
-    const ss = a.day(d)?.bal.SS.I;   // MU into the substation
+    const y0 = a.day(d), ss = y0?.full ? y0.bal.SS.I : null;   // MU into the substation
     out.push({ d, p, gap, read: v1, kwh, day: kwh / gap, kw: kwh / (24 * gap), ss });
   }
   // fit: against the median of the 30 days before and after (a reading error stands out, a season does not)

@@ -7,7 +7,8 @@ import { chart } from './chart.js';
 import { top } from './app.js';
 import { MAXEL, bayFull, split2 } from './channels.js';
 import { monthX, loadingRows, trend } from './flowdata.js';
-import { lvToggle, bindLv } from './lv.js';
+import { lvToggle, bindLv, spanLabel, spanToggle } from './lv.js';
+import { atDT } from './maxload.js';
 
 const CARD = { B4: 'b4', B2: 'b2', ICT1: 'ict1', ICT2: 'ict2', 404: '404', 407: '407', 410: '410', 413: '413', 205: '205', 206: '206', 209: '209', 210: '210', 211: '211', 212: '212' };
 const W = 1400, H = 860, Y4 = 270, Y2 = 590;
@@ -73,9 +74,9 @@ export function sldPage(main, arg) {
     <section class="card"><h3>${icon('cal')} Daily · last 60 days<span class="sp"></span><span class="small muted">tap a day to open it</span></h3><div id="chd"></div></section>
     <section class="card"><h3>${icon('report')} Monthly · since the first reading<span class="sp"></span><span class="small muted">tap a month to open it</span></h3><div id="chm"></div></section>
   </div>
-  <section class="card" style="margin-top:16px"><h3>${icon('gauge')} Loading of ICTs and lines<span class="sp"></span><span class="small muted" id="ldh"></span>${lvToggle()}</h3><div class="scroll"><div id="ldt"></div></div></section>
+  <section class="card" style="margin-top:16px"><h3>${icon('gauge')} Loading of ICTs and lines<span class="sp"></span><span class="small muted" id="ldh"></span>${lvToggle()}${spanToggle()}</h3><div class="scroll"><div id="ldt"></div></div></section>
   <section class="card" style="margin-top:16px"><h3>${icon('clock')} Yearly trend · average and maximum loading<span class="sp"></span><span class="small muted">tap a month to open it</span></h3>
-    <nav class="chips" id="tch" aria-label="Element">${MAXEL.map(e => `<button class="chip ${e.id === tel ? 'on' : ''}" data-el="${e.id}">${esc(e.name)}</button>`).join('')}</nav><div id="cht"></div></section>`;
+    <nav class="chips" id="tch" aria-label="Element">${MAXEL.map(e => `<button class="chip ${e.id === tel ? 'on' : ''}" data-el="${e.id}" title="${esc(e.name)}">${esc(e.short)}</button>`).join('')}</nav><div id="cht"></div></section>`;
   bindLv(main);
   const svg = $('#cv svg');
   const paint = () => {
@@ -98,7 +99,7 @@ export function sldPage(main, arg) {
     for (const [k, lab] of [['B4', '400 kV bus'], ['B2', '220 kV bus']]) { const v = x?.bal[k], c = v?.loss == null ? 'bad' : Math.abs(v.loss) <= 1 ? 'good' : Math.abs(v.loss) <= 2 ? 'warn' : 'bad';
       svg.querySelector('#bb' + k).innerHTML = `<rect x="0" y="0" rx="12" width="196" height="58" class="bbx ${c}"/><text x="14" y="23" class="sb">${lab} loss</text><text x="14" y="46" class="v">${v?.loss == null ? '–' : v.loss.toFixed(2) + ' %'} · ${v ? f3(v.lossMU) : '–'} MU</text>`; }
     const chip = (lab, v) => `<span class="status ${v == null ? 'bad' : Math.abs(v) < 1 ? 'good' : Math.abs(v) < 2 ? 'warn' : 'bad'}">${lab} ${v == null ? '–' : v.toFixed(2) + ' %'}</span>`;
-    $('#bals').innerHTML = x ? `${mode === 'month' ? `<span class="status info">${ymL(ym)} · ${x.days} days</span>` : ''}${chip('Substation', x.bal.SS.loss)}${chip('ICT', x.ict.loss)}<span class="status info">Loading ${f0(x.loadMW)} MW</span>` : '<span class="status bad">No readings for this day</span>';
+    $('#bals').innerHTML = x ? `${mode === 'month' ? `<span class="status info">${ymL(ym)} · ${x.days} days</span>` : ''}${chip('Substation', x.bal.SS.loss)}${chip('ICT', x.ict.loss)}<span class="status info">Loading ${mode === 'month' || x.full ? f0(x.loadMW) + ' MW' : '– (a reading is blank)'}</span>` : '<span class="status bad">No readings for this day</span>';
     panel(); charts(); loading();
   };
   const series = id => {
@@ -128,20 +129,20 @@ export function sldPage(main, arg) {
   const charts = () => {
     chart($('#chd'), { label: 'Daily average load and substation loss', labels: dd.map(z => String(+z.slice(8))), tipLabels: dd.map(z => fmtDate(z)), h: 230, unit: 'MW', runit: 'loss %',
       sel: mode === 'day' ? dd.indexOf(d) : -1, pick: i => { mode = 'day'; d = dd[i]; paint(); }, fmt: v => v.toFixed(0), rfmt: v => v.toFixed(2),
-      series: [{ name: 'Average load', values: dx.map(y => y?.loadMW ?? null), color: 'var(--a1)', type: 'bar', fmt: v => v.toFixed(0) + ' MW' },
-        { name: 'Substation loss', values: dx.map(y => y && okn(y.bal.SS.loss) && Math.abs(y.bal.SS.loss) < 5 ? y.bal.SS.loss : null), color: 'var(--amber)', type: 'line', axis: 'r', dots: true, fmt: v => v.toFixed(2) + ' %' }] });
+      series: [{ name: 'Average load', values: dx.map(y => y?.full ? y.loadMW : null), color: 'var(--a1)', type: 'bar', fmt: v => v.toFixed(0) + ' MW' },
+        { name: 'Substation loss', values: dx.map(y => y?.full && okn(y.bal.SS.loss) && Math.abs(y.bal.SS.loss) < 5 ? y.bal.SS.loss : null), color: 'var(--amber)', type: 'line', axis: 'r', dots: true, fmt: v => v.toFixed(2) + ' %' }] });
     chart($('#chm'), { label: 'Monthly average load and substation loss', labels: months.map(z => `${MON[+z.slice(5) - 1]} ${z.slice(2, 4)}`), tipLabels: months.map(z => ymL(z)), h: 230, unit: 'MW', runit: 'loss %',
       sel: mode === 'month' ? months.indexOf(ym) : months.indexOf(d.slice(0, 7)), pick: i => { mode = 'month'; ym = months[i]; paint(); }, fmt: v => v.toFixed(0), rfmt: v => v.toFixed(2),
       series: [{ name: 'Average load', values: mx.map(y => y?.loadMW ?? null), color: 'var(--a2)', type: 'bar', fmt: v => v.toFixed(0) + ' MW' },
-        { name: 'Substation loss', values: mx.map(y => y && okn(y.bal.SS.loss) ? y.bal.SS.loss : null), color: 'var(--amber)', type: 'line', axis: 'r', dots: true, fmt: v => v.toFixed(2) + ' %' }] });
+        { name: 'Substation loss', values: mx.map(y => y && okn(y.bal.SS.loss) && Math.abs(y.bal.SS.loss) < 5 ? y.bal.SS.loss : null), color: 'var(--amber)', type: 'line', axis: 'r', dots: true, fmt: v => v.toFixed(2) + ' %' }] });
   };
   // loading of every ICT and line: the day, the month, the month's maximum from the register, the all-time maximum
   const loading = () => {
     const lm = mode === 'month' ? ym : d.slice(0, 7), R = loadingRows(mode === 'day' ? d : null, lm), pc = p => okn(p) ? `<span class="${p > 80 ? 'warn-t' : ''}">${p.toFixed(0)} %</span><i class="lb2"><b style="width:${Math.min(100, p).toFixed(0)}%" class="${p > 80 ? 'w' : ''}"></b></i>` : '–';
     $('#ldh').textContent = mode === 'day' ? `${fmtDate(d)} and ${ymL(lm)}` : ymL(lm);
-    $('#ldt').innerHTML = `<table class="tbl ldt"><thead><tr><th class="l">Element</th><th>Rating</th>${mode === 'day' ? '<th class="c-avg">Day<small>MW</small></th><th class="c-avg">Day<small>% rating</small></th>' : ''}<th class="c-avg">Month average<small>MW</small></th><th class="c-avg">Month average<small>% rating</small></th><th class="c-max">Month maximum<small>A · MW</small></th><th class="c-max">Maximum<small>% rating</small></th><th class="c-max">When</th><th>Load factor</th><th class="c-max">All-time maximum<small>A · %</small></th></tr></thead><tbody>
+    $('#ldt').innerHTML = `<table class="tbl ldt"><thead><tr><th class="l">Element</th><th>Rating</th>${mode === 'day' ? '<th class="c-avg">Day<small>MW</small></th><th class="c-avg">Day<small>% rating</small></th>' : ''}<th class="c-avg">Month average<small>MW</small></th><th class="c-avg">Month average<small>% rating</small></th><th class="c-max">Month maximum<small>A · MW</small></th><th class="c-max">Maximum<small>% rating</small></th><th class="c-max">When</th><th>Load factor</th><th class="c-max">Highest<small>${spanLabel()} · A · %</small></th></tr></thead><tbody>
       ${R.map(r => `<tr><td class="l"><a href="#/maxload/el/${r.e.id}"><b>${esc(r.e.name)}</b></a></td><td>${r.R.v} ${r.R.u}</td>${mode === 'day' ? `<td class="c-avg">${f0(r.dmw)}</td><td class="pc c-avg">${pc(r.dp)}</td>` : ''}<td class="c-avg"><b>${f0(r.mmw)}</b></td><td class="pc c-avg">${pc(r.mp)}</td>
-        <td class="c-max">${r.r ? `<b>${f0(r.r.A)}</b> · ${f0(r.r.MW)}` : '<span class="muted">not entered</span>'}</td><td class="pc c-max">${pc(r.rp)}</td><td class="small c-max">${r.r?.date ? fmtDate(r.r.date) : '–'}<small> ${esc(r.r?.time || '')}</small></td>
+        <td class="c-max">${r.r ? `<b>${f0(r.r.A)}</b> · ${f0(r.r.MW)}` : '<span class="muted">not entered</span>'}</td><td class="pc c-max">${pc(r.rp)}</td><td class="c-max">${r.r ? atDT(r.r, false) : '–'}</td>
         <td>${okn(r.lf) ? r.lf.toFixed(0) + ' %' : '–'}</td><td class="c-max">${r.all ? `${f0(r.all.A)} · ${f0(r.allp)} %` : '–'}</td></tr>`).join('')}</tbody></table>`;
     const e = MAXEL.find(z => z.id === tel), tr = trend(e, lm);
     chart($('#cht'), { label: `${e.name}: average and maximum loading`, labels: tr.map(t => `${MON[+t.ym.slice(5) - 1]} ${t.ym.slice(2, 4)}`), tipLabels: tr.map(t => ymL(t.ym)), h: 250, unit: '%', fmt: v => v.toFixed(0),

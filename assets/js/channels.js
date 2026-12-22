@@ -90,3 +90,20 @@ export function split2(s, max = 16) {
   }
   return best ? [best.a, best.b] : [s];
 }
+
+// a short name for narrow screens, where a table scrolls sideways: Girawali 1, ICT1 HV, Jeur 2, Bhose
+export function shortOf(s) {
+  s = String(s).trim(); let m, suf = '';
+  if ((m = s.match(/^(.*) (import|export)$/))) { s = m[1]; suf = m[2] === 'import' ? ' imp' : ' exp'; }
+  let r = null;
+  if (/^Spare ICT/.test(s)) r = 'Spare ICT';
+  else if ((m = s.match(/ICT-(\d)(?:.*?\b(HV|LV)\b)?/))) r = `ICT${m[1]}${m[2] ? ' ' + m[2] : ''}`;
+  else if ((m = s.match(/(\w+)[–-]Karjat Ckt-(\d)/))) r = `${m[1]} ${m[2]}`;
+  else if ((m = s.match(/Karjat[–-](\w+)(?:.*Ckt-(\d))?/))) r = m[1] + (m[2] ? ' ' + m[2] : '');
+  else if (/transfer bus coupler/i.test(s)) r = 'TBC';
+  else if (/bus coupler/i.test(s)) r = 'Bus coupler';
+  else if ((m = s.match(/^Spare bay (\d+)/))) r = 'Spare ' + m[1];
+  return r ? r + suf : null;
+}
+export const SHORT = new Map();
+for (const n of [...BAYS.map(b => b.name), ...CHANNELS.map(c => c.name), ...MAXEL.map(e => e.name)]) { const v = shortOf(n); if (v) SHORT.set(n, v); }

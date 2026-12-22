@@ -158,3 +158,12 @@ When the meters are read late one morning and on time the next, one day gets mor
 
 ## 62. Values on graphs
 Where a graph has more than one series, only one is labelled: the MW (or the main series). The others are read from the legend and the tooltip. Labels are placed so none touches another: the highest, the lowest, the last and the first value first, then the turning points, then the rest. A label that would touch one already placed, a reference line's label, or the edge of the plot is left out. On bars a label sits above the bar. The same placing is used on the screen, in the PDFs and in the monthly audit.
+
+## 63. Days that count, names, dates and tables
+- **Full days only:** a day counts towards average load only when every substation import and export channel has a usable reading (present, not negative, not above 2500 MW). Other days are left out, not counted as zero. Months with no full day are not drawn. An element's figures are blank on days when one of its own readings is missing.
+- **Meter rollover** is applied only when the earlier reading is below the rollover value; otherwise a backward reading is treated as an error.
+- **Highest loading** covers the last 12 months by default. The "12 months / All time" switch changes the screen, PDF and Excel together, and the browser remembers it.
+- **Short names** (Girawali 1, ICT1, Jeur 2) replace full names in tables on phones, in any table that would be wider than its card with full names, and in print where the full name does not fit. Excel sheets made from pages keep the full name unless the printed page uses the short one.
+- **Dates with times** read *@ 04-Dec-26, 13:00 hrs*, in italics, 24-hour. In the maximum report the value is on the first line (A / MW · %) and the date below it.
+- **Financial-year tables** print at most three years side by side; more years go in further tables.
+- **Tables** have a tinted header, tinted group rows, soft column and row lines and light alternate rows, in both themes.

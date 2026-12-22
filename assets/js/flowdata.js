@@ -4,6 +4,7 @@
 import { S } from './state.js';
 import { CHANNELS, MAXEL } from './channels.js';
 import { rating, loadPct, rowAt, rowsOf, mvaOf } from './maxload.js';
+import { inSpan } from './lv.js';
 
 const ok = v => v != null && Number.isFinite(v);
 const SQ3 = Math.sqrt(3);
@@ -12,7 +13,7 @@ const SQ3 = Math.sqrt(3);
 export function monthX(ym) {
   const a = S.audit; if (!a) return null;
   const k = '_mx' + ym + a.dates.length; if (a[k] !== undefined) return a[k];
-  const days = a.dates.filter(d => d.startsWith(ym)).map(d => a.day(d)).filter(Boolean);
+  const all = a.dates.filter(d => d.startsWith(ym)).map(d => a.day(d)).filter(Boolean), days = all.filter(x => x.full);   // days with a blank or impossible reading are left out
   if (!days.length) return (a[k] = null);
   const inc = {}, bal = {}; let gap = 0;
   for (const x of days) {
@@ -24,7 +25,7 @@ export function monthX(ym) {
   const hours = 24 * gap, mw = Object.fromEntries(Object.entries(inc).map(([c, v]) => [c, v / hours]));
   const te = days.reduce((t, x) => t + x.ict.E, 0), ti = days.reduce((t, x) => t + x.ict.I, 0);
   const ictMW = [1, 2].map(n => (mw[`H${n}E`] || 0) - (mw[`H${n}I`] || 0));
-  return (a[k] = { ym, days: days.length, gap, inc, mw, bal, ict: { E: te, I: ti, lossMU: te - ti, loss: te > 0 ? 100 * (te - ti) / te : null },
+  return (a[k] = { ym, days: days.length, left: all.length - days.length, gap, inc, mw, bal, ict: { E: te, I: ti, lossMU: te - ti, loss: te > 0 ? 100 * (te - ti) / te : null },
     ictMW, ictPct: ictMW.map(m => 100 * m / (a.s.ictRatingMVA * a.s.pf)), loadMW: bal.SS.I * 1000 / hours });
 }
 
@@ -43,7 +44,7 @@ export function loadingRows(d, ym) {
   const a = S.audit, x = d && a.has(d) ? a.day(d) : null, m = monthX(ym);
   return MAXEL.map(e => {
     const dmw = avgMW(e, x), mmw = avgMW(e, m), r = rowAt(e.id, ym), rows = rowsOf(e.id);
-    const all = rows.reduce((b, q) => !b || (q.A ?? -1) > (b.A ?? -1) ? q : b, null);
+    const all = inSpan(rows, ym).reduce((b, q) => !b || (q.A ?? -1) > (b.A ?? -1) ? q : b, null);
     return { e, R: rating(e), dmw, dp: avgPct(e, dmw), mmw, mp: avgPct(e, mmw), r, rp: r ? loadPct(e, r) : null, rmva: r ? mvaOf(r) : null,
       lf: r && ok(r.MW) && r.MW > 0 && ok(mmw) ? 100 * mmw / r.MW : null, all, allp: all ? loadPct(e, all) : null };
   });

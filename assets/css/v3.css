@@ -1210,7 +1210,7 @@ body[data-page=maxsheet] .main,body[data-page=station] .main{min-width:0;max-wid
 .mr-ed{margin:10px 0}
 .mr-ks{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:12px 0}
 .mr-k{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radius:16px;background:var(--glass-2);border:1px solid var(--line);box-shadow:var(--shadow);border-left:4px solid var(--a3)}
-.mr-k span{font-size:14px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+.mr-k span{font-size:15px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
 .mr-k b{font-family:var(--mono);font-size:26px;line-height:1.15}.mr-k b small{font-size:15px;color:var(--muted);font-weight:600}
 .mr-k>small{font-size:15px;color:var(--ink-2)}
 .mr-k.good{border-left-color:var(--good)}.mr-k.warn{border-left-color:var(--warn)}.mr-k.bad{border-left-color:var(--bad)}
@@ -1285,4 +1285,106 @@ body[data-page=maxsheet] .main,body[data-page=station] .main{min-width:0;max-wid
 .tm-days{display:grid;gap:8px;margin-top:12px}.tm-d{border:1px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--glass-2)}
 .tm-d summary{cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-height:40px}
 @media (max-width:860px){.mr-top{padding:10px}.mr-top .seg{flex-wrap:nowrap;overflow-x:auto;width:100%;scrollbar-width:none}.mr-top .seg a{flex:none;white-space:nowrap}
-  .mr-ks{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}.mr-k{padding:9px 11px;border-radius:13px}.mr-k b{font-size:22px}.mr-k span{font-size:13px;letter-spacing:.04em}.mr-k>small{font-size:14px;line-height:1.35}}
+  .mr-ks{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}.mr-k{padding:9px 11px;border-radius:13px}.mr-k b{font-size:22px}.mr-k span{font-size:15px;letter-spacing:0}.mr-k>small{font-size:15px;line-height:1.35}}
+
+/* ---- 2026-12-21: short names on narrow screens, @ date/time, two-row maxima, compact controls ---- */
+.nm-s{display:none}
+@media (max-width:760px){ table .snm .nm-f{display:none} table .snm .nm-s{display:inline} }
+i.at{font-style:italic;font-weight:400;color:var(--muted);white-space:nowrap;font-size:.94em}
+.mlt td i.at,.ldt td i.at{display:inline-block}
+.fyc{text-align:left!important;white-space:nowrap;line-height:1.35;min-width:200px}
+.fyc .c2{display:flex;gap:10px;justify-content:space-between;align-items:baseline}
+.fyc .c2 b{font-variant-numeric:tabular-nums}
+.fyc .c2p{font-weight:700;font-variant-numeric:tabular-nums}
+.fyc .c2w{display:block;margin-top:2px}
+.spt{margin-left:auto}
+/* every row of element chips wraps onto a second line instead of running off the page */
+.mr-chips{flex-wrap:wrap;overflow:visible}
+@media (max-width:760px){
+  .mr-chips{flex-wrap:nowrap;overflow-x:auto}
+  .toolbar{position:static;box-shadow:none}
+  .flow-tools{gap:8px;padding:10px;margin-bottom:10px}
+  .flow-tools .seg button{padding:7px 12px;min-height:40px}
+  .flow-tools #dayctl,.flow-tools #monctl{flex:1 1 100%;flex-wrap:nowrap}
+  .flow-tools #dayctl input,.flow-tools #monctl select{flex:1 1 auto;min-width:0}
+  .flow-tools #play span{display:none}
+  .flow-tools #bals{width:100%;gap:6px!important}
+  .flow-tools #bals .status{padding:4px 10px}
+}
+/* the report-card switcher: wraps onto more rows on a wide screen; scrolls sideways with short names on a phone */
+@media (min-width:761px){ .swr{flex-wrap:wrap;overflow:visible;mask-image:none;padding-bottom:4px} }
+@media (max-width:760px){ .swr .nm-f{display:none} .swr .nm-s{display:inline} }
+.ck i.at,.kpi .foot i.at,.ck .num i.at{white-space:normal}
+@media (max-width:760px){
+  .flow-tools>.seg{order:1}.flow-tools>#dayctl,.flow-tools>#monctl{order:2}.flow-tools>#bals{order:3}.flow-tools>.sp{display:none}
+  .flow-tools>.seg button{padding:6px 11px;font-size:15px}
+  .spt{margin-left:0}
+}
+.mlt .fyc,.mlt .fyc i.at{font-family:var(--font)}
+/* page PDF / Excel buttons on a phone: the words, not two identical download arrows */
+@media (max-width:720px){ .top [data-pexp] span{display:inline} .top [data-pexp] svg{display:none} .top [data-pexp]{padding:6px 12px;min-height:40px;font-size:15px} }
+/* phone: once a table shows short names, its name column shrinks to fit them */
+@media (max-width:760px){
+  table:has(.snm) tr>:first-child{min-width:0!important;width:1%;white-space:nowrap;padding-right:10px}
+  table:has(.snm) tr>:first-child small{white-space:nowrap}
+}
+
+/* ---- tables, calmer: a tinted header, soft solid lines, light zebra rows, a clear but gentle line between kinds ---- */
+:root{--t-frame:rgba(148,170,210,.30);--t-in:rgba(148,170,210,.14);--t-v:rgba(148,170,210,.10);--t-head:rgba(45,212,191,.08);--t-headink:#cbd5e1;--t-zebra:rgba(255,255,255,.025);--t-grp:rgba(129,140,248,.10);--t-grpink:#c7d2fe;--t-sep:rgba(129,140,248,.45);--t-hover:rgba(45,212,191,.08)}
+[data-theme=light]{--t-frame:#cfdae6;--t-in:#e4eaf1;--t-v:#edf1f6;--t-head:#eef4f9;--t-headink:#334155;--t-zebra:#f9fbfd;--t-grp:#eef2fd;--t-grpink:#3730a3;--t-sep:#a5b4e6;--t-hover:#ecfdf9}
+.main table:not(.xl):not(.mx-hm){border:1px solid var(--t-frame);border-radius:12px;overflow:clip}
+.main #dlpaper table,.main .dd table{border-radius:0;overflow:visible}
+.main table:not(.xl):not(.mx-hm) th{background:var(--t-head);color:var(--t-headink);border-right:1px solid var(--t-in)}
+.main table:not(.xl):not(.mx-hm) thead tr:last-child th{border-bottom:1.5px solid var(--t-frame)}
+.main table:not(.xl):not(.mx-hm) td{border-bottom:1px solid var(--t-in);border-right:1px solid var(--t-v)}
+.main table:not(.xl):not(.mx-hm) tbody tr:not(.bad,.warn,.pk,.tm-in,.grp,.sec,.tot):nth-child(even)>td{background-color:var(--t-zebra)}
+.main table:not(.xl):not(.mx-hm) tbody tr:not(.grp,.sec,.pk):hover>td{background-color:var(--t-hover)}
+.main table:not(.xl):not(.mx-hm) tbody td:first-child{border-right:1px solid var(--t-frame)}
+.main table:not(.xl):not(.mx-hm) :is(tr.grp,tr.sec)>:is(td,th){background:var(--t-grp)!important;color:var(--t-grpink);border-top:1.5px solid var(--t-sep);font-weight:700}
+.main table:not(.xl):not(.mx-hm) :is(tr.tot,tr.tchg)>:is(td,th),.main table:not(.xl):not(.mx-hm) tfoot tr:first-child>*{border-top:1.5px solid var(--t-sep)}
+.main table:not(.xl):not(.mx-hm) tbody tr:last-child>td{border-bottom:0}
+.mlt tr.grp td{color:var(--t-grpink)}
+
+/* ---- phone: data starts sooner. A one-line page subtitle, tighter cards and section heads, controls on their own row ---- */
+@media (max-width:760px){
+  .top{margin:2px 0 10px}
+  .top .sub{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;line-height:1.35}
+  .top .sub:active,.top .sub:focus{-webkit-line-clamp:unset}
+  .card{padding:14px 12px}
+  .grid{gap:12px}
+  .card>h3,.card>summary>h3{font-size:16.5px;gap:6px 8px;flex-wrap:wrap;margin-bottom:10px;line-height:1.3}
+  .card>h3>svg,.card>summary>h3>svg{width:19px;height:19px;flex:none}
+  .card>h3>.sp{flex:1 1 auto}
+  .card>h3>.small.muted{flex:1 1 100%;order:2;margin-top:-2px}
+  .card>h3>.ch-tg,.card>h3>.mnav{order:3}
+  .banner{padding:10px 12px;font-size:15px}
+  .repseg,.mlseg{margin-bottom:10px}
+}
+
+/* view switchers made of links look like the button ones */
+nav.seg:not(.mlseg) a{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:9px;font-size:15px;font-style:italic;color:var(--muted);text-decoration:none}
+nav.seg:not(.mlseg) a svg{width:17px;height:17px;flex:none}
+nav.seg:not(.mlseg) a:hover{color:var(--ink)}
+nav.seg:not(.mlseg) a[aria-selected=true]{background:linear-gradient(90deg,color-mix(in srgb,var(--a1) 26%,transparent),color-mix(in srgb,var(--a2) 18%,transparent));color:var(--ink);font-weight:600}
+nav.seg:not(.mlseg) a:focus-visible{outline:2px solid var(--a1);outline-offset:-2px}
+nav.seg:not(.mlseg) .dk{white-space:pre}nav.seg:not(.mlseg) a:not(.mr-x) .dk{margin-left:-6px}
+@media (min-width:1200px){.top>div:nth-child(2){flex:1 1 300px;min-width:0}.top>.sp{flex:0 0 0}.top .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+.main .scroll .mlt td i.at{white-space:nowrap}
+@media (min-width:761px){.main table:not(.xl) .snm{white-space:nowrap}
+  .main table.shn td i.at,.main .scroll .mlt.shn td i.at{white-space:normal;width:8.4em}
+  .main .ldt.shn th{white-space:normal;letter-spacing:.03em}
+  .main table.shn th,.main table.shn td{padding-left:8px;padding-right:8px}}
+table.shn .snm .nm-f{display:none}table.shn .snm .nm-s{display:inline}
+.main table.shn tr>:first-child{min-width:0!important}
+
+/* phone: one row of page actions, narrow name column, one-line dates */
+@media (max-width:760px){
+  .top .btn .dk,nav.seg .dk{display:none}
+  nav.seg:not(.mlseg){display:flex;width:100%}nav.seg:not(.mlseg) a{flex:1 1 auto;justify-content:center;padding:0 6px;min-height:44px;box-sizing:border-box;white-space:nowrap}
+  .mr-ks>.mr-k:last-child:nth-child(odd){grid-column:1/-1}
+  .top>.row.pexp{flex:0 0 auto}
+  .main .mx-src{display:flex;flex-wrap:nowrap;align-items:flex-start;gap:10px;padding:10px 12px}
+  .main .mx-src svg{flex:none}
+  .main .mlt:has(.snm) tr>.l:first-child{min-width:0!important}
+  .main .scroll .mlt td i.at,.main .scroll .ldt td i.at{white-space:nowrap}
+}

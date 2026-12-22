@@ -3,14 +3,14 @@
 // and the whole history since the first reading, month by month.
 import { S } from './state.js';
 import { fmtDate, addDays, iso, LIM } from './engine.js';
-import { BAYS } from './channels.js';
+import { BAYS, BALANCES, shortOf } from './channels.js';
 import { $, $$, esc, icon, toast } from './ui.js';
 import { chart, spark, lossMeter } from './chart.js';
 import { top, repSeg } from './app.js';
 import { addExport } from './pageexport.js';
 import { hubHTML, wireHub } from './rhub.js';
 import { MAXEL } from './channels.js';
-import { rating, loadPct, auditAvg, rowsOf, rowAt, mvaOf, checks, sev, trio } from './maxload.js';
+import { rating, loadPct, auditAvg, rowsOf, rowAt, mvaOf, checks, sev, trio, atTxt } from './maxload.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const ok = v => v != null && Number.isFinite(v);
@@ -46,6 +46,7 @@ const byId = Object.fromEntries(ENT.map(e => [e.id, e]));
 export function metric(e, x) {
   if (!x) return null;
   const h = 24 * x.gap, I = k => x.inc[k] || 0;
+  if (!x.okk(e.kind === 'bal' ? [...BALANCES[e.bal].imp, ...BALANCES[e.bal].exp] : e.kind === 'ict' ? [`H${e.n}E`, `H${e.n}I`, `L${e.n}I`, `L${e.n}E`] : [e.bay + 'I', e.bay + 'E'])) return null;   // a blank or impossible reading: left out
   if (e.kind === 'bal') { const b = x.bal[e.bal]; return { inMU: b.I, outMU: b.E, loss: b.loss, lossMU: b.lossMU, mw: b.I * 1000 / h }; }
   if (e.kind === 'ict') {
     const hv = (I(`H${e.n}E`) - I(`H${e.n}I`)) / 1000, lv = (I(`L${e.n}I`) - I(`L${e.n}E`)) / 1000;
@@ -142,7 +143,7 @@ export function cardPage(main, arg) {
   const first = a.dates[0].slice(0, 7), lastYm = last.slice(0, 7);
   const ym = /^\d{4}-\d{2}$/.test(ym0 || '') && ym0 >= first && ym0 <= lastYm ? ym0 : lastYm;
   const months = lifetime(e).map(r => r.ym).reverse();
-  const sw = ENT.map(x => `<a class="chip ${x.id === e.id ? 'on' : ''}" href="#/card/${x.id}/${ym}" ${x.id === e.id ? 'aria-current="page"' : ''}>${esc(x.name)}</a>`).join('');
+  const sw = ENT.map(x => `<a class="chip ${x.id === e.id ? 'on' : ''}" href="#/card/${x.id}/${ym}" ${x.id === e.id ? 'aria-current="page"' : ''} title="${esc(x.name)}"><span class="nm-f">${esc(x.name)}</span><span class="nm-s">${esc(shortOf(x.name) || x.name)}</span></a>`).join('');
   const C0 = cardBody(e, ym);
   main.innerHTML = top(`${esc(e.name)}`, `${esc(e.grp)} · ${esc(e.sub)}`,
     `<div class="row mpick"><a class="btn sm" ${ym > first ? `href="#/card/${e.id}/${ymShift(ym, -1)}"` : 'aria-disabled="true"'} aria-label="Previous month">‹</a>
@@ -260,7 +261,7 @@ function maxSection(e, ym, mwAvg) {
   return `<section class="card mlsec"><h3>${icon('gauge')} Maximum loading · ${ymLabel(ym)}<span class="sp"></span>${link}</h3>
     ${r ? `<div class="ckpis">
       <div class="ck"><span class="lab">Maximum · Amp / MW / % loading</span><b class="num tri">${trio(el, r)}</b><span class="ft">${f(mvaOf(r), 0)} MVA · ${f(r.MVAr, 1)} MVAr · ${f(r.kV, 0)} kV</span></div>
-      ${k('When', r.date ? fmtDate(r.date) : '–', '', esc(r.time || ''))}
+      ${k('When', `<i class="at">${esc(atTxt(r, false) || '–')}</i>`, '', '')}
       ${k('Average, energy audit', f(au?.mw ?? mwAvg, 0), 'MW', `${f(avgPct(e, au?.mw ?? mwAvg), 0)} % of rating`, 'c-avg')}
       ${k('Load factor', f(lf, 0), '%', 'average ÷ maximum MW')}
     </div>

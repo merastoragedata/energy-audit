@@ -3,7 +3,7 @@ import { api, store, serviceUrl, account, journal, sendJournal, masterState } fr
 import { SERVICE_VERSION } from './config.js';
 import { vals } from './vals.js';
 import { fmt, fmtDate, fmtDT, iso, addDays, parse, LIM } from './engine.js';
-import { CHANNELS, CH, AUDIT_BAYS, BAYS } from './channels.js';
+import { CHANNELS, CH, AUDIT_BAYS, BAYS, SHORT } from './channels.js';
 import { $, $$, esc, icon, toast, modal, countUp, typewrite, sparkline, reduced } from './ui.js';
 import { flowSVG } from './viz.js';
 import { monthName } from './report.js';
@@ -15,13 +15,13 @@ import { reviewPage, reportPage, intrPage, planPage, adminPage } from './pages.j
 import { cardsPage, cardPage } from './card.js';
 import { settlePage } from './settle.js';
 import { downloadsPage } from './download.js';
-import { maxloadPage, rowAt, checks, loadPct } from './maxload.js';
+import { maxloadPage, rowAt, checks, loadPct, atDT } from './maxload.js';
 import { maxRegPage } from './maxreg.js';
 import { stationPage } from './station.js';
 import { timingPage } from './timing.js';
 import { MAXEL } from './channels.js';
 import { monthX, loadingRows, ymShift, avgPct, avgMW } from './flowdata.js';
-import { lvToggle, bindLv, applyLv } from './lv.js';
+import { lvToggle, bindLv, applyLv, spanLabel, spanToggle } from './lv.js';
 import { syncPrefs, applyTheme } from './prefs.js';
 import { changePasswordDialog } from './accounts.js';
 
@@ -296,7 +296,25 @@ export function ruleTables(root = document) {
       const k = kindOf(c.textContent || ''); tr.classList.toggle('tchg', !!(k && prev && k !== prev)); if (k) prev = k; }
   }
 }
-let ruleT = 0; const ruleObs = new MutationObserver(() => { animRings($('#main')); clearTimeout(ruleT); ruleT = setTimeout(() => { ruleTables(); toneFills(); }, 120); });
+// in a table, a full bay name carries its short form too; narrow screens show the short one (Girawali 1, ICT1)
+export function shortNames(root = document) {
+  for (const t of root.querySelectorAll('.main table:not(.xl)')) {
+    if (t.closest('#dlpaper, .pg, .dlpaper')) continue;
+    const w = document.createTreeWalker(t, NodeFilter.SHOW_TEXT); const hit = [];
+    for (let n = w.nextNode(); n; n = w.nextNode()) { const v = n.nodeValue.trim(); if (v.length > 8 && SHORT.has(v) && !n.parentElement.closest('.nm-f, .nm-s, input, select, option, textarea')) hit.push(n); }
+    for (const n of hit) { const v = n.nodeValue.trim(), sp = document.createElement('span'); sp.className = 'snm';
+      sp.innerHTML = `<span class="nm-f">${esc(v)}</span><span class="nm-s" aria-hidden="true">${esc(SHORT.get(v))}</span>`; sp.title = v; n.replaceWith(sp); }
+  }
+}
+// a table that is wider than its card with full bay names switches to the short ones
+function fitNames() {
+  const ts = [...document.querySelectorAll('.main table:not(.xl)')].filter(t => !t.closest('.pg,#dlpaper') && t.querySelector('.snm') && t.offsetWidth);
+  ts.forEach(t => t.classList.remove('shn'));
+  ts.filter(t => t.offsetWidth > t.parentElement.clientWidth + 1).forEach(t => t.classList.add('shn'));
+  const sub = document.querySelector('.main .top .sub'); if (sub) sub.title = sub.scrollWidth > sub.clientWidth ? sub.textContent : '';
+}
+let fitT = 0; addEventListener('resize', () => { clearTimeout(fitT); fitT = setTimeout(fitNames, 200); });
+let ruleT = 0; const ruleObs = new MutationObserver(() => { animRings($('#main')); if (ruleT) return; ruleT = setTimeout(() => { ruleT = 0; ruleObs.disconnect(); try { shortNames(); ruleTables(); toneFills(); fitNames(); } finally { ruleObs.observe($('#main'), { childList: true, subtree: true }); } }, 120); });   // at most every 120 ms, so a typing effect cannot hold it off
 export function route() {
   const [, page0 = 'home', ...rest] = location.hash.split('/'), arg = rest.join('/') || undefined;
   if (page0 === 'more' && $('#main')?.childElementCount) { history.replaceState(null, '', location.pathname + location.search + '#/' + (S.lastPage || 'home')); moreSheet(); return; }
@@ -335,14 +353,14 @@ function homePage(main) {
   const recent = a.dates.slice(-30).map(d => a.day(d)).filter(Boolean);
   const series = f => recent.map(f);
   const l7 = a.loading7(sel), nm = a.norms();
-  const ldCh = l7.loadMW ? 100 * (x.loadMW - l7.loadMW) / l7.loadMW : null;
+  const ldCh = l7.loadMW && x.full ? 100 * (x.loadMW - l7.loadMW) / l7.loadMW : null;
   const hour = new Date().getHours(), greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const upcoming = S.plan.filter(p => p.Status !== 'Rejected' && p.Status !== 'Completed' && String(p.From).slice(0, 10) >= addDays(last, -1)).slice(0, 4);
   const items = a.insights(sel), issues = items.filter(i => i.level === 'bad' || i.level === 'warn').length;
   const L = x.bal.SS.loss, ok = L != null && Math.abs(L) < LIM.lo;
   const head = L == null ? `Substation loss for ${fmtDate(sel)} <em>cannot be worked out</em> yet`
     : ok ? `The substation is <em>balanced</em> at ${L.toFixed(2)} %` : `Substation loss of ${L.toFixed(2)} % <em>needs a look</em>`;
-  const say = `${greet}, ${S.user.name}. On ${fmtDate(sel)} the substation carried ${x.loadMW.toFixed(0)} MW on average${ldCh == null ? '' : `, ${Math.abs(ldCh).toFixed(1)} % ${ldCh >= 0 ? 'above' : 'below'} its 7-day average`}. ${issues ? `I found ${issues} point${issues > 1 ? 's' : ''} worth checking.` : 'Every reading sits within its usual range.'}${miss.length ? ` ${miss.length} date${miss.length > 1 ? 's are' : ' is'} still not entered.` : ''}`;
+  const say = `${greet}, ${S.user.name}. On ${fmtDate(sel)} the substation carried ${x.full ? x.loadMW.toFixed(0) + ' MW' : 'an unknown load (a reading is blank or impossible)'} on average${ldCh == null ? '' : `, ${Math.abs(ldCh).toFixed(1)} % ${ldCh >= 0 ? 'above' : 'below'} its 7-day average`}. ${issues ? `I found ${issues} point${issues > 1 ? 's' : ''} worth checking.` : 'Every reading sits within its usual range.'}${miss.length ? ` ${miss.length} date${miss.length > 1 ? 's are' : ' is'} still not entered.` : ''}`;
   const clean = y => y != null && Math.abs(y) < 5 ? y : null;
   const kpi = (lab, v, foot, spark, cls, unit = '%', dp = 2, k = '') => `<div class="card kpi ${cls}"  ><div class="lab">${lab}</div><div class="val"><span data-count="${v ?? ''}" data-dp="${dp}">–</span><small> ${unit}</small></div><div class="foot">${foot}</div>${spark}</div>`;
   main.innerHTML = top('Overview', `Latest readings: <b>${fmtDate(last)}</b>${sel !== last ? ` · viewing ${fmtDate(sel)} <a href="#/home" id="tolast">back to latest</a>` : ''}`) +
@@ -386,7 +404,7 @@ function homePage(main) {
     ${kpi('400 kV bus loss', x.bal.B4.loss, `${x.bal.B4.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.B4.toFixed(2)} %`, '', lossCls(x.bal.B4.loss), '%', 2, 'b4')}
     ${kpi('220 kV bus loss', x.bal.B2.loss, `${x.bal.B2.lossMU.toFixed(3)} MU · usual ${nm.avgLoss.B2.toFixed(2)} %`, '', lossCls(x.bal.B2.loss), '%', 2, 'b2')}
     ${kpi('ICT loss', x.ict.loss, `${x.ict.lossMU.toFixed(3)} MU · HV ${x.ict.E.toFixed(2)} → LV ${x.ict.I.toFixed(2)}`, '', lossCls(x.ict.loss), '%', 2, 'ict')}
-    ${kpi('Average loading', x.loadMW, ldCh == null ? 'Substation import ÷ 24 h' : `${ldCh >= 0 ? '▲' : '▼'} ${Math.abs(ldCh).toFixed(1)} % on 7-day (${l7.loadMW.toFixed(0)} MW)`, '', '', 'MW', 0, 'mw')}
+    ${kpi('Average loading', x.full ? x.loadMW : null, ldCh == null ? 'Substation import ÷ 24 h' : `${ldCh >= 0 ? '▲' : '▼'} ${Math.abs(ldCh).toFixed(1)} % on 7-day (${l7.loadMW.toFixed(0)} MW)`, '', '', 'MW', 0, 'mw')}
   </div>
   <div class="grid g21 home-pick" style="margin-bottom:18px">
     <details class="card notice"><summary><h3>${icon('spark')} What I noticed<span class="sp"></span><span class="muted small">${fmtDate(sel)}</span></h3></summary><ul class="insights" id="ins"></ul></details>
@@ -468,7 +486,7 @@ function twins(x) {
 }
 // ---------- the period bar: Monthly / Daily, earlier and later, and the picker that opens on "change" ----------
 const ymOf = d => d.slice(0, 7);
-const monthsOf = a => [...new Set(a.dates.map(ymOf))];
+const monthsOf = a => [...new Set(a.dates.map(ymOf))].filter(ym => monthX(ym));   // a month with no usable day is not offered
 const ymLabel = ym => new Date(+ym.slice(0, 4), +ym.slice(5) - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
 function periodBar(mode, cur) {
   const a = S.audit, months = monthsOf(a), list = mode === 'month' ? months : a.dates, i = list.indexOf(cur), last = list.length - 1;
@@ -618,7 +636,7 @@ function homeMonth(main) {
   $('#tosld').onclick = () => { S.sldMode = 'month'; S.sldYm = ym; };
   $('#ins').innerHTML = items.map((it, i) => `<li style="animation-delay:${300 + i * 110}ms"><span class="k ${it.level}"></span><span>${esc(it.text)}</span></li>`).join('');
   const labs = twelve.map(z => `${MONS[+z.slice(5) - 1]} ${z.slice(2, 4)}`), tips = twelve.map(ymLabel);
-  const dayMax = twelve.map(z => { const v = a.dates.filter(d => d.startsWith(z)).map(d => a.day(d)?.loadMW).filter(Number.isFinite); return v.length ? Math.max(...v) : null; });
+  const dayMax = twelve.map(z => { const v = a.dates.filter(d => d.startsWith(z)).map(d => a.day(d)).filter(y => y?.full).map(y => y.loadMW).filter(Number.isFinite); return v.length ? Math.max(...v) : null; });
   const show = () => { chart($('#trend'), { labels: labs, tipLabels: tips, h: 260, sel: twelve.indexOf(ym), pick: i => { S.homeYm = twelve[i]; homePage(main); wireTop(); },
     series: [{ name: 'Average MW', values: ser(y => y.loadMW), color: 'var(--a1)', type: 'area', fmt: v => v.toFixed(0) + ' MW' }, { name: 'Highest day, MW', values: dayMax, color: 'var(--amber)', type: 'line', fmt: v => v.toFixed(0) + ' MW' }],
     fmt: v => v.toFixed(0), unit: 'MW' });
@@ -638,10 +656,10 @@ function ldSection(ym) {
   const chg = (now, prev) => { if (now == null || !(prev > 1)) return ''; const c = 100 * (now - prev) / prev, z = Math.abs(c) < 0.5;
     return `<span class="chg ${z ? 'eq' : c > 0 ? 'up' : 'dn'}" title="${ymLabel(ymShift(ym, -1))}: ${prev.toFixed(0)} MW">${z ? '■' : c > 0 ? '▲' : '▼'} ${Math.abs(c).toFixed(0)} %</span>`; };
   const nav = (k, lab) => { const t = months[i + k]; return `<button class="btn ghost xs" data-ldm="${t || ''}" ${t ? '' : 'disabled'} aria-label="${t ? ymLabel(t) : ''}">${lab}</button>`; };
-  return `<h3>${icon('gauge')} Loading of ICTs and lines · ${ymLabel(ym)}<span class="mnav">${nav(-1, '‹ ' + (months[i - 1] ? ymLabel(months[i - 1]) : ''))}${nav(1, (months[i + 1] ? ymLabel(months[i + 1]) : '') + ' ›')}</span><span class="sp"></span>${lvToggle('Show', { noMax: !hasMax })}</h3>
-    <div class="scroll ${hasMax ? '' : 'nomaxd'}"><table class="tbl ldt"><thead><tr><th class="l">Element</th><th>Rating</th><th class="c-avg">Average<small>MW · on ${ymLabel(ymShift(ym, -1))}</small></th><th class="c-avg">Average<small>% rating</small></th><th class="c-max">Maximum<small>A · MW</small></th><th class="c-max">Maximum<small>% rating</small></th><th class="c-max">When</th><th class="c-max">Load factor</th><th class="c-max">All-time maximum<small>A · %</small></th></tr></thead><tbody>
+  return `<h3>${icon('gauge')} Loading of ICTs and lines · ${ymLabel(ym)}<span class="mnav">${nav(-1, '‹ ' + (months[i - 1] ? ymLabel(months[i - 1]) : ''))}${nav(1, (months[i + 1] ? ymLabel(months[i + 1]) : '') + ' ›')}</span><span class="sp"></span>${lvToggle('Show', { noMax: !hasMax })}${spanToggle()}</h3>
+    <div class="scroll ${hasMax ? '' : 'nomaxd'}"><table class="tbl ldt"><thead><tr><th class="l">Element</th><th>Rating</th><th class="c-avg">Average<small>MW · on ${ymLabel(ymShift(ym, -1))}</small></th><th class="c-avg">Average<small>% rating</small></th><th class="c-max">Maximum<small>A · MW</small></th><th class="c-max">Maximum<small>% rating</small></th><th class="c-max">When</th><th class="c-max">Load factor</th><th class="c-max">Highest<small>${spanLabel()} · A · %</small></th></tr></thead><tbody>
     ${R.map(r => `<tr><td class="l"><a href="#/card/${r.e.id}/${ym}"><b>${esc(r.e.name)}</b></a></td><td>${r.R.v} ${r.R.u}</td><td class="c-avg"><b>${r.mmw != null ? r.mmw.toFixed(0) : '–'}</b> ${chg(r.mmw, P.get(r.e.id))}</td><td class="pc c-avg">${pc(r.mp)}${bar(r.mp)}</td>
-      <td class="c-max">${r.r ? `<b>${r.r.A != null ? r.r.A.toFixed(0) : '–'}</b> · ${r.r.MW != null ? r.r.MW.toFixed(0) : '–'}` : '<span class="muted">not entered</span>'}</td><td class="pc c-max">${pc(r.rp)}${bar(r.rp)}</td><td class="small c-max">${r.r?.date ? fmtDate(r.r.date) : '–'}<small> ${esc(r.r?.time || '')}</small></td>
+      <td class="c-max">${r.r ? `<b>${r.r.A != null ? r.r.A.toFixed(0) : '–'}</b> · ${r.r.MW != null ? r.r.MW.toFixed(0) : '–'}` : '<span class="muted">not entered</span>'}</td><td class="pc c-max">${pc(r.rp)}${bar(r.rp)}</td><td class="c-max">${r.r ? atDT(r.r, false) : '–'}</td>
       <td class="c-max">${r.lf != null ? r.lf.toFixed(0) + ' %' : '–'}</td><td class="c-max">${r.all ? `${r.all.A != null ? r.all.A.toFixed(0) : '–'} · ${r.allp != null ? r.allp.toFixed(0) : '–'} %` : '–'}</td></tr>`).join('')}</tbody></table></div>
     <p class="small muted" style="margin:8px 2px 0">Average from the energy audit, with ▲ ▼ its change on ${ymLabel(ymShift(ym, -1))}; maximum from the maximum loading register${hasMax ? '' : ` (<b>not entered for ${ymLabel(ym)} yet</b>)`}. Load factor = average ÷ maximum MW. <a href="#/maxload/${ym}">Maximum loading page ›</a></p>`;
 }
@@ -730,3 +748,5 @@ function worst(el) {
 document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && S.audit) { e.preventDefault(); palette(); } });
 
 boot();
+// the 12-months / all-time switch redraws the page it sits on (the download previews redraw themselves)
+document.addEventListener('kea:lv', e => { if (e.detail && e.detail.span && !/^#\/(downloads|maxload\/report)/.test(location.hash)) { const y = scrollY; route(); requestAnimationFrame(() => scrollTo(0, y)); } });

@@ -5,7 +5,8 @@ import { fmtDate, LIM } from './engine.js';
 import { MAXEL, bayFull, split2 } from './channels.js';
 import { esc } from './ui.js';
 import { C, nice, header, foot, xlsx, curveSeries, pointLabels } from './download.js';
-import { lv } from './lv.js';
+import { lv, spanLabel } from './lv.js';
+import { atDT, atTxt } from './maxload.js';
 import { monthX, avgMW, avgPct, loadingRows, trend } from './flowdata.js';
 
 const ok = v => v != null && Number.isFinite(v);
@@ -129,9 +130,9 @@ export function flowHTML(d, ym) {
     ${(() => { const G = []; // column groups: [title, [[sub, cell]]]
       G.push(['', [['Element', r => `<b>${esc(r.e.name)}</b>`, 'l'], ['Rating', r => `${r.R.v} ${r.R.u}`, 'nw']]]);
       if (V.avg) G.push([x ? fmtDate(d) : 'Day', [['MW', r => f(r.dmw, 0)], ['%', r => f(r.dp, 0)]]], [`${ymL(ym)} average`, [['MW', r => `<b>${f(r.mmw, 0)}</b>`], ['%', r => f(r.mp, 0) + bar(r.mp, C.teal)]]]);
-      if (V.max) G.push([`${ymL(ym)} maximum`, [['Amp', r => `<b>${f(r.r?.A, 0)}</b>`], ['MW', r => f(r.r?.MW, 0)], ['%', r => f(r.rp, 0) + bar(r.rp, C.blue), r => r.rp > 80 ? 'a' : ''], ['Date, time', r => `${r.r?.date ? fmtDate(r.r.date).replace(/-20(\d\d)$/, '-$1') : '–'}${r.r?.time ? ' ' + esc(r.r.time) : ''}`, 'nw']]]);
+      if (V.max) G.push([`${ymL(ym)} maximum`, [['Amp', r => `<b>${f(r.r?.A, 0)}</b>`], ['MW', r => f(r.r?.MW, 0)], ['%', r => f(r.rp, 0) + bar(r.rp, C.blue), r => r.rp > 80 ? 'a' : ''], ['When', r => r.r ? atDT(r.r, false) : '–', 'nw']]]);
       if (V.avg && V.max) G.push(['', [['Load factor', r => ok(r.lf) ? f(r.lf, 0) + ' %' : '–', 'nw']]]);
-      if (V.max) G.push(['All-time maximum', [['Amp', r => f(r.all?.A, 0)], ['%', r => f(r.allp, 0)]]]);
+      if (V.max) G.push([`Highest · ${spanLabel()}`, [['Amp', r => f(r.all?.A, 0)], ['%', r => f(r.allp, 0)]]]);
       const cols = G.flatMap(g => g[1].map(c => ({ g: g[0], c }))), nc = cols.length;
       const h1 = G.map(g => g[0] ? `<th colspan="${g[1].length}">${g[0]}</th>` : g[1].map(c => `<th rowspan="2"${c[2] === 'l' ? ' class="l"' : ''}>${c[0]}</th>`).join('')).join('');
       const h2 = cols.filter(c => c.g).map(c => `<th>${c.c[0]}</th>`).join('');
@@ -157,8 +158,8 @@ export function flowXLSX(d, ym) {
   const R = loadingRows(x ? d : null, ym), V = lv();
   // [heading, width, cell, shown]
   const LC = [['Element', 30, r => r.e.name, 1], ['Rating', 10, r => `${r.R.v} ${r.R.u}`, 1], ['Day avg MW', 11, r => n0(r.dmw), V.avg], ['Day %', 8, r => n0(r.dp), V.avg], ['Month avg MW', 13, r => n0(r.mmw), V.avg], ['Month avg %', 12, r => n0(r.mp), V.avg],
-    ['Max Amp', 10, r => n0(r.r?.A), V.max], ['Max MW', 10, r => n0(r.r?.MW), V.max], ['Max %', 8, r => n0(r.rp), V.max], ['Date', 13, r => r.r?.date ? fmtDate(r.r.date) : '', V.max], ['Time', 8, r => r.r?.time || '', V.max],
-    ['Load factor %', 12, r => n0(r.lf), V.avg && V.max], ['All-time max Amp', 15, r => n0(r.all?.A), V.max], ['All-time max %', 14, r => n0(r.allp), V.max]].filter(c => c[3]);
+    ['Max Amp', 10, r => n0(r.r?.A), V.max], ['Max MW', 10, r => n0(r.r?.MW), V.max], ['Max %', 8, r => n0(r.rp), V.max], ['When', 24, r => r.r ? atTxt(r.r, false) : '', V.max],
+    ['Load factor %', 12, r => n0(r.lf), V.avg && V.max], [`Highest (${spanLabel()}) Amp`, 18, r => n0(r.all?.A), V.max], [`Highest (${spanLabel()}) %`, 18, r => n0(r.allp), V.max]].filter(c => c[3]);
   const load = [[{ v: `Loading of ICTs and lines · ${ymL(ym)}${x ? ' and ' + fmtDate(d) : ''}`, s: 1 }], [],
     LC.map(c => H(c[0])), ...R.map(r => LC.map(c => c[2](r)))];
   const tr0 = trend(MAXEL[0], ym);

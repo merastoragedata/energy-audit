@@ -7,7 +7,8 @@ import { zip } from './report.js';
 const enc = new TextEncoder();
 const xe = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const colA = i => { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = (i - m - 1) / 26; } return s; };
-const T = el => (el?.textContent || '').replace(/\s+/g, ' ').trim();
+const plain = el => { if (!el) return ''; if (el.nodeType === 1 && el.querySelector('.nm-s')) { const c = el.cloneNode(true); c.querySelectorAll('.nm-s').forEach(x => x.remove()); return c.textContent; } return el.textContent || ''; };
+const T = el => plain(el).replace(/\s+/g, ' ').trim();
 
 // styles (cellXfs index):
 // 0 plain · 1 title · 2 eyebrow · 3 station · 4 section heading · 5 note (wrap) · 6 KPI label · 7 KPI value · 8 KPI foot
@@ -137,7 +138,7 @@ export async function pagesXLSX(pages, names, opt = {}) {
             for (const td of tr.cells) {
               while (occ.has(`${r},${c}`)) c++;
               const cs = td.colSpan || 1, rs = td.rowSpan || 1, th = td.tagName === 'TH';
-              const main = [...td.childNodes].filter(n => !(n.nodeType === 1 && n.matches('small'))).map(n => n.textContent).join(' ').replace(/\s+/g, ' ').trim();
+              const main = [...td.childNodes].filter(n => !(n.nodeType === 1 && n.matches('small'))).map(plain).join(' ').replace(/\s+/g, ' ').trim();
               const sm = [...td.querySelectorAll(':scope > small')].map(T).filter(Boolean).join(' · ');
               const txt = sm ? `${main}${main ? '\n' : ''}${sm}` : main;
               const s = th ? 9 : grp ? 14 : tot ? 15 : td.classList.contains('g') ? 12 : td.classList.contains('r') ? 13 : td.classList.contains('l') ? 11 : td.querySelector(':scope > b') && !sm ? 17 : 10;

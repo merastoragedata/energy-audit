@@ -47,7 +47,7 @@ export function fillReport(layout, a, y, m, opt = {}) {
     if (h === 'day') {   // one day of the month: day number, average load (MW), substation loss (fraction)
       const [, n, f] = key.split('.'); if (+n > days) return null;
       const x = a.day(`${y}-${String(m).padStart(2, '0')}-${String(n).padStart(2, '0')}`); if (!x) return null;
-      return f === 'd' ? +n : f === 'load' ? x.loadMW : x.bal.SS.loss == null ? null : x.bal.SS.loss / 100;
+      return f === 'd' ? +n : f === 'load' ? (x.full ? x.loadMW : null) : x.bal.SS.loss == null ? null : x.bal.SS.loss / 100;
     }
     if (key === 'load') return r.loadMW;
     if (h === 'meter') return (opt.meters || {})[t] || 'MAKE - ELITE 440 SECURE';

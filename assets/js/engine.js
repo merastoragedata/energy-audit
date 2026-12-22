@@ -8,12 +8,14 @@ export const DEFAULTS = {
   ignoreBelow: 1.5, alertAbove: 3, ictRatingMVA: 501, pf: 0.98, ratingA400: 1600, ratingA220: 737,
 };
 const DAY = 864e5;
+const SSK = [...BALANCES.SS.imp, ...BALANCES.SS.exp];
 export const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 export const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 export const addDays = (s, n) => iso(new Date(parse(s).getTime() + n * DAY));
-export const fmtDate = s => parse(s).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).replace(/ /g, '-');
+const MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];   // fixed: some browsers write Sept
+export const fmtDate = s => { const d = parse(s); return `${String(d.getDate()).padStart(2, '0')}-${MON3[d.getMonth()]}-${d.getFullYear()}`; };
 /** A date and time as 20-Dec-2026 14:30 (local time), the portal's one date format. */
-export const fmtDT = t => { const d = t instanceof Date ? t : new Date(t); if (isNaN(d)) return ''; const p = n => String(n).padStart(2, '0'); return `${p(d.getDate())}-${d.toLocaleDateString('en-GB', { month: 'short' })}-${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+export const fmtDT = t => { const d = t instanceof Date ? t : new Date(t); if (isNaN(d)) return ''; const p = n => String(n).padStart(2, '0'); return `${p(d.getDate())}-${MON3[d.getMonth()]}-${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
 
@@ -66,7 +68,7 @@ export class Audit {
   diff(prev, cur) {
     if (prev == null || cur == null) return null;
     let x = cur - prev;
-    if (x < 0 && prev > 3.5e6 && cur < 1.5e6) x += this.s.rollover;
+    if (x < 0 && prev > 3.5e6 && prev < this.s.rollover && cur < 1.5e6) x += this.s.rollover;   // a register past the rollover point never rolls over: a short reading is a typing error
     return x;
   }
   inc(d, k, ov) {
@@ -96,7 +98,11 @@ export class Audit {
     const ictMW = [1, 2].map(n => ((inc[`H${n}E`] || 0) - (inc[`H${n}I`] || 0)) / hours);
     const ictPct = ictMW.map(m => 100 * m / (this.s.ictRatingMVA * this.s.pf));
     const ictN = [1, 2].map(n => { const hv = (inc[`H${n}E`] || 0) - (inc[`H${n}I`] || 0), lv = (inc[`L${n}I`] || 0) - (inc[`L${n}E`] || 0); return { hv, lv, loss: hv > 0 ? 100 * (hv - lv) / hv : null }; });
-    return { date: d, prev: p, gap, inc, mw, bal, ict, ictN, loadMW, ictMW, ictPct, exportMW: bal.SS.E * 1000 / hours };
+    // a register that is blank, runs backwards or gives more than 2500 MW on average is not a usable reading:
+    // the day still shows its balance (so the checks can find the error) but is left out of every average
+    const bad = new Set(CHANNELS.filter(c => c.kind !== 'spare' && (inc[c.key] == null || inc[c.key] < 0 || inc[c.key] / hours > 2500)).map(c => c.key));
+    const full = !SSK.some(k => bad.has(k));
+    return { date: d, prev: p, gap, inc, mw, bal, ict, ictN, loadMW, ictMW, ictPct, exportMW: bal.SS.E * 1000 / hours, bad, full, okk: ks => !ks.some(k => bad.has(k)) };
   }
   // learned behaviour from the last 120 entered days
   norms() {
@@ -123,7 +129,7 @@ export class Audit {
   loading7(d) {
     const out = [];
     let x = this.prevDate(d);
-    while (x && out.length < 7) { const y = this.day(x); if (y && Math.abs(y.bal.SS.loss ?? 99) < 2) out.push(y); x = this.prevDate(x); }
+    while (x && out.length < 7) { const y = this.day(x); if (y && y.full && Math.abs(y.bal.SS.loss ?? 99) < 2) out.push(y); x = this.prevDate(x); }
     return { loadMW: avg(out.map(y => y.loadMW)), mw: Object.fromEntries(CHANNELS.map(c => [c.key, avg(out.map(y => y.mw[c.key]).filter(v => v != null))])) };
   }
   missingDates(until) {
@@ -331,7 +337,7 @@ export class Audit {
     if (ss == null) out.push({ level: 'bad', text: 'Substation import is zero: readings may be copies of the previous day.' });
     else if (Math.abs(ss) < this.s.ignoreBelow) out.push({ level: 'good', text: `Substation loss ${ss.toFixed(2)} % (${x.bal.SS.lossMU.toFixed(3)} MU) is within the normal band; average is ${n.avgLoss.SS.toFixed(2)} %.` });
     else out.push({ level: Math.abs(ss) > this.s.alertAbove ? 'bad' : 'warn', text: `Substation loss ${ss.toFixed(2)} % is outside the band. ${this.explain(d)}` });
-    if (l7.loadMW) {
+    if (l7.loadMW && x.full) {
       const ch = 100 * (x.loadMW - l7.loadMW) / l7.loadMW;
       const top = CHANNELS.filter(c => ['line', 'feeder', 'ictHV'].includes(c.kind) && l7.mw[c.key] > 5 && x.mw[c.key] != null)
         .map(c => ({ c, dmw: x.mw[c.key] - l7.mw[c.key] })).sort((a, b) => Math.abs(b.dmw) - Math.abs(a.dmw))[0];
