@@ -46,16 +46,16 @@ export function stationPage(main, arg) {
   const ym = yms.includes(arg) ? arg : yms[0], days = all.filter(o => o.d.startsWith(ym)), gd = days.filter(o => !o.lv);
   const sum = gd.reduce((s, o) => s + o.kwh, 0), nD = gd.reduce((s, o) => s + o.gap, 0), avgDay = nD ? sum / nD : null;
   const hi = gd.reduce((b, o) => !b || o.day > b.day ? o : b, null), lo = gd.reduce((b, o) => !b || o.day < b.day ? o : b, null);
-  const monthOf = m => { const z = good.filter(o => o.d.startsWith(m)), n = z.reduce((s, o) => s + o.gap, 0); return n ? { m, kwh: z.reduce((s, o) => s + o.kwh, 0), n, day: z.reduce((s, o) => s + o.kwh, 0) / n, ss: z.reduce((s, o) => s + (o.ss || 0), 0) } : null; };
+  const monthOf = m => { const z = good.filter(o => o.d.startsWith(m)), n = z.reduce((s, o) => s + o.gap, 0); return n ? { m, kwh: z.reduce((s, o) => s + o.kwh, 0), n, day: z.reduce((s, o) => s + o.kwh, 0) / n, ss: z.reduce((s, o) => s + (o.ss || 0), 0), kss: z.reduce((s, o) => s + (ok(o.ss) ? o.kwh : 0), 0) } : null; };
   const prevYm = yms[yms.indexOf(ym) + 1], ly = `${+ym.slice(0, 4) - 1}-${ym.slice(5)}`, pm = prevYm ? monthOf(prevYm) : null, lm = monthOf(ly), cm = monthOf(ym);
-  const share = cm && cm.ss > 0 ? 100 * (cm.kwh / 1e6) / cm.ss : null;   // kWh against MU passed
+  const share = cm && cm.ss > 0 ? 100 * (cm.kss / 1e6) / cm.ss : null;   // kWh against MU passed
   const dlt = (now, then) => ok(now) && ok(then) && then > 0 ? `<span class="rh-d ${now > then ? 'up' : 'dn'}">${now > then ? '▲' : '▼'} ${f(Math.abs(100 * (now - then) / then), 1)} %</span>` : '';
   const months = yms.slice(0, 24).reverse().map(monthOf).filter(Boolean);
   const bad = all.filter(o => o.lv).slice(-40).reverse();
   const tile = (lab, val, foot, cls = '') => `<div class="mr-k ${cls}"><span>${lab}</span><b>${val}</b><small>${foot}</small></div>`;
   main.innerHTML = top('Station load (MSEDCL)', 'The substation’s own consumption, from the station-supply meter') + `
   <section class="card mr-top"><div class="st-intro small"><b>${icon('bolt')} What this is</b> The MSEDCL connection feeds the substation itself: lighting, battery chargers, transformer cooling, air conditioning, compressors. Its kWh meter is read every morning with the others; the difference of two readings is the day's use, and over 24 hours the average kW.${(+S.meters?.AUX?.mf || 1) !== 1 ? ` Multiplying factor ${esc(S.meters.AUX.mf)} applied.` : ''}</div>
-    <div class="mr-pick"><button class="btn ghost sm" data-step="1" aria-label="Previous month"${yms.indexOf(ym) >= yms.length - 1 ? ' disabled' : ''}>‹</button><select id="stMonth" aria-label="Month">${yms.map(m => `<option value="${m}"${m === ym ? ' selected' : ''}>${ymLong(m)}</option>`).join('')}</select><button class="btn ghost sm" data-step="-1" aria-label="Next month"${yms.indexOf(ym) <= 0 ? ' disabled' : ''}>›</button></div></section>
+    <div class="mr-pick"><button class="btn ghost sm" data-step="1" aria-label="Previous month"${yms.indexOf(ym) >= yms.length - 1 ? ' disabled' : ''}>‹</button><select id="stMonth" aria-label="Month">${yms.map(m => `<option value="${m}"${m === ym ? ' selected' : ''}>${ymLong(m)}</option>`).join('')}</select><button class="btn ghost sm" data-step="-1" aria-label="Next month"${yms.indexOf(ym) <= 0 ? ' disabled' : ''}>›</button><a class="btn sm" href="#/downloads/station/${ym}">${icon('down')} Report</a></div></section>
   <div class="mr-ks">
     ${tile('Used in the month', `${f(sum)}<small> kWh</small>`, `${nD} day${nD === 1 ? '' : 's'} read${days.length > gd.length ? ` · ${days.length - gd.length} left out (see checks)` : ''}`)}
     ${tile('Average load', `${f(avgDay / 24, 1)}<small> kW</small>`, `${f(avgDay)} kWh a day ${dlt(cm?.day, pm?.day)}${pm ? ' on ' + ymL(prevYm) : ''}`)}

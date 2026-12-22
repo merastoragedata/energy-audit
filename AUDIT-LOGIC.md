@@ -166,4 +166,5 @@ Where a graph has more than one series, only one is labelled: the MW (or the mai
 - **Short names** (Girawali 1, ICT1, Jeur 2) replace full names in tables on phones, in any table that would be wider than its card with full names, and in print where the full name does not fit. Excel sheets made from pages keep the full name unless the printed page uses the short one.
 - **Dates with times** read *@ 04-Dec-26, 13:00 hrs*, in italics, 24-hour. In the maximum report the value is on the first line (A / MW · %) and the date below it.
 - **Financial-year tables** print at most three years side by side; more years go in further tables.
+- **Station consumption report** (Downloads): the MSEDCL station-supply meter for a month, as PDF and Excel: total kWh, average kW, highest and lowest day, each reading, and up to 24 months. A reading that does not fit is listed but left out of the totals, as on the Station load page.
 - **Tables** have a tinted header, tinted group rows, soft column and row lines and light alternate rows, in both themes.

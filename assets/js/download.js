@@ -1,6 +1,7 @@
 // Downloads: the daily energy audit, and a monthly report for each feeder, bus and transformer.
 // Each is shown here as paper, prints to PDF (A4, with its graphs) and saves as an Excel file.
 // Graphs are plain SVG with fixed print colours, so the PDF looks the same on every device.
+import { stationDays } from './station.js';
 import { placeLabels, mainSeries } from './labels.js';
 import { fmt, fmtDate, addDays, LIM } from './engine.js';
 import { CH, AUDIT_BAYS, BALANCES, AUX } from './channels.js';
@@ -424,6 +425,53 @@ function groupXLSX(g, ym) {
   return xlsx([{ name: 'Summary', widths: [24, 8, 14, 14, 14, 16, 16, 10, 12], rows: sum }, ...R.flatMap(({ e }) => elemSheets(e, ym, true))]);
 }
 
+// ---------- the substation's own consumption (MSEDCL station-supply meter), one month ----------
+// Same days and same rule as the Station load page: a reading that does not fit is shown but left out of the totals.
+function stationMonths() {
+  const by = new Map();
+  for (const o of stationDays()) { const m = o.d.slice(0, 7); if (!by.has(m)) by.set(m, []); by.get(m).push(o); }
+  return [...by].map(([ym, days]) => { const g = days.filter(o => !o.lv), n = g.reduce((t, o) => t + o.gap, 0), kwh = g.reduce((t, o) => t + o.kwh, 0), sd = g.filter(o => ok(o.ss));
+    const mu = sd.reduce((t, o) => t + o.ss, 0), top1 = g.reduce((b, o) => !b || o.day > b.day ? o : b, null), low = g.reduce((b, o) => !b || o.day < b.day ? o : b, null);
+    return { ym, days, g, n, kwh, day: n ? kwh / n : null, kw: n ? kwh / n / 24 : null, share: mu > 0 ? sd.reduce((t, o) => t + o.kwh, 0) / mu : null, hi: top1, lo: low }; }).sort((x, y) => x.ym < y.ym ? -1 : 1);
+}
+function stationHTML(ym) {
+  const all = stationMonths(), i = all.findIndex(m => m.ym === ym), M = all[i]; if (!M || !M.g.length) return '';
+  const pv = all.find(m => m.ym === prevYm(ym) && m.g.length), ly = all.find(m => m.ym === `${+ym.slice(0, 4) - 1}${ym.slice(4)}` && m.g.length), left = M.days.length - M.g.length;
+  const kp = (l, v, u, ex = '') => `<div><span>${l}</span><b>${v}</b><small>${u}</small>${ex ? `<em>${ex}</em>` : ''}</div>`;
+  const ch = (now, was) => ok(now) && ok(was) && was > 0 ? `${now >= was ? '▲' : '▼'} ${f(Math.abs(100 * (now - was) / was), 1)} %` : '';
+  const sub = t => `<small style="display:block;font-weight:400">${t}</small>`;
+  const lastD = M.days.at(-1).d, nDays = new Date(+ym.slice(0, 4), +ym.slice(5), 0).getDate();
+  const labs = Array.from({ length: nDays }, (_, k) => String(k + 1)), at = new Map(M.days.map(o => [+o.d.slice(8), o]));
+  const bars = labs.map(k => { const o = at.get(+k); return o && !o.lv ? o.day : null; });
+  const W = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], wk = W.map((_, k) => avg(M.g.filter(o => o.gap === 1 && (new Date(o.d + 'T00:00').getDay() + 6) % 7 === k).map(o => o.day)));
+  const dur = M.g.map(o => o.kw).sort((p, q) => q - p), yr = all.slice(Math.max(0, i - 23), i + 1).filter(m => m.g.length);
+  const say = [`${ymLabel(ym)}: the substation used ${fc(M.kwh)} kWh over ${M.n} day${M.n === 1 ? '' : 's'}, ${fc(M.day)} kWh a day or ${f(M.kw, 1)} kW on average.`,
+    `Highest ${fc(M.hi.day)} kWh on ${fmtDate(M.hi.d)}, lowest ${fc(M.lo.day)} kWh on ${fmtDate(M.lo.d)}.`,
+    left ? `${left} reading${left === 1 ? '' : 's'} did not fit and ${left === 1 ? 'is' : 'are'} left out of these figures.` : ''].filter(Boolean).join(' ');
+  const hd = (t, r) => header('Station consumption · monthly report', t, ymLabel(ym), r);
+  const page1 = `<section class="pg">${hd('Substation’s own consumption', 'MSEDCL station-supply meter')}
+    <div class="say">${esc(say)}</div>
+    <div class="kp k6" style="margin-top:10px">${kp('Used', fc(M.kwh), 'kWh', `${M.n} days`)}${kp('A day', fc(M.day), 'kWh', pv ? `${ch(M.day, pv.day)} on ${ymLabel(pv.ym)}` : '')}${kp('Average load', f(M.kw, 1), 'kW', ly ? `${ch(M.day, ly.day)} on ${ymLabel(ly.ym)}` : '')}
+      ${kp('Highest day', f(M.hi.kw, 1), 'kW', fmtDate(M.hi.d))}${kp('Lowest day', f(M.lo.kw, 1), 'kW', fmtDate(M.lo.d))}${kp('For each MU in', f(M.share, 1), 'kWh', 'MU into the substation')}</div>
+    <h2>Each day · kWh used (dashed line: month average ${fc(M.day)})</h2><div class="box">${combo({ labels: labs, bars, line: null, barColor: C.blue, bu: 'kWh', h: 210, every: 2, ref: [{ v: M.day, label: '' }] })}</div>
+    <div class="two" style="margin-top:12px"><div class="box"><h2 style="margin-top:2px">Day of the week · kWh</h2>${combo({ labels: W, bars: wk, line: null, barColor: C.teal, bu: 'kWh', h: 170, w: 340 })}</div>
+      <div class="box"><h2 style="margin-top:2px">Load duration · kW</h2>${combo({ labels: dur.map((_, k) => String(k + 1)), bars: dur, line: null, barColor: C.vio, bu: 'kW', h: 170, w: 340, bfmt: v => v.toFixed(1) })}</div></div>
+    <h2>Month by month · average kW</h2><div class="box">${combo({ labels: yr.map(m => `${MON[+m.ym.slice(5) - 1]} ${m.ym.slice(2, 4)}`), bars: yr.map(m => m.kw), line: null, barColorOf: (v, k) => yr[k].ym === ym ? C.vio : C.blue, bu: 'kW', h: 170, bfmt: v => v.toFixed(1), every: yr.length > 12 ? 2 : 1 })}</div>
+    ${foot(`Station consumption · ${ymLabel(ym)}`, 1, 3)}</section>`;
+  const page2 = `<section class="pg">${hd('Daily readings', 'Newest first')}
+    <table><thead><tr><th class="l">Date</th><th>Previous${sub('kWh')}</th><th>Reading${sub('kWh')}</th><th>Used${sub('kWh')}</th><th>Average${sub('kW')}</th><th>Against usual${sub('%')}</th><th class="l">Note</th></tr></thead>
+    <tbody><tr class="tot"><td class="l">Month · ${M.n} days</td><td></td><td></td><td>${fc(M.kwh)}</td><td>${f(M.kw, 1)}</td><td></td><td class="l"></td></tr>
+    ${labs.map(k => `${ym}-${k.padStart(2, '0')}`).filter(z => z <= lastD).reverse().map(z => { const o = at.get(+z.slice(8)); if (!o) return `<tr><td class="l">${fmtDate(z)}</td><td colspan="6" style="color:${C.bad}">no reading to compare</td></tr>`;
+      return `<tr><td class="l">${fmtDate(z)}</td><td>${fc(S.audit.raw(o.p, 'AUX'))}</td><td>${fc(o.read)}</td><td>${fc(o.kwh)}</td><td>${f(o.kw, 1)}</td><td>${o.norm ? (o.day >= o.norm ? '+' : '−') + f(Math.abs(100 * (o.day - o.norm) / o.norm), 0) : '–'}</td><td class="l">${o.lv ? `<span style="color:${C.bad}">does not fit, left out</span>` : o.gap > 1 ? `covers ${o.gap} days` : ''}</td></tr>`; }).join('')}</tbody></table>
+    <div class="cap">Used = reading less the one before${(+S.meters?.AUX?.mf || 1) !== 1 ? ` × ${esc(S.meters.AUX.mf)}` : ''}. Usual = the middle value of the days around it.</div>
+    ${foot(`Station consumption · ${ymLabel(ym)}`, 2, 3)}</section>`;
+  const page3 = `<section class="pg">${hd('Month by month', 'Newest first, up to 24 months')}
+    <table><thead><tr><th class="l">Month</th><th>Days</th><th>Used${sub('kWh')}</th><th>A day${sub('kWh')}</th><th>Average${sub('kW')}</th><th>Highest day${sub('kW')}</th><th>Lowest day${sub('kW')}</th><th>For each MU in${sub('kWh')}</th></tr></thead>
+    <tbody>${yr.slice().reverse().map(m => `<tr${m.ym === ym ? ' style="font-weight:700"' : ''}><td class="l">${ymLabel(m.ym)}</td><td>${m.n}</td><td>${fc(m.kwh)}</td><td>${fc(m.day)}</td><td>${f(m.kw, 1)}</td><td>${f(m.hi.kw, 1)}</td><td>${f(m.lo.kw, 1)}</td><td>${f(m.share, 1)}</td></tr>`).join('')}</tbody></table>
+    ${foot(`Station consumption · ${ymLabel(ym)}`, 3, 3)}</section>`;
+  return page1 + page2 + page3;
+}
+
 // ---------- the page ----------
 let STYLE_ON = false;
 export function downloadsPage(main, arg) {
@@ -432,27 +480,29 @@ export function downloadsPage(main, arg) {
   if (!STYLE_ON) { const st = document.createElement('style'); st.textContent = DOC_CSS; document.head.append(st); STYLE_ON = true; }
   const months = [...new Set(a.dates.map(d => d.slice(0, 7)))].reverse(), last = a.dates.at(-1);
   const [kind0, p1, p2] = String(arg || '').split('/');
-  const kind = kind0 === 'element' || kind0 === 'flow' || kind0 === 'max' ? kind0 : 'daily';
+  const kind = kind0 === 'element' || kind0 === 'flow' || kind0 === 'max' || kind0 === 'station' ? kind0 : 'daily';
   const d = (kind === 'daily' || kind === 'flow') && a.has(p1) ? p1 : last;
   // the flow report: the last day, and by default the last complete month before it
   const prevYm = (() => { const t = new Date(+last.slice(0, 4), +last.slice(5, 7) - 2, 1); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`; })();
   const fym = kind === 'flow' && months.includes(p2) ? p2 : months.includes(prevYm) ? prevYm : months[0];
   const mlMs = mlMonths(), mym = kind === 'max' && mlMs.includes(p1) ? p1 : mlMs[0];
+  const stMs = kind === 'station' ? stationMonths().filter(m => m.g.length).map(m => m.ym).reverse() : [], sym = stMs.includes(p1) ? p1 : stMs[0];
   const g = GROUPS.find(x => x.id === p1), e = g ? null : ENT.find(x => x.id === p1) || ENT[0], ym = months.includes(p2) ? p2 : months[0], sel = g ? g.id : e.id;
   main.innerHTML = top('Downloads', 'Reports to save as PDF or Excel. PDF pages carry the graphs.') +
-  `<nav class="seg dlseg" role="tablist"><a role="tab" href="#/downloads/daily/${d}" aria-selected="${kind === 'daily'}">${icon('cal')} Daily energy audit</a><a role="tab" href="#/downloads/element/${sel}/${ym}" aria-selected="${kind === 'element'}">${icon('cards')} Feeder, bus and ICT monthly report</a><a role="tab" href="#/downloads/flow/${d}/${fym}" aria-selected="${kind === 'flow'}">${icon('sld')} Energy flow and loading</a><a role="tab" href="#/downloads/max/${mlMs[0] || ''}" aria-selected="${kind === 'max'}">${icon('gauge')} Maximum loading</a><a href="#/report">${icon('report')} Monthly audit workbook</a></nav>
+  `<nav class="seg dlseg" role="tablist"><a role="tab" href="#/downloads/daily/${d}" aria-selected="${kind === 'daily'}">${icon('cal')} Daily energy audit</a><a role="tab" href="#/downloads/element/${sel}/${ym}" aria-selected="${kind === 'element'}">${icon('cards')} Feeder, bus and ICT monthly report</a><a role="tab" href="#/downloads/flow/${d}/${fym}" aria-selected="${kind === 'flow'}">${icon('sld')} Energy flow and loading</a><a role="tab" href="#/downloads/max/${mlMs[0] || ''}" aria-selected="${kind === 'max'}">${icon('gauge')} Maximum loading</a><a role="tab" href="#/downloads/station" aria-selected="${kind === 'station'}">${icon('bolt')} Station consumption</a><a href="#/report">${icon('report')} Monthly audit workbook</a></nav>
    <section class="card dlbar">${kind === 'daily'
     ? `<label class="f">Date<input type="date" id="dld" value="${d}" min="${a.dates[0]}" max="${last}"></label>`
+    : kind === 'station' ? (stMs.length ? `<label class="f">Month<select id="dlm">${stMs.map(x => `<option value="${x}" ${x === sym ? 'selected' : ''}>${ymLabel(x)}</option>`).join('')}</select></label>` : '')
     : kind === 'max' ? (mlMs.length ? `<label class="f">Month<select id="dlm">${mlMs.map(x => `<option value="${x}" ${x === mym ? 'selected' : ''}>${ymLabel(x)}</option>`).join('')}</select></label>` : '')
     : kind === 'flow' ? `<label class="f">Day<input type="date" id="dld" value="${d}" min="${a.dates[0]}" max="${last}"></label>
        <label class="f">Month<select id="dlm">${months.map(x => `<option value="${x}" ${x === fym ? 'selected' : ''}>${ymLabel(x)}</option>`).join('')}</select></label>`
     : `<label class="f">Element<select id="dle"><optgroup label="Several together">${GROUPS.map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.name)}${x.sub ? ` (${esc(x.sub)})` : ''}</option>`).join('')}</optgroup>${[...new Set(ENT.map(x => x.grp))].map(g => `<optgroup label="${esc(g)}">${ENT.filter(x => x.grp === g).map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
        <label class="f">Month<select id="dlm">${months.map(x => `<option value="${x}" ${x === ym ? 'selected' : ''}>${ymLabel(x)}</option>`).join('')}</select></label>`}
-     ${kind !== 'daily' ? `<div class="f lvf"><span>Loading shown</span>${lvToggle('Loading shown in the report')}</div><div class="f lvf"><span>Highest over</span>${spanToggle()}</div>` : ''}<span class="sp"></span><button class="btn pri" id="dlpdf">${icon('print')}<span>PDF</span></button><button class="btn" id="dlx">${icon('report')}<span>Excel</span></button></section>
+     ${kind !== 'daily' && kind !== 'station' ? `<div class="f lvf"><span>Loading shown</span>${lvToggle('Loading shown in the report')}</div><div class="f lvf"><span>Highest over</span>${spanToggle()}</div>` : ''}<span class="sp"></span><button class="btn pri" id="dlpdf">${icon('print')}<span>PDF</span></button><button class="btn" id="dlx">${icon('report')}<span>Excel</span></button></section>
    <div class="dlwrap"><div class="dlprev"><div class="dd" id="dlpaper"></div></div><aside class="card dlside" id="dlside"></aside></div>`;
   if (kind === 'max') mlStyle();
-  const html = kind === 'max' ? (mym ? mlPages(mym) : '') : kind === 'daily' ? dailyHTML(d) : kind === 'flow' ? flowHTML(d, fym) : g ? groupHTML(g, ym) : elemHTML(e, ym);
-  $('#dlpaper').innerHTML = html || `<div class="card empty">${kind === 'daily' ? 'The previous day must be entered first.' : kind === 'max' ? 'No maximum loading recorded yet. Import or enter it on the Maximum loading page.' : 'Nothing entered for this month.'}</div>`;
+  const html = kind === 'station' ? (sym ? stationHTML(sym) : '') : kind === 'max' ? (mym ? mlPages(mym) : '') : kind === 'daily' ? dailyHTML(d) : kind === 'flow' ? flowHTML(d, fym) : g ? groupHTML(g, ym) : elemHTML(e, ym);
+  $('#dlpaper').innerHTML = html || `<div class="card empty">${kind === 'daily' ? 'The previous day must be entered first.' : kind === 'station' ? 'No station-supply readings yet. Enter the MSEDCL meter with the daily readings.' : kind === 'max' ? 'No maximum loading recorded yet. Import or enter it on the Maximum loading page.' : 'Nothing entered for this month.'}</div>`;
   // number the pages through the whole document (a group report joins several elements' pages)
   const fts = $$('#dlpaper .pg .ft span:last-child'); fts.forEach((s, i) => { s.textContent = `Page ${i + 1} of ${fts.length}`; });
   // beside the paper on a wide screen: what the file holds, each page a link
@@ -461,7 +511,7 @@ export function downloadsPage(main, arg) {
     <p class="small muted" style="margin:0 0 10px">PDF pages carry the graphs. The Excel file has the same figures${g ? ', a summary sheet and two sheets for each element' : ''}.</p>
     <ol class="dltoc">${pgs.map((pg, i) => `<li><a href="#" data-pg="${i}"><b>${esc(pg.querySelector('h1')?.textContent || '')}</b><span>${esc(pg.querySelector('.hd .rt')?.textContent || pg.querySelector('.ey')?.textContent || '')}</span></a></li>`).join('')}</ol>`;
   $('#dlside').onclick = ev => { const l = ev.target.closest('[data-pg]'); if (!l) return; ev.preventDefault(); pgs[+l.dataset.pg]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
-  const name = kind === 'max' ? `Maximum-loading-${mym}` : kind === 'daily' ? `Daily-energy-audit-${d}` : kind === 'flow' ? `Energy-flow-and-loading-${d}-${fym}` : `${(g || e).name.replace(/[^A-Za-z0-9]+/g, '-')}-${ym}`;
+  const name = kind === 'station' ? `Station-consumption-${sym}` : kind === 'max' ? `Maximum-loading-${mym}` : kind === 'daily' ? `Daily-energy-audit-${d}` : kind === 'flow' ? `Energy-flow-and-loading-${d}-${fym}` : `${(g || e).name.replace(/[^A-Za-z0-9]+/g, '-')}-${ym}`;
   $('#dlpdf').onclick = async () => {
     if (!html) return; const b = $('#dlpdf'), lab = b.innerHTML; b.disabled = true; b.innerHTML = '<span>Making PDF…</span>';
     try { saveFile(await pdfOf(name), name + '.pdf'); toast('PDF saved.', 'good'); } catch (err) { toast('Could not make the PDF: ' + err.message, 'bad', 6000); }
@@ -469,7 +519,8 @@ export function downloadsPage(main, arg) {
   };
   $('#dlx').onclick = async () => { if (!html) return; const b = $('#dlx'), lab = b.innerHTML; b.disabled = true; b.innerHTML = '<span>Making Excel…</span>';
     try { saveBlob(await xlOf(), name + '.xlsx'); toast('Excel file saved: one sheet for each page, as shown.', 'good'); } catch (err) { toast('Could not make the Excel file: ' + err.message, 'bad', 6000); } finally { b.disabled = false; b.innerHTML = lab; } };
-  if (kind === 'max') { const m = $('#dlm'); if (m) m.onchange = ev => { location.hash = '#/downloads/max/' + ev.target.value; }; }
+  if (kind === 'station') { const m = $('#dlm'); if (m) m.onchange = ev => { location.hash = '#/downloads/station/' + ev.target.value; }; }
+  else if (kind === 'max') { const m = $('#dlm'); if (m) m.onchange = ev => { location.hash = '#/downloads/max/' + ev.target.value; }; }
   else if (kind === 'flow') { const go = () => { const v = $('#dld').value; location.hash = `#/downloads/flow/${a.has(v) ? v : a.dates.filter(x => x <= v).pop() || last}/${$('#dlm').value}`; }; $('#dld').onchange = go; $('#dlm').onchange = go; }
   else if (kind === 'daily') { $('#dld').onchange = ev => { const v = ev.target.value; location.hash = `#/downloads/daily/${a.has(v) ? v : a.dates.filter(x => x <= v).pop() || last}`; }; }
   else { const go = () => { location.hash = `#/downloads/element/${$('#dle').value}/${$('#dlm').value}`; }; $('#dle').onchange = go; $('#dlm').onchange = go; }
