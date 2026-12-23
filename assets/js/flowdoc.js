@@ -114,7 +114,7 @@ export function flowHTML(d, ym) {
   const pages = [];
   if (x) pages.push(`<section class="pg">${header('Energy flow and loading · the day', fmtDate(d), wd(d), 'Average power over the day, bay by bay')}
     ${kpis(x)}<h2>Energy flow · ${fmtDate(d)}</h2><div class="box">${flowSVG(x)}${legend()}</div>
-    <div class="cap">MW is the day's energy ÷ 24 h. "% rating": ICTs on 501 MVA, 400 kV lines on ${a.s.ratingA400} A, 220 kV lines on ${a.s.ratingA220} A, at power factor ${a.s.pf}.</div>
+    <div class="cap">MW is the day's energy ÷ 24 h. "% rating": ICTs on 501 MVA, 400 kV lines on ${a.s.ratingA400} A, 220 kV lines on ${a.s.ratingA220} A, with each element's own power factor from the register (MW and MVAr).</div>
     <h2>Each ICT and line on ${fmtDate(d)}</h2>${(() => { const l7 = a.loading7(d), X7 = { mw: l7.mw }; return elTable(x, { h: '7-day average<small style="display:block;font-weight:400">MW · change</small>', v: (e, mw) => { const w = avgMW(e, X7); return ok(w) && w > 1 ? `${f(w, 0)} · ${mw >= w ? '+' : '−'}${f(Math.abs(100 * (mw - w) / w), 0)} %` : '–'; } }); })()}
     ${foot('Energy flow and loading', 1, 1)}</section>`);
   if (m) pages.push(`<section class="pg">${header('Energy flow and loading · the month', ymL(ym), 'Month average', `${m.days} day${m.days > 1 ? 's' : ''} of readings`)}

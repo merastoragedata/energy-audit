@@ -205,7 +205,7 @@ export function planPage(main) {
 export async function adminPage(main) {
   if (!isAdmin()) { main.innerHTML = top('Admin') + '<div class="card empty">Admin only.</div>'; return; }
   const s = { ...DEFAULTS, ...S.settings };
-  const SET = [['ssAvgLoss', 'Substation loss before any readings, %'], ['b4AvgLoss', '400 kV bus loss before any readings, %'], ['b2AvgLoss', '220 kV bus loss before any readings, %'], ['ignoreBelow', 'Ignore days with loss under, %'], ['alertAbove', 'Alert above, %'], ['ictRatingMVA', 'ICT rating, MVA'], ['pf', 'Power factor for ICT loading'], ['rollover', 'Meter rollover constant'], ['ratingA400', 'Line rating, 400 kV Girawali / Lonikand, A'], ['ratingA220', 'Line rating, 220 kV lines, A']];
+  const SET = [['ssAvgLoss', 'Substation loss before any readings, %'], ['b4AvgLoss', '400 kV bus loss before any readings, %'], ['b2AvgLoss', '220 kV bus loss before any readings, %'], ['ignoreBelow', 'Ignore days with loss under, %'], ['alertAbove', 'Alert above, %'], ['ictRatingMVA', 'ICT rating, MVA'], ['pf', 'Power factor, only where the register has no MVAr'], ['rollover', 'Meter rollover constant'], ['ratingA400', 'Line rating, 400 kV Girawali / Lonikand, A'], ['ratingA220', 'Line rating, 220 kV lines, A']];
   main.innerHTML = top('Admin', 'Users, settings, data service and the change log') +
   `<div class="grid g2" style="margin-bottom:16px"><section class="card" style="grid-column:1/-1;min-width:0"><h3>${icon('users')} Users<span class="sp"></span><button class="btn sm" id="nu">${icon('plus')} Add user</button></h3><div id="epmu"></div>
      <details class="loc-u" style="margin-top:12px"><summary class="small"><b>Portal-only PINs and role overrides</b> <span class="muted">(Engineer role, backup sign-in)</span></summary>

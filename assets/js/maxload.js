@@ -100,6 +100,23 @@ function kvOff(e, r, ym) {
   return b;
 }
 const viErr = (r, kV = r.kV) => { const s = mvaOf(r); return ok(r.A) && ok(kV) && ok(s) && s > 5 ? (SQ3 * kV * r.A / 1000 - s) / s : null; };
+/** Both circuits of a pair at one hour carry nearly the same MVAr (within about 3 on this register). Their MVAr where they are more than 15 apart.
+ *  mine: the reading here is the odd one, as its own amps, kV and MW fit the twin's MVAr better than its own. null: cannot be told. */
+function mvarOff(e, r, ym) {
+  const t = e.twin && at(e.twin, ym); if (!has(t) || !has(r) || !ok(r.MVAr) || !ok(t.MVAr) || !sameHour(r, t) || Math.abs(r.MVAr - t.MVAr) <= 15 || Math.abs(r.MW - t.MW) > 0.1 * Math.max(r.MW, t.MW)) return null;
+  const err = (x, q) => Math.abs(viErr({ ...x, MVAr: q }) ?? NaN), a = err(r, r.MVAr) - err(r, t.MVAr), b = err(t, t.MVAr) - err(t, r.MVAr);
+  return { t, mine: !Number.isFinite(a) || !Number.isFinite(b) || Math.abs(a - b) < 0.008 ? null : a > b };
+}
+/** The power factor of an element for turning its average MW (the meters give no MVAr) into MVA and amps: the middle value of its own
+ *  register over the last 12 entries, from MW and MVAr. The setting is used only where the register has fewer than three. */
+let pfC = { of: null, m: {} };
+export function pfOf(id) {
+  if (pfC.of !== S.maxload) pfC = { of: S.maxload, m: {} };
+  if (!(id in pfC.m)) { const v = S.maxload.filter(r => r.el === id && !r.der && ok(r.MVAr) && r.MW > 0).sort((p, q) => q.ym.localeCompare(p.ym)).slice(0, 12).map(r => r.MW / mvaOf(r)); pfC.m[id] = v.length >= 3 ? med(v) : null; }
+  return pfC.m[id] || set().pf;
+}
+/** MVA of several elements in one hour: MW and MVAr are added apart, then combined. */
+const mvaSum = v => Math.hypot(v.reduce((s, r) => s + r.MW, 0), v.reduce((s, r) => s + (r.MVAr || 0), 0));
 /** Amp and MW do not fit each other: which one is out? The one further from the twin at that time, else from the element's own amps per MW record. */
 function oddOne(e, r, ym) {
   const t = e.twin && at(e.twin, ym);
@@ -119,6 +136,7 @@ function busChecks(e, r, ym) {
     if (!BUS[kv].includes(e.id)) continue; const B = busRows(kv, ym); if (!B) continue;
     const rest = B.filter(z => z.id !== e.id).reduce((s, z) => s + z.r.MW, 0);
     if (r.MW > rest * 1.02 + 2) out.push({ lv: 'bad', t: `${kv} kV bus: ${f(r.MW)} MW here is more than the maxima of every other element on the bus together (${f(rest)} MW). What enters a bus must leave it: this MW is too high, or another is too low.` });
+    else if (kv === 400 && mvaOf(r) > B.filter(z => z.id !== e.id).reduce((s, z) => s + mvaOf(z.r), 0) * 1.02 + 2) out.push({ lv: 'bad', t: `400 kV bus: ${f(mvaOf(r))} MVA here (with ${f(r.MVAr, 1)} MVAr) is more than the MVA of every other element on the bus together. Check the MVAr.` });
     else if (e.kind === 'ict') { const t = at(e.twin, ym), L = B.filter(z => z.e.kind !== 'ict'), sum = L.reduce((s, z) => s + z.r.MW, 0);
       if (L.length && sameHour(r, t) && has(t) && r.MW + t.MW > sum * 1.02 + 2) out.push({ lv: L.length < BUS[kv].length - 2 ? 'warn' : 'bad', t: `${kv} kV bus: the two ICTs carried ${f(r.MW + t.MW)} MW in the same hour, but the maxima of all ${kv} kV lines add up to only ${f(sum)} MW. A line's maximum is too low, or a line in service then is not in the register.` }); }
   }
@@ -133,7 +151,8 @@ export function stationCheck(ym) {
     if (!B || !both) { const miss = BUS[kv].filter(id => !has(at(id, ym))).map(id => EL[id].short); add('Substation', nm, '–', '–', '', miss.length ? 'Not entered: ' + miss.join(', ') : ''); continue; }
     const L = B.filter(z => z.e.kind !== 'ict'), sum = L.reduce((s, z) => s + z.r.MW, 0), I = a.MW + b.MW, big = B.map(z => ({ z, rest: B.reduce((s, y) => y === z ? s : s + y.r.MW, 0) })).find(x => x.z.r.MW > x.rest * 1.02 + 2);
     const over_ = same && I > sum * 1.02 + 2;
-    add('Substation', nm, `ICTs ${f(I)} MW`, `lines ≤ ${f(sum)} MW`, big ? 'bad' : over_ ? L.length < BUS[kv].length - 2 ? 'warn' : 'bad' : 'good', big ? `${big.z.e.short} alone exceeds all the others` : over_ ? 'The ICTs carried more than all the lines can account for' : `Lines can carry what the ICTs ${kv === 400 ? 'took' : 'gave'}${same ? ' in that hour' : ' (the two ICT maxima are at different hours)'}`);
+    const IS = same ? mvaSum([a, b]) : mvaOf(a) + mvaOf(b), LS = L.reduce((s, z) => s + mvaOf(z.r), 0);   // in MVA on the 400 kV side, where the ICT MVAr is read; the 220 kV side differs by the ICT's own MVAr, so MW there
+    add('Substation', nm, kv === 400 ? `ICTs ${f(I)} MW, ${f(IS)} MVA` : `ICTs ${f(I)} MW`, kv === 400 ? `lines ≤ ${f(sum)} MW, ${f(LS)} MVA` : `lines ≤ ${f(sum)} MW`, big ? 'bad' : over_ ? L.length < BUS[kv].length - 2 ? 'warn' : 'bad' : 'good', big ? `${big.z.e.short} alone exceeds all the others` : over_ ? 'The ICTs carried more than all the lines can account for' : `Lines can carry what the ICTs ${kv === 400 ? 'took' : 'gave'}${same ? ' in that hour' : ' (the two ICT maxima are at different hours)'}`);
   }
   for (const kv of [400, 220]) {
     const el = rows.filter(z => z.e.kv === kv && ok(z.r.kV)), t = el.filter(z => busKv(z.e, z.r, ym)), off = t.map(z => ({ z, b: kvOk(z.e, z.r.kV) ? kvOff(z.e, z.r, ym) : busKv(z.e, z.r, ym) })).filter(x => x.b);
@@ -141,11 +160,14 @@ export function stationCheck(ym) {
   }
   const vi = rows.map(z => ({ z, d: viErr(z.r) })).filter(x => x.d != null), offV = vi.filter(x => Math.abs(x.d) > 0.1);
   add('Equipment', '√3 × kV × A = MVA', vi.length ? `${vi.length - offV.length} of ${vi.length} agree` : '–', 'within 10 %', !vi.length ? '' : offV.some(x => Math.abs(x.d) > 0.25) ? 'bad' : offV.length ? 'warn' : 'good', offV.map(x => `${x.z.e.short} ${x.d > 0 ? '+' : ''}${f(100 * x.d)} %`).join('; '));
+  const noQ = rows.filter(z => !ok(z.r.MVAr));
+  add('Equipment', 'MVAr entered', `${rows.length - noQ.length} of ${rows.length}`, 'needed for MVA', !rows.length ? '' : noQ.length ? 'warn' : 'good', noQ.length ? 'Missing: ' + noQ.map(z => z.e.short).join(', ') : '');
   const en = rows.map(z => ({ z, au: auditAvg(z.e, ym), ds: dayStats(z.e, ym) })).filter(x => x.au && x.ds), offE = en.filter(x => x.au.mw > x.z.r.MW * 1.01 || x.ds.hi.mw > x.z.r.MW * 1.02);
   add('Equipment', 'Maximum above daily averages', en.length ? `${en.length - offE.length} of ${en.length} agree` : '–', 'energy audit', !en.length ? '' : offE.length ? 'bad' : 'good', offE.length ? offE.map(x => `${x.z.e.short} ${f(x.z.r.MW)} MW, day average ${f(x.ds.hi.mw)}`).join('; ') : en.length ? '' : 'No meter readings for this month');
   for (const [p, q, name] of PAIRS) { const x = at(p, ym), y = at(q, ym), E = EL[p]; if (!has(x) && !has(y)) continue;
     if (!has(x) || !has(y)) { add('Pairs', name, '–', '–', 'warn', `${EL[has(x) ? q : p].short} not entered`); continue; }
-    const c = pairDiff(E, x, y, ym); add('Pairs', name, `${f(x.MW)} / ${f(y.MW)} MW`, `within ${f(100 * c.lim)} %`, c.d > c.lim ? 'warn' : 'good', `${f(100 * c.d, 1)} % apart${c.q ? ', after their share by energy' : ''}; ${c.same ? 'same hour' : 'different hours'}`); }
+    const c = pairDiff(E, x, y, ym); const mq = mvarOff(E, x, ym);
+    add('Pairs', name, `${f(x.MW)} / ${f(y.MW)} MW, ${f(x.MVAr, 1)} / ${f(y.MVAr, 1)} MVAr`, `within ${f(100 * c.lim)} %${c.same ? ', 15 MVAr' : ''}`, c.d > c.lim || mq ? 'warn' : 'good', `${mq ? `MVAr ${f(Math.abs(x.MVAr - y.MVAr), 1)} apart${mq.mine == null ? '' : `: ${EL[mq.mine ? p : q].short} is the doubtful one`}; ` : ''}MW ${f(100 * c.d, 1)} % apart${c.q ? ', after their share by energy' : ''}; ${c.same ? 'same hour' : 'different hours'}`); }
   return R;
 }
 /** How far apart the maxima of a pair are, allowing for the share each carried by energy (one circuit out for some days, unequal lengths). */
@@ -167,13 +189,18 @@ export const kvOk = (e, kV) => e.kv === 400 ? kV >= 340 && kV <= 450 : kV >= 180
 export function checks(e, r, ym) {
   const out = [], au = auditAvg(e, ym), S_ = mvaOf(r);
   if (!r || !ok(r.MW ?? r.A)) { if (au && au.days > 20) out.push({ lv: 'warn', t: 'Not entered, though the energy audit has this month' }); return out; }
-  const bk = ok(r.kV) ? busKv(e, r, ym) : null;
+  const bk = ok(r.kV) ? busKv(e, r, ym) : null, qt = e.twin && at(e.twin, ym);
+  if (ok(r.MW) && !ok(r.MVAr)) { const s = ok(r.A) && kvOk(e, r.kV) ? SQ3 * r.kV * r.A / 1000 : null, tq = sameHour(r, qt) && ok(qt.MVAr) ? qt.MVAr : null, q = tq ?? (s > r.MW * 1.01 && s < r.MW * 1.25 ? Math.sqrt(s * s - r.MW * r.MW) : null);
+    out.push({ lv: 'warn', t: `MVAr not entered, so the MVA${e.kind === 'ict' ? ' and the loading are' : ' is'} too low${q != null ? `. ${tq != null ? `${EL[e.twin].short} had ${f(q, 1)} MVAr at the same hour` : `The amps and kV leave about ${f(q)} MVAr`}` : ''}`, fix: q != null ? { MVAr: +q.toFixed(1) } : null }); }
+  const mo = mvarOff(e, r, ym);
+  if (mo && mo.mine !== false) out.push({ lv: 'warn', t: `${f(r.MVAr, 1)} MVAr against ${f(mo.t.MVAr, 1)} MVAr on ${EL[e.twin].short} at the same hour, with nearly the same MW. The pair shares MVAr as it shares MW${mo.mine ? '; the amps, kV and MW here fit that value better' : ''}.`, fix: mo.mine ? { MVAr: mo.t.MVAr } : null });
   if (ok(r.kV) && !kvOk(e, r.kV)) { const g = [bk ? bk.kV : NaN, r.kV - 600, r.kV / 10, r.kV - 100].find(x => kvOk(e, x)); out.push({ lv: 'bad', t: `Voltage ${f(r.kV)} kV is not possible on a ${e.kv} kV ${e.kind === 'ict' ? 'ICT (HV side)' : 'line'}${g ? `; ${f(g)} kV is likely meant` : ''}`, fix: g ? { kV: +g.toFixed(0) } : null }); }
   else if (ok(r.A) && ok(r.kV) && ok(S_) && S_ > 5) {
     const calc = SQ3 * r.kV * r.A / 1000, d = (calc - S_) / S_, Aexp = S_ * 1000 / (SQ3 * r.kV);
     if (Math.abs(d) > 0.1) out.push({ lv: Math.abs(d) > 0.25 ? 'bad' : 'warn', t: `Amp does not agree with MW, MVAr and kV: ${f(r.MW)} MW and ${f(r.MVAr, 1)} MVAr at ${f(r.kV)} kV give about ${f(Aexp)} A, the register has ${f(r.A)} A (${d > 0 ? '+' : ''}${f(100 * d)} %)`, fix: { A: Math.round(Aexp) } });
     if (Math.abs(d) > 0.1) { const c = out[out.length - 1];   // three ways to be wrong: the voltage, the MW or the amps
       if (bk && Math.abs(viErr(r, bk.kV)) < 0.05) { c.fix = { kV: Math.round(bk.kV) }; c.t += `. With the bus voltage of that hour, ${f(bk.kV)} kV (${bk.names}), they agree`; }
+      else if (mo?.mine && Math.abs(viErr({ ...r, MVAr: mo.t.MVAr })) < 0.05) { c.fix = { MVAr: mo.t.MVAr }; c.t += `. With ${EL[e.twin].short}'s ${f(mo.t.MVAr, 1)} MVAr they agree`; }
       else if (oddOne(e, r, ym) === '?') { c.fix = null; c.t += '. Either could be wrong: read both again'; }
       else if (oddOne(e, r, ym) === 'MW') { const s = SQ3 * r.kV * r.A / 1000, mw = Math.sqrt(Math.max(0, s * s - (r.MVAr || 0) ** 2)); if (mw > 0) { c.fix = { MW: +mw.toFixed(1) }; c.t += `. The amps fit ${e.twin && has(at(e.twin, ym)) ? EL[e.twin].short : 'its own record'} better than the MW does; about ${f(mw)} MW fits the amps`; } } }
   }
@@ -293,7 +320,8 @@ export function n1(pr, ym) {
   const [a, b] = pr.map(id => rowAt(id, ym)), e = EL[pr[0]], R = rating(e);
   if (!a || !b) return null;
   const v = R.u === 'MVA' ? [mvaOf(a), mvaOf(b)] : [a.A, b.A]; if (!v.every(ok)) return null;
-  return { e, a, b, sum: v[0] + v[1], p: 100 * (v[0] + v[1]) / R.v, R, same: !!a.date && a.date === b.date && a.time === b.time, bal: 100 * Math.abs(v[0] - v[1]) / Math.max(v[0], v[1]) };
+  const one = R.u === 'MVA' && sameHour(a, b) ? mvaSum([a, b]) : v[0] + v[1];   // same hour: MW and MVAr add apart
+  return { e, a, b, sum: one, p: 100 * one / R.v, R, same: !!a.date && a.date === b.date && a.time === b.time, bal: 100 * Math.abs(v[0] - v[1]) / Math.max(v[0], v[1]) };
 }
 const bandC = p => !ok(p) ? '' : p > 80 ? 'bad' : p > 60 ? 'warn' : 'good';
 const ymAdd = (ym, k) => { const d = new Date(+ym.slice(0, 4), +ym.slice(5) - 1 + k, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
@@ -448,7 +476,7 @@ function elView(main, e, head, actions, tabs) {
       <td class="l small">${cs.map(c => `<div class="mlck ${c.lv}">${esc(c.t)}</div>`).join('') || '<span class="muted">–</span>'}</td></tr>`; }).join('')}
   </tbody></table></div></details>`);
   if (!rows.length) return;
-  const capMW = e.kind === 'ict' ? R.v : SQ3 * e.kv * R.v / 1000 * set().pf;
+  const capMW = e.kind === 'ict' ? R.v : SQ3 * e.kv * R.v / 1000 * pfOf(e.id);
   chart($('#mlc1'), { labels, h: 280, unit: e.kind === 'ict' ? 'MVA' : 'MW', fmt: v => v.toFixed(0), ref: [{ v: capMW * 0.8, label: `80 % of rating (${capMW.toFixed(0)} ${e.kind === 'ict' ? 'MVA' : 'MW'})` }],
     series: [{ name: e.kind === 'ict' ? 'Maximum MVA' : 'Maximum MW', values: rows.map(r => e.kind === 'ict' ? mvaOf(r) : r.MW), color: 'var(--a1)', type: 'area', role: 'max', fmt: v => v.toFixed(1) },
       { name: 'Average MW (energy audit)', values: au, color: 'var(--amber)', type: 'line', role: 'avg', fmt: v => v.toFixed(1) + ' MW' }] });
@@ -558,11 +586,11 @@ export function reportPages(ym) {
       return g + `<tr><td class="l"><b>${esc(e.name)}</b></td><td><b>${f(r?.A)}</b></td><td>${f(r?.MW)}</td><td>${f(r?.MVAr, 1)}</td><td>${f(r?.kV)}</td><td>${f(mvaOf(r), 1)}</td><td class="wn">${atDT2(r)}</td><td>${bar(loadPct(e, r))}</td><td>${au ? f(au.mw, 1) : '–'}</td><td>${au && r?.MW ? f(100 * au.mw / r.MW) + '%' : '–'}</td></tr>`; }).join('')}
     </tbody></table>
     <h2>Checks</h2>${mr.some(x => x.cs.length) ? `<ul class="mck">${mr.flatMap(x => x.cs.map(c => `<li class="${c.lv}"><b>${esc(x.e.name)}:</b> ${esc(c.t)}</li>`)).join('')}</ul>` : '<p class="say">Every entry agrees with its rating, its voltage and current, and the energy audit.</p>'}
-    <h2>Loading on rating · ${ymLong(ym)}</h2><div class="box">${pairBars(mr.map(x => { const R = rating(x.e), capMW = x.e.kind === 'ict' ? R.v : SQ3 * x.e.kv * R.v / 1000 * s0.pf; return { e: x.e, rp: loadPct(x.e, x.r), mp: x.au ? 100 * x.au.mw / capMW : null }; }))}<div class="dlg">${lv().max ? `<span><i style="background:${C.blue}"></i>% of rating at the maximum</span>` : ''}${lv().avg ? `<span><i style="background:${C.teal}"></i>average as % of rating (energy audit)</span>` : ''}<span><i style="background:${C.amb}"></i>above 80 %</span></div></div>`);
+    <h2>Loading on rating · ${ymLong(ym)}</h2><div class="box">${pairBars(mr.map(x => { const R = rating(x.e), capMW = (x.e.kind === 'ict' ? R.v : SQ3 * x.e.kv * R.v / 1000) * pfOf(x.e.id); return { e: x.e, rp: loadPct(x.e, x.r), mp: x.au ? 100 * x.au.mw / capMW : null }; }))}<div class="dlg">${lv().max ? `<span><i style="background:${C.blue}"></i>% of rating at the maximum</span>` : ''}${lv().avg ? `<span><i style="background:${C.teal}"></i>average as % of rating (energy audit)</span>` : ''}<span><i style="background:${C.amb}"></i>above 80 %</span></div></div>`);
   // one page per element: the rising trend
   for (const e of MAXEL) {
     const rows = rowsOf(e.id); if (!rows.length) continue;
-    const R = rating(e), capMW = e.kind === 'ict' ? R.v : SQ3 * e.kv * R.v / 1000 * s0.pf, labels = rows.map(r => ymL(r.ym).replace(/ 20(\d\d)$/, " '$1")), all = peak(rows);
+    const R = rating(e), capMW = e.kind === 'ict' ? R.v : SQ3 * e.kv * R.v / 1000 * pfOf(e.id), labels = rows.map(r => ymL(r.ym).replace(/ 20(\d\d)$/, " '$1")), all = peak(rows);
     const avg = rows.map(r => auditAvg(e, r.ym)?.mw ?? (ok(r.avg) && r.avg > 0 ? r.avg : null)), recent = [...rows].reverse().slice(0, 14);
     pages.push(`${header('Annexure B · rising trend of loading', e.name, trio(e, all), `all-time max ${atTxt(all)}`)}
       <h2>Maximum ${e.kind === 'ict' ? 'MVA' : 'MW'} and average load</h2><div class="box">${lineChart({ labels, series: [{ name: e.kind === 'ict' ? 'Maximum MVA' : 'Maximum MW', v: rows.map(r => e.kind === 'ict' ? mvaOf(r) : r.MW), c: C.blue, fill: true, role: 'max' }, { name: 'Average MW (energy audit)', v: avg, c: C.amb, role: 'avg' }], unit: e.kind === 'ict' ? 'MVA' : 'MW', refs: [{ v: capMW * 0.8, label: `80 % of rating`, c: C.amb }], h: 210 })}</div>

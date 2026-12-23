@@ -76,6 +76,8 @@ export class Audit {
     return this.diff(this.val(p, k, ov), this.val(d, k, ov));
   }
   // one day: increments, balances, loading
+  /** Average loading of the ICTs on MVA. The meters give MW only; s.pfIct gives each ICT's own power factor from its MW and MVAr in the register. */
+  ictPct(mw) { return mw.map((m, i) => 100 * m / (this.s.ictRatingMVA * (this.s.pfIct ? this.s.pfIct(i) : this.s.pf))); }
   day(d, ov) {
     const p = this.prevDate(d);
     if (!p || !this.has(d) && !(ov && ov[d])) return null;
@@ -96,13 +98,13 @@ export class Audit {
     const hours = 24 * gap;
     const loadMW = bal.SS.I * 1000 / hours;
     const ictMW = [1, 2].map(n => ((inc[`H${n}E`] || 0) - (inc[`H${n}I`] || 0)) / hours);
-    const ictPct = ictMW.map(m => 100 * m / (this.s.ictRatingMVA * this.s.pf));
+    const pct = () => this.ictPct(ictMW);   // worked out when read: the power factor comes from the register, which may load after the readings
     const ictN = [1, 2].map(n => { const hv = (inc[`H${n}E`] || 0) - (inc[`H${n}I`] || 0), lv = (inc[`L${n}I`] || 0) - (inc[`L${n}E`] || 0); return { hv, lv, loss: hv > 0 ? 100 * (hv - lv) / hv : null }; });
     // a register that is blank, runs backwards or gives more than 2500 MW on average is not a usable reading:
     // the day still shows its balance (so the checks can find the error) but is left out of every average
     const bad = new Set(CHANNELS.filter(c => c.kind !== 'spare' && (inc[c.key] == null || inc[c.key] < 0 || inc[c.key] / hours > 2500)).map(c => c.key));
     const full = !SSK.some(k => bad.has(k));
-    return { date: d, prev: p, gap, inc, mw, bal, ict, ictN, loadMW, ictMW, ictPct, exportMW: bal.SS.E * 1000 / hours, bad, full, okk: ks => !ks.some(k => bad.has(k)) };
+    return { date: d, prev: p, gap, inc, mw, bal, ict, ictN, loadMW, ictMW, get ictPct() { return pct(); }, exportMW: bal.SS.E * 1000 / hours, bad, full, okk: ks => !ks.some(k => bad.has(k)) };
   }
   // learned behaviour from the last 120 entered days
   norms() {

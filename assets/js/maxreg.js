@@ -10,7 +10,7 @@ import { $, $$, esc, icon, toast, modal } from './ui.js';
 import { S, isStaff } from './state.js';
 import { api, store } from './api.js';
 import { top, reload } from './app.js';
-import { checks, withRows, stationHtml, rowAt, loadPct, mvaOf, rating, auditAvg, dayStats, months, tone, n1, PAIRS } from './maxload.js';
+import { checks, pfOf, withRows, stationHtml, rowAt, loadPct, mvaOf, rating, auditAvg, dayStats, months, tone, n1, PAIRS } from './maxload.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const ymL = ym => `${MON[+ym.slice(5) - 1]} ${ym.slice(0, 4)}`;
@@ -161,7 +161,7 @@ function trend(e) {
   const ms = elMonths(e).filter(m => base(e.id, m)).slice(0, 24).reverse(); if (ms.length < 2) return '';
   const W = 720, H = 170, L = 34, T = 18, B = 24, iw = W - L - 10, ih = H - T - B, n = ms.length, bw = iw / n;
   const xs = ms.map(m => cells(e, m)), mx = Math.max(100, ...xs.map(x => x.p || 0)), Y = v => T + ih * (1 - v / mx);
-  const R0 = rating(e), avgP = x => x.au ? (R0.u === 'MVA' ? 100 * x.au.mw / (S.audit?.s.pf || 0.98) / R0.v : 100 * x.au.mw * 1000 / (Math.sqrt(3) * e.kv * (S.audit?.s.pf || 0.98)) / R0.v) : null;
+  const R0 = rating(e), avgP = x => x.au ? (R0.u === 'MVA' ? 100 * x.au.mw / pfOf(e.id) / R0.v : 100 * x.au.mw * 1000 / (Math.sqrt(3) * e.kv * pfOf(e.id)) / R0.v) : null;
   let s = `<svg viewBox="0 0 ${W} ${H}" class="mr-tr" role="img" aria-label="Loading by month">`;
   [0, 50, 100].forEach(t => { if (t <= mx) s += `<line x1="${L}" x2="${W - 10}" y1="${Y(t)}" y2="${Y(t)}" class="gl"/><text x="${L - 5}" y="${Y(t) + 4}" text-anchor="end" class="tk">${t}</text>`; });
   s += `<line x1="${L}" x2="${W - 10}" y1="${Y(80)}" y2="${Y(80)}" class="m80"/>`;

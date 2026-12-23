@@ -10,7 +10,7 @@ import { top, repSeg } from './app.js';
 import { addExport } from './pageexport.js';
 import { hubHTML, wireHub } from './rhub.js';
 import { MAXEL } from './channels.js';
-import { rating, loadPct, auditAvg, rowsOf, rowAt, mvaOf, checks, sev, trio, atTxt } from './maxload.js';
+import { pfOf, rating, loadPct, auditAvg, rowsOf, rowAt, mvaOf, checks, sev, trio, atTxt } from './maxload.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const ok = v => v != null && Number.isFinite(v);
@@ -23,7 +23,7 @@ const SQ3 = Math.sqrt(3);
 // average loading on the rating, from the energy audit: ICT MW at pf against 501 MVA, a line's MW as amps against its rating
 function avgPct(e, mw) {
   const el = ELM[e.id]; if (!el || !ok(mw)) return null;
-  const R = rating(el), pf = S.audit?.s.pf || 0.98;
+  const R = rating(el), pf = pfOf(el.id);
   return R.u === 'MVA' ? 100 * mw / pf / R.v : 100 * (mw * 1000 / (SQ3 * el.kv * pf)) / R.v;
 }
 // loading is not a loss: plain ink, amber above 80 % (green and red are kept for losses)

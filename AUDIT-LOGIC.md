@@ -202,3 +202,11 @@ The maximum-loading Google Sheet is the only source of the maxima. No scans or l
 - A jump against the element's own record is not reported when its pair moved with it and the amps agree.
 
 Ratings follow the sheet's All-Time Max tab: ICT 501 MVA, 400 kV lines 1672 A, 220 kV lines 737 A (Admin → settings can change them).
+
+## 66. MVAr in the calculations
+- **MVA** is √(MW² + MVAr²) everywhere. ICT loading is on MVA. Line loading is on amps, which already carry the MVAr.
+- **Several elements in the same hour** (ICT N-1, bus check): MW and MVAr are added apart and then combined. At different hours the MVA values are added, which is the upper limit.
+- **Average loading.** The energy meters give no MVAr. The average MW is turned into MVA or amps with the element's own power factor: the middle value of its last 12 register entries. The power factor setting is used only where the register has fewer than three entries with MVAr.
+- **Pairs.** At the same hour the two carry nearly the same MVAr, normally within 3 on this register. More than 15 MVAr apart is reported. The doubtful one is named where its own amps, kV and MW fit the other's MVAr better.
+- **400 kV bus.** The bus limit is applied to MVA as well as MW. On the 220 kV side it is applied to MW only, because the register has the ICT MVAr on the HV side and the ICT itself uses some of it.
+- **MVAr not entered** is reported. The pair's value at the same hour is offered, or else what the amps and kV leave after the MW.

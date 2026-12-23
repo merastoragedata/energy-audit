@@ -15,7 +15,7 @@ import { reviewPage, reportPage, intrPage, planPage, adminPage } from './pages.j
 import { cardsPage, cardPage } from './card.js';
 import { settlePage } from './settle.js';
 import { downloadsPage } from './download.js';
-import { maxloadPage, rowAt, checks, loadPct, atDT } from './maxload.js';
+import { maxloadPage, pfOf, rowAt, checks, loadPct, atDT } from './maxload.js';
 import { maxRegPage } from './maxreg.js';
 import { stationPage } from './station.js';
 import { timingPage } from './timing.js';
@@ -464,9 +464,9 @@ function wireLoss30(main) {
   $('#l30d', main).onchange = e => { const v = e.target.value; S.loss30 = v && v !== iso(new Date()) ? v : null; re(); };
   const t = $('#l30t', main); if (t) t.onclick = () => { S.loss30 = null; re(); };
 }
-// loading of a bay against its rating: lines and feeders by Amp rating at rated kV, ICT sides by 501 MVA, at the pf setting
+// loading of a bay against its rating: lines and feeders by Amp rating at rated kV, ICT sides by 501 MVA, at the element's own power factor (MW and MVAr in the register)
 function bayPct(b, mw) {
-  const s = S.audit.s, pf = s.pf || 0.98; if (mw == null || b.kind === 'aux') return null;
+  const s = S.audit.s, pf = pfOf(b.ict ? 'ict' + b.ict : b.bay); if (mw == null || b.kind === 'aux') return null;
   const R = ['ictHV', 'ictLV'].includes(b.kind) ? s.ictRatingMVA * pf : Math.sqrt(3) * b.volt * (b.volt === 400 ? s.ratingA400 : s.ratingA220) * pf / 1000;
   return R > 0 ? 100 * Math.abs(mw) / R : null;
 }

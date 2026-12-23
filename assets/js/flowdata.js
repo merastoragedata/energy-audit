@@ -3,7 +3,7 @@
 // shared by the Energy flow page and the Energy flow and loading download.
 import { S } from './state.js';
 import { CHANNELS, MAXEL } from './channels.js';
-import { rating, loadPct, rowAt, rowsOf, mvaOf } from './maxload.js';
+import { pfOf, rating, loadPct, rowAt, rowsOf, mvaOf } from './maxload.js';
 import { inSpan } from './lv.js';
 
 const ok = v => v != null && Number.isFinite(v);
@@ -26,7 +26,7 @@ export function monthX(ym) {
   const te = days.reduce((t, x) => t + x.ict.E, 0), ti = days.reduce((t, x) => t + x.ict.I, 0);
   const ictMW = [1, 2].map(n => (mw[`H${n}E`] || 0) - (mw[`H${n}I`] || 0));
   return (a[k] = { ym, days: days.length, left: all.length - days.length, gap, inc, mw, bal, ict: { E: te, I: ti, lossMU: te - ti, loss: te > 0 ? 100 * (te - ti) / te : null },
-    ictMW, ictPct: ictMW.map(m => 100 * m / (a.s.ictRatingMVA * a.s.pf)), loadMW: bal.SS.I * 1000 / hours });
+    ictMW, get ictPct() { return a.ictPct(ictMW); }, loadMW: bal.SS.I * 1000 / hours });
 }
 
 /** Average MW of an element in a period, energy in both directions (a line can reverse). */
@@ -34,7 +34,7 @@ export const avgMW = (e, x) => x ? e.avg.reduce((s, c) => s + (x.mw[c] || 0), 0)
 /** That average on the element's rating, as the maximum-loading register counts it: ICT on MVA, a line on amps. */
 export function avgPct(e, mw) {
   if (!ok(mw)) return null;
-  const R = rating(e), pf = S.audit?.s.pf || 0.98;
+  const R = rating(e), pf = pfOf(e.id);   // the meters give MW only: its own power factor, from MW and MVAr in the register
   return R.u === 'MVA' ? 100 * mw / pf / R.v : 100 * (mw * 1000 / (SQ3 * e.kv * pf)) / R.v;
 }
 export const ymShift = (ym, k) => { const d = new Date(+ym.slice(0, 4), +ym.slice(5) - 1 + k, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };

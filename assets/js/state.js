@@ -2,6 +2,7 @@
 import { api, store } from './api.js';
 import { Audit, iso, DEFAULTS } from './engine.js';
 import { MAXEL } from './channels.js';
+import { pfOf } from './maxload.js';
 
 export const S = { user: null, form: null, header: [], rows: [], audit: null, intr: {}, intrRows: [], meters: {}, flags: [], plan: [], maxload: [], settings: {}, target: '', sel: null };
 const num = x => x === '' || x == null || !Number.isFinite(+x) ? null : +x;
@@ -42,6 +43,7 @@ export async function load(j0) {
   S.picks = {}; for (const r of rowsOf(j.settings)) if (/^pick\.\d{4}-\d{2}-\d{2}$/.test(r.Key) && r.Value) S.picks[r.Key.slice(5)] = +r.Value;
   try { Object.assign(S.picks, JSON.parse(localStorage.getItem('kea.picks') || '{}')); } catch { }
   S.audit = new Audit(S.rows, { settings: S.settings, interruptions: S.intr, picks: S.picks });
+  S.audit.s.pfIct = i => pfOf('ict' + (i + 1));
   // master database: the register is kea.maxload; the workbook is not read here, and a change made in it waits for the admin (sheetReq)
   if (j.master) { const n = v => v == null || v === '' ? null : +v; S.maxSheet = (j.maxsheet || []).map(r => ({ ...r, A: n(r.A), MW: n(r.MW), MVAr: n(r.MVAr), kV: n(r.kV), avg: r.avg === '' || r.avg == null ? '' : +r.avg })); S.maxFile = { ...(j.maxInfo || { none: true }), n: (j.maxload || []).length, master: true }; }
   S.sheetReq = j.sheetReq || [];   // changes made in the workbook, waiting for the admin
