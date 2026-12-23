@@ -24,6 +24,7 @@ import { monthX, loadingRows, ymShift, avgPct, avgMW } from './flowdata.js';
 import { lvToggle, bindLv, applyLv, spanLabel, spanToggle } from './lv.js';
 import { syncPrefs, applyTheme } from './prefs.js';
 import { changePasswordDialog } from './accounts.js';
+import { sheetReqPage } from './sheetreq.js';
 
 const app = $('#app');
 const NAV = [
@@ -35,6 +36,7 @@ const NAV = [
   { id: 'report', label: 'Monthly audit', ic: 'report' },
   { id: 'maxload', label: 'Maximum loading', ic: 'gauge' },
   { id: 'maxsheet', label: 'Max loading register', ic: 'edit' },
+  { id: 'approvals', label: 'Sheet approvals', ic: 'check', badge: () => (S.sheetReq || []).length },
   { id: 'station', label: 'Station load (MSEDCL)', ic: 'bolt' },
   { id: 'downloads', label: 'Downloads', ic: 'download' },
   { id: 'sld', label: 'Energy flow', ic: 'sld' },
@@ -44,7 +46,7 @@ const NAV = [
   { sec: 'System', admin: true },
   { id: 'admin', label: 'Admin', ic: 'cog', admin: true },
 ];
-const PAGES = { home: homePage, entry: entryPage, review: reviewPage, report: reportPage, cards: cardsPage, card: cardPage, settle: settlePage, downloads: downloadsPage, maxload: maxloadPage, maxsheet: maxRegPage, station: stationPage, timing: timingPage, sld: sldPage, interruptions: intrPage, planning: planPage, admin: adminPage };
+const PAGES = { home: homePage, entry: entryPage, review: reviewPage, report: reportPage, cards: cardsPage, card: cardPage, settle: settlePage, downloads: downloadsPage, maxload: maxloadPage, maxsheet: maxRegPage, approvals: sheetReqPage, station: stationPage, timing: timingPage, sld: sldPage, interruptions: intrPage, planning: planPage, admin: adminPage };
 
 // ---------- show password ----------
 function pwEyes(root) {
@@ -216,7 +218,7 @@ function shell() {
   badges();
 }
 const TABS = [{ id: 'home', label: 'Home', ic: 'home' }, { id: 'entry', label: 'Enter', ic: 'edit' }, { id: 'cards', label: 'Reports', ic: 'cards' }, { id: 'downloads', label: 'Downloads', ic: 'download' }, { id: 'more', label: 'More', ic: 'menu' }];
-const TAB_OF = { home: 'home', entry: 'entry', cards: 'cards', card: 'cards', report: 'cards', maxload: 'cards', maxsheet: 'cards', station: 'cards', downloads: 'downloads' };
+const TAB_OF = { home: 'home', entry: 'entry', cards: 'cards', card: 'cards', report: 'cards', maxload: 'cards', maxsheet: 'cards', approvals: 'cards', station: 'cards', downloads: 'downloads' };
 function moreSheet() {
   const close = modal(`<div class="sheet"><div class="grab" aria-hidden="true"></div><h3>All pages</h3><div class="sheet-g">${NAV.filter(n => n.id && (!n.admin || isAdmin())).map(n => `<a href="#/${n.href || n.id}" data-close>${icon(n.ic)}<span>${n.label}</span>${n.badge && n.badge() ? `<b class="soon">${n.badge()}</b>` : ''}</a>`).join('')}</div>
     <div class="sheet-me"><div class="avatar">${esc(S.user.name[0] || '?')}</div><div style="flex:1"><b>${esc(S.user.name)}</b><div class="muted small">${esc(S.user.role)}</div></div><button class="btn sm" id="sh-pw">${icon('lock')} Password</button><button class="btn sm" id="sh-out">${icon('out')} Sign out</button></div></div>`, card => {
@@ -249,7 +251,12 @@ export function top(title, sub, extra = '') {
     <button class="btn ghost sm" id="motion" aria-label="Animations on or off" title="Animations ${document.documentElement.dataset.motion === 'off' ? 'off' : 'on'}" aria-pressed="${document.documentElement.dataset.motion !== 'off'}">${icon('spark')}</button></header>${svcBanner()}`;
 }
 // the deployed data service is older than this site expects: say exactly how to fix it
-function svcBanner() { return jrnBanner() + svcBanner0(); }
+function svcBanner() { return jrnBanner() + svcBanner0() + reqBanner(); }
+// changes made by hand in the maximum-loading sheet: the admin is asked on every page, others are told on the register
+function reqBanner() {
+  const n = (S.sheetReq || []).length, h = location.hash; if (!n || /^#\/approvals/.test(h) || !isAdmin() && !/^#\/max/.test(h)) return '';
+  return `<div class="mx-src warn" role="status">${icon('info')}<span><b>${n} change${n > 1 ? 's' : ''} made in the maximum-loading Google Sheet</b> ${n > 1 ? 'wait' : 'waits'} for ${isAdmin() ? 'your' : "the admin's"} approval. The register keeps its value until then.</span><a class="btn sm" href="#/approvals">${isAdmin() ? 'Review' : 'See'}</a></div>`;
+}
 // changes saved earlier while the portal kept them on this device: the user chooses to send them to the sheet
 function jrnBanner() {
   const n = !store.demo && !store.localOnly && S.jrnErr ? journal.get().length : 0; if (!n) return '';

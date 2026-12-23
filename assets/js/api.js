@@ -144,6 +144,7 @@ async function sb(action, b) {
     case 'resolveFlags': { const j = await rpc('kea_resolve_flags', { p_session: s, p_ids: b.rows, p_status: b.status }); pokeBackup(); return j; }
     case 'saveSettings': { const j = await rpc('kea_save_settings', { p_session: s, p_settings: b.settings || {} }); pokeBackup(); return j; }
     case 'savePlan': { const j = await rpc('kea_save_plan', { p_session: s, p_item: b.item || {} }); pokeBackup(); return j; }
+    case 'sheetDecide': { const j = await rpc('kea_sheet_decide', { p_session: s, p_ids: b.ids || [], p_ok: !!b.ok, p_values: b.values || {} }); pokeBackup(); return j; }
     case 'saveMaxLoad': { const j = await rpc('kea_save_maxload', { p_session: s, p_items: b.items || [], p_replace: !!b.replace }); pokeBackup(); return j; }
   }
   return call(action, b);   // maximum-loading workbook, backup, portal users: the data service

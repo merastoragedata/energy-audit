@@ -26,6 +26,7 @@ The loss limit is 1.5 %. A loss within ±1.5 % is green and needs no correction.
 Where the maximum loading register has no row for an element and month, the page shows the highest daily average from the energy readings: the day with the most MWh in that month, divided by 24 h. Amp and MVAr are worked out at rated kV and the pf setting. These rows carry a notice saying the true maximum is higher. They are never saved and never prefilled into the entry form. A real entry or import replaces them.
 
 ## 39. Where maximum loading comes from
+With the master database connected, the register is `kea.maxload` in Supabase and sections 45 and 64 apply. The rules below apply only while it is not connected.
 1. The workbook *Max Loading Info of ICTs and Lines* on Drive (Script property MAX_FILE_ID). The data service only reads it; the browser reads each element tab's MAX LOADING DETAILS table. It is fetched again only when the file has changed.
 2. A month entered on the portal (Portal_MaxLoading tab) is used where the workbook has no row for that element and month. Where both have it, the workbook is shown and the page counts the months that differ.
 3. Any month still empty shows the highest daily average from the energy readings (section 38).
@@ -48,9 +49,13 @@ Where the maximum loading register has no row for an element and month, the page
 ## 42. Master database (Supabase) and Google Sheet backup
 - Once an admin presses **Connect the master database** (Admin page), the portal reads and writes the Supabase schema `kea` directly: sign-in is one request (`kea_epm_login`) and the data comes from `kea_data`. Saves go to `kea_save`, `kea_save_intr`, `kea_resolve_flags`, `kea_save_settings`, `kea_save_plan` and `kea_save_maxload`.
 - The first press imports everything from the sheet: Form Responses 2, the older MWh Data register, flags, interruptions, settings, outage plan, maximum loading and the user role list.
-- **Sheet → Supabase.** A new Google Form response is copied at once (form trigger `onFormIn`). A hand edit in Form Responses 2 is copied at once (edit trigger `onSheetEdit`). Every hour a full pass (`syncHourly`) checks the whole sheet again.
-- **Supabase → sheet (backup).** Every portal save is put in an outbox. The data service writes it to the sheet within a minute (`syncTick`), and also 0.4 s after each save. A correction still goes into the first row for that date in Form Responses 2, and a new date is appended. Log, flags, interruptions, settings, plan and maximum loading are written to their Portal_ tabs.
-- While a save is waiting in the outbox, a sheet copy of the same row does not overwrite it.
+- **Both ways, directly, no approval:** readings, interruptions, flags, outage plan and settings. (The maximum-loading workbook is different: section 64.)
+- **Sheet → Supabase.** A form response is copied at once (`onFormIn`). A hand edit in Form Responses 2, Portal_Interruptions, Portal_Flags, Portal_OutagePlan or Portal_Settings is copied at once (`onSheetEdit`). Every hour `syncHourly` compares everything again.
+- A readings row is recognised by its **time stamp**, then by its place and date, so sorting the sheet or deleting a row does not move values to another date. A row removed from the sheet is removed from Supabase; the log keeps its values.
+- **Supabase → sheet.** Every portal save is put in an outbox and written to the sheet within a minute (`syncTick`), and also 0.4 s after each save. A correction goes into the first row for that date; a new date is appended.
+- While a portal save is waiting in the outbox, the sheet's copy of the same row or list does not overwrite it.
+- **Mishaps are not copied.** If more than half of the readings are missing from the tab, nothing is deleted in Supabase. If one of the other tabs is emptied in one go, it is written back.
+- `Portal_Log` and `Portal_MaxLoading` are copies, written by the portal only.
 - The sheet link to Supabase uses a key that only the data service holds (Script property SYNC_KEY, made automatically; Supabase keeps only its SHA-256).
 - If Supabase cannot be reached at sign-in, the portal falls back to the data service, as before.
 
@@ -62,11 +67,11 @@ All page modules are fetched in parallel (modulepreload in index.html) instead o
 
 ## 45. Maximum loading in the master database, both ways
 - The workbook *Max Loading Info of ICTs and Lines* (Script property MAX_FILE_ID) is read by the data service into Supabase (table kea.maxsheet). The reader follows the same rules as the portal's .xlsx reader; on the real workbook both give the same 532 monthly rows, value for value.
-- **Workbook → Supabase.** If the workbook is a Google Sheet, a hand edit in an element tab goes to Supabase at once (trigger onMaxEdit). Either way, every hour the file is read again when it has changed.
+- **Workbook → Supabase.** If the workbook is a Google Sheet, a hand edit in an element tab is noticed at once (trigger onMaxEdit) and waits for the admin (section 64). Either way, every hour the file is read again when it has changed.
 - **Portal → workbook.** A month entered on the portal is saved in Supabase (kea.maxload), copied to the Portal_MaxLoading tab, and written into the element's tab of the workbook, in that month's row. An empty month row is filled in place; a new month gets a new row in date order, with the formatting and formulas of the row next to it. Only Month, Amp, MW, Date, Time, C MVAr, C Voltage and Average are written, and never into a cell that holds a formula. A blank portal field leaves the workbook's value as it is.
 - While a portal month is waiting to be written, a read of the workbook does not overwrite it in Supabase.
 - **An .xlsx cannot be written by Apps Script.** It is read through a temporary Google Sheet copy, deleted at once. Admin → *Make it a Google Sheet* makes a Google Sheet copy beside the .xlsx and links the copy; the .xlsx is left unchanged as the archive. Enter later months in the Google Sheet or on the portal.
-- Where the workbook and a portal entry differ for the same month, the workbook is shown and the page says so (section 39).
+- The register shown is the master's; the workbook reaches it only through an approval.
 
 ## 46. Portal preferences, theme and automatic sending
 Readings saved on a device while the connection was down are sent automatically at start-up; a banner shows only if that fails. Light is the default theme; each user can switch to dark with the moon button. The theme, motion setting, report tab, report view options and every graph series a user hides or shows are kept per user in the database (kea.prefs), so they follow the user to any browser or phone.
@@ -125,7 +130,7 @@ Loss stays in the tables and checks; the graphs show load analytics instead.
 The page **Max loading register** (`#/maxsheet`, `maxreg.js`) shows the register as a table, not as a copy of the sheet.
 - **One month, all elements** or **one element, all months**. The entry columns are Amp, MW, MVAr, kV, Date and Time, as in the workbook. Beside them the portal works out MVA, the loading as % of the rating, the energy audit's average MW, the busiest and the lightest day (24-hour averages from the readings), the load factor and the checks.
 - **Edit** (Admin or Engineer) turns the entry cells into boxes that are typed into directly. Enter or ↓ moves down, ↑ up, Esc restores the saved value. Dates: `17`, `17-11-2026` or `17-Nov-2026`; time `19:00`, `1900` or `19`. The analysis and the checks follow as you type. A changed cell is marked; nothing is written until **Save**, which lists every change first.
-- Save uses `saveMaxLoad`, the same path as the monthly form: the values go into the workbook's own row for the month (formats and formulas stay; a new month gets a row formatted like its neighbour) and into the master database. A hand edit in the workbook reaches the portal by the edit trigger, as before.
+- Save uses `saveMaxLoad`, the same path as the monthly form: the values go into the workbook's own row for the month (formats and formulas stay; a new month gets a row formatted like its neighbour) and into the master database. A hand edit in the workbook reaches the register after the admin's approval (section 64).
 - **Checks on the same page**, in a panel beside the table (above it on smaller screens). Each check only points. Where a value can be worked out, the check offers it; pressing it puts the value in the box, and it is written only on Save.
 
 ### Checks for the maximum and the minimum
@@ -168,3 +173,12 @@ Where a graph has more than one series, only one is labelled: the MW (or the mai
 - **Financial-year tables** print at most three years side by side; more years go in further tables.
 - **Station consumption report** (Downloads): the MSEDCL station-supply meter for a month, as PDF and Excel: total kWh, average kW, highest and lowest day, each reading, and up to 24 months. A reading that does not fit is listed but left out of the totals, as on the Station load page.
 - **Tables** have a tinted header, tinted group rows, soft column and row lines and light alternate rows, in both themes.
+
+## 64. Sheet approvals: changes made in the maximum-loading workbook
+- A change made by hand in the workbook is compared with what the workbook held before and with the register. If it differs from the register it becomes a request (`kea.sheetreq`). Every page and report keeps the register's value until an **Admin** decides on **Sheet approvals** (`#/approvals`, `sheetreq.js`). The admin sees a banner on every page.
+- Each request shows the register's value, the sheet's value and an **Accept as** box, with the register's checks (section 58) run on the new values. Where a check can work out a better value it is offered as a button. In a changed month a correction is offered only for the cells changed in the sheet: if MW was changed and the amps disagree, the MW that fits the amps is offered.
+- Nothing is corrected by itself. **Accept** takes the sheet's value. **Accept corrected** saves the admin's value and writes it back into the workbook. **Refuse** puts the register's value back into the workbook.
+- If the portal changed the same value after the sheet did, the portal's value stays and the admin is told.
+- A change undone in the sheet closes its request. The average, where it is a formula, follows the workbook without approval.
+- Connecting the master database, or **Import the sheet again**, takes the workbook as it stands, without approval.
+- The workbook has no minimum columns. The minimum on the portal is worked out from the readings.

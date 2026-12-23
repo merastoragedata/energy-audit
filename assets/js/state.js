@@ -42,8 +42,9 @@ export async function load(j0) {
   S.picks = {}; for (const r of rowsOf(j.settings)) if (/^pick\.\d{4}-\d{2}-\d{2}$/.test(r.Key) && r.Value) S.picks[r.Key.slice(5)] = +r.Value;
   try { Object.assign(S.picks, JSON.parse(localStorage.getItem('kea.picks') || '{}')); } catch { }
   S.audit = new Audit(S.rows, { settings: S.settings, interruptions: S.intr, picks: S.picks });
-  // master database: the workbook's rows come with the data (Supabase table kea.maxsheet), so the file is not downloaded
-  if (j.master && j.maxInfo) { const n = v => v == null || v === '' ? null : +v; S.maxSheet = (j.maxsheet || []).map(r => ({ ...r, A: n(r.A), MW: n(r.MW), MVAr: n(r.MVAr), kV: n(r.kV), avg: r.avg === '' || r.avg == null ? '' : +r.avg })); S.maxFile = { ...j.maxInfo, n: S.maxSheet.length, master: true }; }
+  // master database: the register is kea.maxload; the workbook is not read here, and a change made in it waits for the admin (sheetReq)
+  if (j.master) { const n = v => v == null || v === '' ? null : +v; S.maxSheet = (j.maxsheet || []).map(r => ({ ...r, A: n(r.A), MW: n(r.MW), MVAr: n(r.MVAr), kV: n(r.kV), avg: r.avg === '' || r.avg == null ? '' : +r.avg })); S.maxFile = { ...(j.maxInfo || { none: true }), n: (j.maxload || []).length, master: true }; }
+  S.sheetReq = j.sheetReq || [];   // changes made in the workbook, waiting for the admin
   if (S.maxSrc !== 'demo' && S.maxSrc !== 'imported') { if (!S.maxSheet) try { const c = JSON.parse(localStorage.getItem('kea.maxfile') || 'null'); if (c && c.rows) { S.maxSheet = c.rows; S.maxFile = { name: c.name, modified: c.modified, cached: true }; } } catch { } mergeMax(); }
   return S;
 }
@@ -69,7 +70,7 @@ export function derivedMax(a, have) {
   return out;
 }
 
-/** The register shown: the workbook (on Drive) first; a portal entry fills a month the workbook does not have,
+/** The register shown. Master database: kea.maxload alone. Without it: the workbook (on Drive) first; a portal entry fills a month the workbook does not have,
  *  and where both have it the workbook wins and the portal value is kept as .alt; the readings fill the rest. */
 export function mergeMax() {
   const sheet = (S.maxSheet || []).map(r => ({ ...r, src: 'sheet' })), key = r => r.el + '|' + r.ym, at = new Map(sheet.map(r => [key(r), r]));

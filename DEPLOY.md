@@ -48,7 +48,9 @@ To update the code later: **Deploy → Manage deployments → Edit → Version: 
 After deploying a version that has the sync code:
 1. In the Apps Script editor, run `testSheet` once and allow the permissions Google asks for (Drive, triggers, external requests).
 2. On the portal, sign in as an admin and open **Admin → Master database and Google Sheet backup → Connect the master database**. This imports the sheet and installs the triggers. `SYNC_KEY` is created by itself; do not copy it anywhere.
-3. From then on the portal works from Supabase and the sheet is the backup (see AUDIT-LOGIC section 42).
+3. From then on the portal works from Supabase, and Supabase and the sheets are kept the same both ways (AUDIT-LOGIC section 42). Changes typed into the maximum-loading workbook wait for the admin on **Sheet approvals** (section 64). The workbook must be a Google Sheet: an .xlsx can be read but not written.
+
+The SQL for this is in `supabase/kea_sheet_approval.sql`.
 
 ### Trial before writing to the live tab
 

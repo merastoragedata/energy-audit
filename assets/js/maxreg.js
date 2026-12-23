@@ -13,7 +13,7 @@ import { top, reload } from './app.js';
 import { checks, rowAt, loadPct, mvaOf, rating, auditAvg, dayStats, months, tone, n1, PAIRS } from './maxload.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const ymL = ym => `${MON[+ym.slice(5) - 1]} ${ym.slice(0, 4)}`;
+export const ymL = ym => `${MON[+ym.slice(5) - 1]} ${ym.slice(0, 4)}`;
 const ok = v => v != null && v !== '' && Number.isFinite(+v);
 const f = (v, dp = 0) => ok(v) ? (+v).toFixed(dp) : '–';
 const pad = n => String(n).padStart(2, '0');
@@ -21,7 +21,7 @@ const ymAdd = (ym, k) => { const d = new Date(+ym.slice(0, 4), +ym.slice(5) - 1 
 const nowYM = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
 const EL = Object.fromEntries(MAXEL.map(e => [e.id, e]));
 const dShort = d => d ? `${d.slice(8)}-${MON[+d.slice(5, 7) - 1]}` : '';
-const FIELDS = [
+export const FIELDS = [
   { k: 'A', h: 'Amp', u: 'A', dp: 0 }, { k: 'MW', h: 'MW', u: 'MW', dp: 1 }, { k: 'MVAr', h: 'MVAr', u: 'MVAr', dp: 1 },
   { k: 'kV', h: 'kV', u: 'kV', dp: 0 }, { k: 'date', h: 'Date', u: '' }, { k: 'time', h: 'Time', u: '' }];
 const KEYS = FIELDS.map(x => x.k);
@@ -40,7 +40,7 @@ function orig(el, ym, k) {
 const text = (el, ym, k) => { const d = R.dirty[key(el, ym)]; return d && k in d ? d[k] : orig(el, ym, k); };
 
 /** A typed value: numbers as numbers; a date as dd-mm-yyyy, dd-Mmm-yyyy, yyyy-mm-dd or just the day; a time as hh:mm, hhmm or hh. */
-function parse(k, s, ym) {
+export function parse(k, s, ym) {
   s = String(s ?? '').trim(); if (s === '') return { v: k === 'date' || k === 'time' ? '' : null };
   if (k === 'date') {
     const last = new Date(+ym.slice(0, 4), +ym.slice(5), 0).getDate();
@@ -96,7 +96,7 @@ function fieldTds(e, ym, x) {
 
 const HEAD = (first) => `<thead><tr><th class="mr-h0">${first}</th>${FIELDS.map(F => `<th class="mr-hf">${F.h}</th>`).join('')}
   <th title="From MW and MVAr">MVA</th><th title="Of the rating: 501 MVA for an ICT, the conductor's amps for a line">Loading</th><th title="The month's average from the energy readings">Avg MW</th><th title="The day with the highest 24-hour average (energy readings)">Busiest day</th><th title="The day with the lowest 24-hour average">Lightest day</th><th title="Average ÷ maximum">LF</th><th>Checks</th></tr>
-  <tr class="mr-sub"><th></th><th colspan="6">${R.edit ? 'Typed into directly · Enter moves down' : 'Register (the workbook)'}</th><th colspan="7">Worked out by the portal</th></tr></thead>`;
+  <tr class="mr-sub"><th></th><th colspan="6">${R.edit ? 'Typed into directly · Enter moves down' : 'Register'}</th><th colspan="7">Worked out by the portal</th></tr></thead>`;
 
 function rowHtml(e, ym, label) {
   const x = cells(e, ym);
@@ -185,13 +185,13 @@ export function maxRegPage(main, arg) {
     ${view === 'month' ? `<div class="mr-pick"><button class="btn ghost sm" data-step="1" aria-label="Previous month"${mlist.indexOf(ym) >= mlist.length - 1 ? ' disabled' : ''}>‹</button><select id="mrMonth" aria-label="Month">${mlist.map(m => `<option value="${m}"${m === ym ? ' selected' : ''}>${ymLong(m)}${ms.includes(m) ? '' : ' (new)'}</option>`).join('')}</select><button class="btn ghost sm" data-step="-1" aria-label="Next month"${mlist.indexOf(ym) <= 0 ? ' disabled' : ''}>›</button></div>`
       : `<div class="mr-chips" role="tablist" aria-label="Element">${MAXEL.map(x => `<a role="tab" href="#/maxsheet/e/${x.id}" aria-selected="${x === e}" class="chip">${esc(x.short)}</a>`).join('')}</div>`}
   </section>
-  ${R.edit ? `<div class="alert mr-ed" role="status">${icon('edit')}<div><b>Edit mode.</b> Type into the boxes; Enter or ↓ moves down, ↑ up, Esc puts the saved value back. Dates: 17, 17-11-2026 or 17-Nov-2026; time: 19:00 or 19. The analysis and checks follow as you type. Save writes the changed months into the workbook's own rows, keeping its formats and formulas.</div></div>` : ''}
+  ${R.edit ? `<div class="alert mr-ed" role="status">${icon('edit')}<div><b>Edit mode.</b> Type into the boxes; Enter or ↓ moves down, ↑ up, Esc puts the saved value back. Dates: 17, 17-11-2026 or 17-Nov-2026; time: 19:00 or 19. The analysis and checks follow as you type. Save writes the changed months into the master database and the workbook's own rows, keeping its formats and formulas.</div></div>` : ''}
   <div class="mr-ks">${kpis(view, ym, e)}</div>
   ${view === 'el' ? trend(e) : ''}
   <div class="mr-lay"><section class="card mr-gc"><div class="mr-wrap" id="mrWrap">${view === 'month' ? monthTable(ym) : elTable(e)}</div>
     <p class="small muted mr-foot">${S.maxFile?.name ? `Register: <b>${esc(S.maxFile.name)}</b>${S.maxFile.modified ? ' · changed ' + esc(fmtDate(String(S.maxFile.modified).slice(0, 10))) : ''}. ` : ''}Avg MW, busiest and lightest day come from the daily meter readings (MWh over 24 hours); MVA and loading from the register's MW, MVAr and amps.</p></section>
     <aside class="card mr-cks" id="mrChecks" aria-live="polite"></aside></div>
-  <div class="mr-save" id="mrSave" ${R.edit && nd ? '' : 'hidden'}><span id="mrN"></span><span class="sp"></span><button class="btn ghost sm" id="mrDrop">${icon('undo')} Discard</button><button class="btn pri" id="mrGo">${icon('save')} Save to the sheet</button></div>`;
+  <div class="mr-save" id="mrSave" ${R.edit && nd ? '' : 'hidden'}><span id="mrN"></span><span class="sp"></span><button class="btn ghost sm" id="mrDrop">${icon('undo')} Discard</button><button class="btn pri" id="mrGo">${icon('save')} Save</button></div>`;
   document.body.dataset.page = 'maxsheet';
   const title = view === 'month' ? ymL(ym) : e.short;
   const paint = () => { lastChecks = gather(list); $('#mrChecks').innerHTML = checksPanel(lastChecks, title);
@@ -256,7 +256,7 @@ function saveAll(main, arg) {
   modal(`<h3>${icon('save')} Save ${rows.length} change${rows.length > 1 ? 's' : ''} to the register?</h3>
     <div class="scroll"><table class="tbl"><thead><tr><th class="l">Element</th><th class="l">Month</th><th class="l">Field</th><th>Now</th><th>New</th></tr></thead><tbody>
     ${rows.map(z => `<tr><td class="l">${esc(z.e.short)}</td><td class="l">${ymL(z.ym)}</td><td class="l">${z.h}</td><td class="num">${esc(z.from || '–')}</td><td class="num"><b>${esc(z.to || '–')}</b></td></tr>`).join('')}</tbody></table></div>
-    <p class="small muted">The values go into the workbook's row for each month (its formats and formulas stay) and the master database. The change log records who saved them.</p>
+    <p class="small muted">The values go into the master database and the workbook's row for each month (its formats and formulas stay). The change log records who saved them.</p>
     <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" data-close>Cancel</button><button class="btn pri" id="mrOk">${icon('save')} Save</button></div>`, (card, close) => {
     $('#mrOk', card).onclick = async () => { const b = $('#mrOk', card); b.disabled = true; b.textContent = 'Saving…';
       try { const j = await api.run('saveMaxLoad', { items }); if (j && j.ok === false) throw new Error(j.error);
