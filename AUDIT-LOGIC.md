@@ -135,7 +135,7 @@ The page **Max loading register** (`#/maxsheet`, `maxreg.js`) shows the register
 
 ### Checks for the maximum and the minimum
 - (Section 65 adds the pair, bus and substation checks.)
-- The amps must agree with MW, MVAr and kV (√3·kV·A against √(MW²+MVAr²), 10 % / 25 %). The check offers the amps that fit.
+- The amps must agree with MW, MVAr and kV (√3·kV·A against √(MW²+MVAr²), within 5 %; above 15 % it is marked to correct). The check offers the amps that fit.
 - The voltage must be possible for the element; a likely meant value is offered (for example 4000 → 400).
 - The date must fall in the month and must not be still to come. The time must be a time of day.
 - **The maximum can never be below a daily average.** If the busiest day of the month (MWh ÷ 24 h) is above the maximum MW, the entry or that day's readings are wrong.
@@ -194,11 +194,11 @@ The maximum-loading Google Sheet is the only source of the maxima. No scans or l
 - A bus is judged only when every element in service that month is entered.
 
 **Equipment**
-- √3 × kV × A must equal √(MW² + MVAr²): 10 % look at, 25 % correct. The correction offered is the bus voltage of that hour if that settles it. Otherwise it is the MW or the amps, whichever is further from the pair (or from the element's own record). If that cannot be told, nothing is offered.
+- √3 × kV × A must equal √(MW² + MVAr²) within **5 %**: above that look at, above 15 % correct. A blank Amp, MW or kV is reported, because the check cannot then be made. The correction offered is the bus voltage of that hour if that settles it. Otherwise it is the MW or the amps, whichever is further from the pair (or from the element's own record). If that cannot be told, or the pair shows the same amps and MW at that hour, nothing is offered.
 - The maximum must be above the energy audit's average, its busiest day, and the average written in the register.
 
 **Pairs** (ICTs, Girawali, Lonikand, Jeur)
-- ICTs within 5 %. Line circuits within 6 % at the same hour and 15 % at different hours, after allowing for the share each carried by energy in the month.
+- At the same hour MW and Amp of a pair agree within **5 %**. ICTs within 5 % at any hour. Line circuits within 15 % when their maxima are at different hours, because the load itself has changed between them. For MW this is after allowing for the share each carried by energy in the month.
 - A jump against the element's own record is not reported when its pair moved with it and the amps agree.
 
 Ratings follow the sheet's All-Time Max tab: ICT 501 MVA, 400 kV lines 1672 A, 220 kV lines 737 A (Admin → settings can change them).
@@ -207,6 +207,6 @@ Ratings follow the sheet's All-Time Max tab: ICT 501 MVA, 400 kV lines 1672 A, 2
 - **MVA** is √(MW² + MVAr²) everywhere. ICT loading is on MVA. Line loading is on amps, which already carry the MVAr.
 - **Several elements in the same hour** (ICT N-1, bus check): MW and MVAr are added apart and then combined. At different hours the MVA values are added, which is the upper limit.
 - **Average loading.** The energy meters give no MVAr. The average MW is turned into MVA or amps with the element's own power factor: the middle value of its last 12 register entries. The power factor setting is used only where the register has fewer than three entries with MVAr.
-- **Pairs.** At the same hour the two carry nearly the same MVAr, normally within 3 on this register. More than 15 MVAr apart is reported. The doubtful one is named where its own amps, kV and MW fit the other's MVAr better.
+- **Pairs.** At the same hour the two carry nearly the same MVAr, normally within 3 on this register. More than 5 % of the MVA apart is reported (at least 5 MVAr, at most 15). The doubtful one is named where its own amps, kV and MW fit the other's MVAr better.
 - **400 kV bus.** The bus limit is applied to MVA as well as MW. On the 220 kV side it is applied to MW only, because the register has the ICT MVAr on the HV side and the ICT itself uses some of it.
 - **MVAr not entered** is reported. The pair's value at the same hour is offered, or else what the amps and kV leave after the MW.
