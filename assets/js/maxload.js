@@ -125,24 +125,23 @@ const mvaSum = v => Math.hypot(v.reduce((s, r) => s + r.MW, 0), v.reduce((s, r) 
 function oddOne(e, r, ym) {
   const t = e.twin && at(e.twin, ym);
   let a = null, w = null;
-  if (has(t) && ok(t.A) && Math.abs(viErr(t) ?? 1) < TOL) { a = t.A; w = t.MW; }
-  else { const p = S.maxload.filter(x => x.el === e.id && x.ym !== ym && x.ym >= ymAdd(ym, -12) && x.ym <= ymAdd(ym, 12) && ok(x.MW) && ok(x.A) && Math.abs(viErr(x) ?? 1) < TOL); if (p.length >= 3) { a = med(p.map(x => x.A)); w = med(p.map(x => x.MW)); } }
+  if (has(t) && ok(t.A) && Math.abs(viErr(t) ?? 1) < TOL) { a = t.A; w = mvaOf(t); }
+  else { const p = S.maxload.filter(x => x.el === e.id && x.ym !== ym && x.ym >= ymAdd(ym, -12) && x.ym <= ymAdd(ym, 12) && ok(x.MW) && ok(x.A) && Math.abs(viErr(x) ?? 1) < TOL); if (p.length >= 3) { a = med(p.map(x => x.A)); w = med(p.map(mvaOf)); } }
   if (!(a > 0 && w > 0 && r.A > 0 && r.MW > 0)) return null;
-  const da = Math.abs(Math.log(r.A / a)), dw = Math.abs(Math.log(r.MW / w)); return Math.abs(da - dw) < 0.04 ? '?' : dw > da ? 'MW' : 'A';
+  const da = Math.abs(Math.log(r.A / a)), dw = Math.abs(Math.log(mvaOf(r) / w)); return Math.abs(da - dw) < 0.04 ? '?' : dw > da ? 'MW' : 'A';
 }
 /** Share of a pair by energy: this element's average MW over its twin's, from the month's meter readings. */
 function pairShare(e, ym) { const a = auditAvg(e, ym), b = e.twin && auditAvg(EL[e.twin], ym); return a && b && a.days >= 10 && a.days === b.days && b.mw > 10 && a.mw > 10 ? a.mw / b.mw : null; }
 /** Kirchhoff's current law with maxima. At any hour, what one element carries is shared by the rest of its bus, so its maximum
  *  can never be more than the maxima of all the others added together, whatever hours they fall in. */
 function busChecks(e, r, ym) {
-  const out = [];
+  const out = [], S1 = mvaOf(r);
   for (const kv of [400, 220]) {
     if (!BUS[kv].includes(e.id)) continue; const B = busRows(kv, ym); if (!B) continue;
-    const rest = B.filter(z => z.id !== e.id).reduce((s, z) => s + z.r.MW, 0);
-    if (r.MW > rest * 1.02 + 2) out.push({ lv: 'bad', t: `${kv} kV bus: ${f(r.MW)} MW here is more than the maxima of every other element on the bus together (${f(rest)} MW). What enters a bus must leave it: this MW is too high, or another is too low.` });
-    else if (kv === 400 && mvaOf(r) > B.filter(z => z.id !== e.id).reduce((s, z) => s + mvaOf(z.r), 0) * 1.02 + 2) out.push({ lv: 'bad', t: `400 kV bus: ${f(mvaOf(r))} MVA here (with ${f(r.MVAr, 1)} MVAr) is more than the MVA of every other element on the bus together. Check the MVAr.` });
-    else if (e.kind === 'ict') { const t = at(e.twin, ym), L = B.filter(z => z.e.kind !== 'ict'), sum = L.reduce((s, z) => s + z.r.MW, 0);
-      if (L.length && sameHour(r, t) && has(t) && r.MW + t.MW > sum * 1.02 + 2) out.push({ lv: L.length < BUS[kv].length - 2 ? 'warn' : 'bad', t: `${kv} kV bus: the two ICTs carried ${f(r.MW + t.MW)} MW in the same hour, but the maxima of all ${kv} kV lines add up to only ${f(sum)} MW. A line's maximum is too low, or a line in service then is not in the register.` }); }
+    const rest = B.filter(z => z.id !== e.id).reduce((s, z) => s + mvaOf(z.r), 0);
+    if (S1 > rest * (1 + TOL) + 2) out.push({ lv: 'bad', t: `${kv} kV bus: ${f(S1)} MVA here is more than the maxima of every other element on the bus together (${f(rest)} MVA). What enters a bus must leave it: this load is too high, or another is too low.` });
+    else if (e.kind === 'ict') { const t = at(e.twin, ym), L = B.filter(z => z.e.kind !== 'ict'), sum = L.reduce((s, z) => s + mvaOf(z.r), 0);
+      if (L.length && has(t) && sameHour(r, t) && mvaSum([r, t]) > sum * (1 + TOL) + 2) out.push({ lv: L.length < BUS[kv].length - 2 ? 'warn' : 'bad', t: `${kv} kV bus: the two ICTs carried ${f(mvaSum([r, t]))} MVA in the same hour, but the maxima of all ${kv} kV lines add up to only ${f(sum)} MVA. A line's maximum is too low, or a line in service then is not in the register.` }); }
   }
   return out;
 }
@@ -153,10 +152,9 @@ export function stationCheck(ym) {
   for (const kv of [400, 220]) {
     const B = busRows(kv, ym), nm = `${kv} kV bus`;
     if (!B || !both) { const miss = BUS[kv].filter(id => !has(at(id, ym))).map(id => EL[id].short); add('Substation', nm, '–', '–', '', miss.length ? 'Not entered: ' + miss.join(', ') : ''); continue; }
-    const L = B.filter(z => z.e.kind !== 'ict'), sum = L.reduce((s, z) => s + z.r.MW, 0), I = a.MW + b.MW, big = B.map(z => ({ z, rest: B.reduce((s, y) => y === z ? s : s + y.r.MW, 0) })).find(x => x.z.r.MW > x.rest * 1.02 + 2);
-    const over_ = same && I > sum * 1.02 + 2;
-    const IS = same ? mvaSum([a, b]) : mvaOf(a) + mvaOf(b), LS = L.reduce((s, z) => s + mvaOf(z.r), 0);   // in MVA on the 400 kV side, where the ICT MVAr is read; the 220 kV side differs by the ICT's own MVAr, so MW there
-    add('Substation', nm, kv === 400 ? `ICTs ${f(I)} MW, ${f(IS)} MVA` : `ICTs ${f(I)} MW`, kv === 400 ? `lines ≤ ${f(sum)} MW, ${f(LS)} MVA` : `lines ≤ ${f(sum)} MW`, big ? 'bad' : over_ ? L.length < BUS[kv].length - 2 ? 'warn' : 'bad' : 'good', big ? `${big.z.e.short} alone exceeds all the others` : over_ ? 'The ICTs carried more than all the lines can account for' : `Lines can carry what the ICTs ${kv === 400 ? 'took' : 'gave'}${same ? ' in that hour' : ' (the two ICT maxima are at different hours)'}`);
+    const L = B.filter(z => z.e.kind !== 'ict'), sum = L.reduce((s, z) => s + mvaOf(z.r), 0), I = same ? mvaSum([a, b]) : mvaOf(a) + mvaOf(b), big = B.map(z => ({ z, rest: B.reduce((s, y) => y === z ? s : s + mvaOf(y.r), 0) })).find(x => mvaOf(x.z.r) > x.rest * (1 + TOL) + 2);
+    const over_ = same && I > sum * (1 + TOL) + 2;
+    add('Substation', nm, `ICTs ${f(I)} MVA`, `lines ≤ ${f(sum)} MVA`, big ? 'bad' : over_ ? L.length < BUS[kv].length - 2 ? 'warn' : 'bad' : 'good', big ? `${big.z.e.short} alone exceeds all the others` : over_ ? 'The ICTs carried more than all the lines can account for' : `Lines can carry what the ICTs ${kv === 400 ? 'took' : 'gave'}${same ? ' in that hour' : ' (the two ICT maxima are at different hours)'}`);
   }
   for (const kv of [400, 220]) {
     const el = rows.filter(z => z.e.kv === kv && ok(z.r.kV)), t = el.filter(z => busKv(z.e, z.r, ym)), off = t.map(z => ({ z, b: kvOk(z.e, z.r.kV) ? kvOff(z.e, z.r, ym) : busKv(z.e, z.r, ym) })).filter(x => x.b);
@@ -170,14 +168,14 @@ export function stationCheck(ym) {
   add('Equipment', 'Maximum above daily averages', en.length ? `${en.length - offE.length} of ${en.length} agree` : '–', 'energy audit', !en.length ? '' : offE.length ? 'bad' : 'good', offE.length ? offE.map(x => `${x.z.e.short} ${f(x.z.r.MW)} MW, day average ${f(x.ds.hi.mw)}`).join('; ') : en.length ? '' : 'No meter readings for this month');
   for (const [p, q, name] of PAIRS) { const x = at(p, ym), y = at(q, ym), E = EL[p]; if (!has(x) && !has(y)) continue;
     if (!has(x) || !has(y)) { add('Pairs', name, '–', '–', 'warn', `${EL[has(x) ? q : p].short} not entered`); continue; }
-    const c = pairDiff(E, x, y, ym); const mq = mvarOff(E, x, ym), da = c.same && ok(x.A) && ok(y.A) ? Math.abs(x.A - y.A) / Math.max(x.A, y.A) : 0;
-    add('Pairs', name, `${f(x.MW)} / ${f(y.MW)} MW, ${f(x.MVAr, 1)} / ${f(y.MVAr, 1)} MVAr`, `within ${f(100 * c.lim)} %${c.same ? `, ${f(qLim(x, y))} MVAr` : ''}`, c.d > c.lim || mq || da > TOL ? 'warn' : 'good', `${da > TOL ? `Amps ${f(x.A)} / ${f(y.A)}, ${f(100 * da)} % apart; ` : ''}${mq ? `MVAr ${f(Math.abs(x.MVAr - y.MVAr), 1)} apart${mq.mine == null ? '' : `: ${EL[mq.mine ? p : q].short} is the doubtful one`}; ` : ''}MW ${f(100 * c.d, 1)} % apart${c.q ? ', after their share by energy' : ''}; ${c.same ? 'same hour' : 'different hours'}`); }
+    const c = pairDiff(E, x, y, ym); const da = c.same && ok(x.A) && ok(y.A) ? Math.abs(x.A - y.A) / Math.max(x.A, y.A) : 0;
+    add('Pairs', name, `${f(mvaOf(x))} / ${f(mvaOf(y))} MVA`, `within ${f(100 * c.lim)} %`, c.d > c.lim || da > TOL ? 'warn' : 'good', `${da > TOL ? `Amps ${f(x.A)} / ${f(y.A)}, ${f(100 * da)} % apart; ` : ''}MVA ${f(100 * c.d, 1)} % apart${c.q ? ', after their share by energy' : ''}; ${c.same ? 'same hour' : 'different hours'}`); }
   return R;
 }
 /** How far apart the maxima of a pair are, allowing for the share each carried by energy (one circuit out for some days, unequal lengths). */
 function pairDiff(e, r, t, ym) {
-  const q = e.kind === 'ict' ? null : pairShare(e, ym), y = t.MW * (q || 1), same = sameHour(r, t);
-  const plain = Math.abs(r.MW - t.MW) / Math.max(r.MW, t.MW), sh = Math.abs(r.MW - y) / Math.max(r.MW, y), use = q && sh < plain;
+  const q = e.kind === 'ict' ? null : pairShare(e, ym), S1 = mvaOf(r), S2 = mvaOf(t), y = S2 * (q || 1), same = sameHour(r, t);   // MW and MVAr as one: the MVA
+  const plain = Math.abs(S1 - S2) / Math.max(S1, S2), sh = Math.abs(S1 - y) / Math.max(S1, y), use = q && sh < plain;
   return { d: use ? sh : plain, q: use ? q : null, same, lim: e.kind === 'ict' || same ? TOL : 0.15 };
 }
 export function stationHtml(ym) {
@@ -198,8 +196,7 @@ export function checks(e, r, ym) {
     out.push({ lv: 'warn', t: `MVAr not entered, so the MVA${e.kind === 'ict' ? ' and the loading are' : ' is'} too low${q != null ? `. ${tq != null ? `${EL[e.twin].short} had ${f(q, 1)} MVAr at the same hour` : `The amps and kV leave about ${f(q)} MVAr`}` : ''}`, fix: q != null ? { MVAr: +q.toFixed(1) } : null }); }
   const gone = [['A', 'Amp'], ['MW', 'MW'], ['kV', 'Voltage']].filter(([k]) => !ok(r[k])).map(x => x[1]);
   if (gone.length) out.push({ lv: 'warn', t: `${gone.join(' and ')} not entered, so amps, kV, MW and MVAr cannot be checked against each other` });
-  const mo = mvarOff(e, r, ym);
-  if (mo && mo.mine !== false) out.push({ lv: 'warn', t: `${f(r.MVAr, 1)} MVAr against ${f(mo.t.MVAr, 1)} MVAr on ${EL[e.twin].short} at the same hour, with nearly the same MW. The pair shares MVAr as it shares MW${mo.mine ? '; the amps, kV and MW here fit that value better' : ''}.`, fix: mo.mine ? { MVAr: mo.t.MVAr } : null });
+  const mo = mvarOff(e, r, ym);   // only to work out a correction when the MVA does not fit the amps
   if (ok(r.kV) && !kvOk(e, r.kV)) { const g = [bk ? bk.kV : NaN, r.kV - 600, r.kV / 10, r.kV - 100].find(x => kvOk(e, x)); out.push({ lv: 'bad', t: `Voltage ${f(r.kV)} kV is not possible on a ${e.kv} kV ${e.kind === 'ict' ? 'ICT (HV side)' : 'line'}${g ? `; ${f(g)} kV is likely meant` : ''}`, fix: g ? { kV: +g.toFixed(0) } : null }); }
   else if (ok(r.A) && ok(r.kV) && ok(S_) && S_ > 5) {
     const calc = SQ3 * r.kV * r.A / 1000, d = (calc - S_) / S_, Aexp = S_ * 1000 / (SQ3 * r.kV);
@@ -207,7 +204,7 @@ export function checks(e, r, ym) {
     if (Math.abs(d) > TOL) { const c = out[out.length - 1];   // three ways to be wrong: the voltage, the MW or the amps
       if (bk && Math.abs(viErr(r, bk.kV)) < 0.03) { c.fix = { kV: Math.round(bk.kV) }; c.t += `. With the bus voltage of that hour, ${f(bk.kV)} kV (${bk.names}), they agree`; }
       else if (mo?.mine && Math.abs(viErr({ ...r, MVAr: mo.t.MVAr })) < 0.03) { c.fix = { MVAr: mo.t.MVAr }; c.t += `. With ${EL[e.twin].short}'s ${f(mo.t.MVAr, 1)} MVAr they agree`; }
-      else if (sameHour(r, qt) && has(qt) && ok(qt.A) && Math.abs(r.A - qt.A) <= TOL * r.A && Math.abs(r.MW - qt.MW) <= TOL * r.MW) { c.fix = null; c.t += `. ${EL[e.twin].short} shows the same amps and MW at that hour, so this is not a typing error in one of them: check the kV, the MVAr and the panel meters`; }
+      else if (sameHour(r, qt) && has(qt) && ok(qt.A) && Math.abs(r.A - qt.A) <= TOL * r.A && Math.abs(S_ - mvaOf(qt)) <= TOL * S_) { c.fix = null; c.t += `. ${EL[e.twin].short} shows the same amps and MVA at that hour, so this is not a typing error in one of them: check the kV, the MVAr and the panel meters`; }
       else if (oddOne(e, r, ym) === '?') { c.fix = null; c.t += '. Either could be wrong: read both again'; }
       else if (oddOne(e, r, ym) === 'MW') { const s = SQ3 * r.kV * r.A / 1000, mw = Math.sqrt(Math.max(0, s * s - (r.MVAr || 0) ** 2)); if (mw > 0) { c.fix = { MW: +mw.toFixed(1) }; c.t += `. The amps fit ${e.twin && has(at(e.twin, ym)) ? EL[e.twin].short : 'its own record'} better than the MW does; about ${f(mw)} MW fits the amps`; } } }
   }
@@ -245,8 +242,8 @@ export function checks(e, r, ym) {
   if (e.twin) { const t = at(e.twin, ym), T = EL[e.twin];
     if (t && ok(t.MW) && ok(r.MW) && Math.max(r.MW, t.MW) > 20) {
       const { d, same, lim, q } = pairDiff(e, r, t, ym);
-      if (d > lim) out.push({ lv: 'warn', t: `${T.name} peaked at ${f(t.MW)} MW against ${f(r.MW)} MW here (${f(100 * d)} % apart). The pair runs in parallel and shares load ${e.kind === 'ict' ? 'almost equally (within about 2 % on this register)' : 'nearly equally'}${q ? `; the month's energy gives this one ${f(100 * q)} % of its twin` : ''}${same ? '. Both are at the same hour' : '; the two maxima are at different times, which explains part of it'}` });
-      else if (ok(r.A) && ok(t.A) && same && Math.abs(r.A - t.A) / Math.max(r.A, t.A) > TOL) out.push({ lv: 'warn', t: `Same moment as ${T.name}, nearly the same MW, but ${f(r.A)} A against ${f(t.A)} A: one of the Amp values may be mistyped` });
+      if (d > lim) out.push({ lv: 'warn', t: `${T.name} peaked at ${f(mvaOf(t))} MVA against ${f(mvaOf(r))} MVA here (${f(100 * d)} % apart). The pair runs in parallel and shares load ${e.kind === 'ict' ? 'almost equally (within about 2 % on this register)' : 'nearly equally'}${q ? `; the month's energy gives this one ${f(100 * q)} % of its twin` : ''}${same ? '. Both are at the same hour' : '; the two maxima are at different times, which explains part of it'}` });
+      else if (ok(r.A) && ok(t.A) && same && Math.abs(r.A - t.A) / Math.max(r.A, t.A) > TOL) out.push({ lv: 'warn', t: `Same moment as ${T.name}, nearly the same MVA, but ${f(r.A)} A against ${f(t.A)} A: one of the Amp values may be mistyped` });
     } }
   return out;
 }
