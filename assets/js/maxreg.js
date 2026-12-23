@@ -10,7 +10,7 @@ import { $, $$, esc, icon, toast, modal } from './ui.js';
 import { S, isStaff } from './state.js';
 import { api, store } from './api.js';
 import { top, reload } from './app.js';
-import { checks, rowAt, loadPct, mvaOf, rating, auditAvg, dayStats, months, tone, n1, PAIRS } from './maxload.js';
+import { checks, withRows, stationHtml, rowAt, loadPct, mvaOf, rating, auditAvg, dayStats, months, tone, n1, PAIRS } from './maxload.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const ymL = ym => `${MON[+ym.slice(5) - 1]} ${ym.slice(0, 4)}`;
@@ -68,9 +68,11 @@ function entry(el, ym) {
   r.err = err; return r;
 }
 
+/** Every typed row, so that a row is checked against its twin and its bus as they are typed, not as they were saved. */
+const typed = () => new Map(Object.keys(R.dirty).map(k => { const [el, ym] = k.split('|'); return [k, entry(el, ym)]; }));
 function cells(e, ym) {
   const r = entry(e.id, ym), has = ok(r.A) || ok(r.MW), p = has ? loadPct(e, r) : null, au = auditAvg(e, ym), ds = dayStats(e, ym);
-  const lf = au && ok(r.MW) && r.MW > 0 ? 100 * au.mw / r.MW : null, cs = checks(e, has ? r : null, ym);
+  const lf = au && ok(r.MW) && r.MW > 0 ? 100 * au.mw / r.MW : null, cs = withRows(typed(), () => checks(e, has ? r : null, ym));
   return { r, has, p, au, ds, lf, cs, mva: has ? mvaOf(r) : null };
 }
 const sevOf = cs => cs.some(c => c.lv === 'bad') ? 'bad' : cs.some(c => c.lv === 'warn') ? 'warn' : '';
@@ -125,9 +127,9 @@ function gather(list) {
 function checksPanel(all, title) {
   const nb = all.filter(z => z.c.lv === 'bad').length, nw = all.filter(z => z.c.lv === 'warn').length;
   return `<header class="mr-ch"><b>${icon('review')} Checks · ${esc(title)}</b><span class="row" style="gap:6px">${nb ? `<span class="status bad">${nb} to correct</span>` : ''}${nw ? `<span class="status warn">${nw} to look at</span>` : ''}${!nb && !nw ? '<span class="status good">all agree</span>' : ''}</span></header>
-    <p class="small muted mr-cn">Each entry is checked against amps, MW, MVAr and kV together, the rating, the energy audit (its average and its busiest and lightest days), its twin circuit and its own record. A check only points: a suggested value goes into the box when you press it, and nothing is written until you Save.</p>
+    <p class="small muted mr-cn">Each entry is checked electrically (amps, MW, MVAr and kV together), against the rating, the energy audit (its average, busiest and lightest days), its pair, the other elements on its bus and its own record. A check only points: a suggested value goes into the box when you press it, and nothing is written until you Save.</p>
     ${all.length ? all.map((z, i) => `<div class="mr-ck ${z.c.lv}" data-row="${z.e.id}|${z.ym}"><div class="mr-ckh"><span class="status ${z.c.lv === 'info' ? 'info' : z.c.lv}">${z.c.lv === 'bad' ? 'Correct' : z.c.lv === 'warn' ? 'Look at' : 'Note'}</span><button class="mr-lnk" data-go="${z.e.id}|${z.ym}">${esc(z.e.short)} · ${ymL(z.ym)}</button></div>
-      <div class="mr-ckt">${esc(z.c.t)}</div>${z.c.fix && canWrite() ? `<button class="btn sm ai" data-fix="${i}">${icon('wand')} ${esc(fixLabel(z.c))}</button>` : ''}</div>`).join('') : `<div class="mr-none">${icon('check')} Every entry here agrees with the energy audit, its rating and its twin.</div>`}`;
+      <div class="mr-ckt">${esc(z.c.t)}</div>${z.c.fix && canWrite() ? `<button class="btn sm ai" data-fix="${i}">${icon('wand')} ${esc(fixLabel(z.c))}</button>` : ''}</div>`).join('') : `<div class="mr-none">${icon('check')} Every entry here agrees with the energy audit, its rating, its pair and its bus.</div>`}`;
 }
 let lastChecks = [];
 
@@ -191,7 +193,9 @@ export function maxRegPage(main, arg) {
   <div class="mr-lay"><section class="card mr-gc"><div class="mr-wrap" id="mrWrap">${view === 'month' ? monthTable(ym) : elTable(e)}</div>
     <p class="small muted mr-foot">${S.maxFile?.name ? `Register: <b>${esc(S.maxFile.name)}</b>${S.maxFile.modified ? ' · changed ' + esc(fmtDate(String(S.maxFile.modified).slice(0, 10))) : ''}. ` : ''}Avg MW, busiest and lightest day come from the daily meter readings (MWh over 24 hours); MVA and loading from the register's MW, MVAr and amps.</p></section>
     <aside class="card mr-cks" id="mrChecks" aria-live="polite"></aside></div>
+  ${view === 'month' ? '<div id="mrStn"></div>' : ''}
   <div class="mr-save" id="mrSave" ${R.edit && nd ? '' : 'hidden'}><span id="mrN"></span><span class="sp"></span><button class="btn ghost sm" id="mrDrop">${icon('undo')} Discard</button><button class="btn pri" id="mrGo">${icon('save')} Save</button></div>`;
+  const stn = () => { const n = $('#mrStn', main); if (n) n.innerHTML = withRows(typed(), () => stationHtml(ym)); }; stn();
   document.body.dataset.page = 'maxsheet';
   const title = view === 'month' ? ymL(ym) : e.short;
   const paint = () => { lastChecks = gather(list); $('#mrChecks').innerHTML = checksPanel(lastChecks, title);
@@ -214,7 +218,7 @@ export function maxRegPage(main, arg) {
   let tmr = 0;
   wrap.oninput = ev => { const inp = ev.target.closest('.mr-in'); if (!inp) return; const tr = inp.closest('tr'), k = key(tr.dataset.el, tr.dataset.ym), fk = inp.dataset.k;
     const d = R.dirty[k] || (R.dirty[k] = {}); if (inp.value.trim() === orig(tr.dataset.el, tr.dataset.ym, fk)) delete d[fk]; else d[fk] = inp.value; if (!Object.keys(d).length) delete R.dirty[k];
-    refreshRow(tr); clearTimeout(tmr); tmr = setTimeout(() => { paint(); $('.mr-ks', main).innerHTML = kpis(view, ym, e); }, 250); };
+    refreshRow(tr); clearTimeout(tmr); tmr = setTimeout(() => { paint(); $('.mr-ks', main).innerHTML = kpis(view, ym, e); stn(); }, 250); };
   wrap.onkeydown = ev => { const inp = ev.target.closest('.mr-in'); if (!inp) return; const td = inp.closest('td'), tr = td.closest('tr'), col = [...tr.children].indexOf(td);
     const rows = $$('tbody tr[data-el]', wrap), ri = rows.indexOf(tr), at = (r, c) => rows[r]?.children[c]?.querySelector('input');
     let t = null;

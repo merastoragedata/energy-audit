@@ -1406,3 +1406,11 @@ table.shn .snm .nm-f{display:none}table.shn .snm .nm-s{display:inline}
 .sq-f{display:flex;gap:10px;align-items:center;padding:10px 16px;border-top:1px solid var(--line);flex-wrap:wrap}
 @media (max-width:860px){.sq-b{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:640px){.sq-h,.sq-b,.sq-f{padding-left:12px;padding-right:12px}.sq-t th,.sq-t td{padding:4px 5px;font-size:15px}.sq-lg{display:none}.sq-sm{display:inline}.sq-t .mr-in{padding:6px 5px;font-size:16px;width:100%}.sq-t th:first-child{width:46px}.sq-t th:last-child{width:34%}.sq-t{table-layout:fixed}.sq-t .sq-dt td,.sq-t .sq-dt .mr-in{font-family:inherit;letter-spacing:-.3px;padding-left:2px;padding-right:4px}.sq-f .btn{flex:1;min-height:44px}.sq-f .sp,.sq-h .sp{display:none}}
+
+/* ---------- substation, equipment and pair check ---------- */
+.stc{margin-top:14px;padding:14px 16px}
+.stc-l h4{margin:12px 0 4px;font-size:15px;color:var(--ink-2);font-weight:600}
+.stc-r{display:grid;grid-template-columns:minmax(190px,1.2fr) minmax(130px,.8fr) minmax(130px,.8fr) auto;gap:2px 14px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:16px}
+.stc-r small{grid-column:1/-1;font-size:15px;color:var(--ink-2);line-height:1.4}
+.stc-m{color:var(--ink-2);font-size:15px}.stc-r .status{justify-self:end}
+@media (max-width:640px){.stc{padding:12px}.stc-r{grid-template-columns:minmax(0,1fr) auto}.stc-r b{grid-column:1}.stc-r .status{grid-column:2;grid-row:1}.stc-r .num{text-align:left}.stc-m{justify-self:end}}

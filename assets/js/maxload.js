@@ -25,7 +25,7 @@ const EL = Object.fromEntries(MAXEL.map(e => [e.id, e]));
 export const fyOf = ym => { const y = +ym.slice(0, 4), m = +ym.slice(5); return m >= 4 ? `FY ${y}-${String((y + 1) % 100).padStart(2, '0')}` : `FY ${y - 1}-${String(y % 100).padStart(2, '0')}`; };
 
 // ---------- the numbers ----------
-const set = () => ({ ict: S.audit?.s.ictRatingMVA || 501, a400: S.audit?.s.ratingA400 || 1600, a220: S.audit?.s.ratingA220 || 737, pf: S.audit?.s.pf || 0.98 });
+const set = () => ({ ict: S.audit?.s.ictRatingMVA || 501, a400: S.audit?.s.ratingA400 || 1672, a220: S.audit?.s.ratingA220 || 737, pf: S.audit?.s.pf || 0.98 });
 // loading colour: green when light, through yellow, to red at the rating
 export const tone = p => !ok(p) ? 'var(--a2)' : `hsl(${Math.max(24, Math.min(130, 130 - 1.06 * p)).toFixed(0)} 72% ${p > 60 && p < 85 ? 42 : 40}%)`;
 export function rating(e) { const s = set(); return e.kind === 'ict' ? { v: s.ict, u: 'MVA' } : { v: e.kind === 'l400' ? s.a400 : s.a220, u: 'A' }; }
@@ -73,16 +73,113 @@ const peak = rows => rows.reduce((b, r) => !b || (r.A ?? -1) > (b.A ?? -1) ? r :
 export { peak, sev };
 export const months = () => [...new Set(S.maxload.map(r => r.ym))].sort().reverse();
 
+// ---------- the register as one electrical system ----------
+// Checks normally read the saved register. While rows are being typed, or wait in the sheet for approval, they must be judged
+// together (a new month's ICT-1 against the same month's new ICT-2): withRows lays those rows over the saved ones.
+let over = null;
+export function withRows(map, fn) { const o = over; over = map; try { return fn(); } finally { over = o; } }
+const at = (id, ym) => { const k = id + '|' + ym; return over && over.has(k) ? over.get(k) : rowAt(id, ym); };
+const BUS = { 400: ['ict1', 'ict2', '404', '407', '410', '413'], 220: ['ict1', 'ict2', '205', '206', '209', '210', '211', '212'] };
+const has = r => !!r && ok(r.MW), okDate = d => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''));
+const sameHour = (a, b) => !!a && !!b && okDate(a.date) && a.date === b.date && !!a.time && hrs(a.time) === hrs(b.time);
+const med = v => { const s = [...v].sort((p, q) => p - q), n = s.length; return n ? n % 2 ? s[n >> 1] : (s[n / 2 - 1] + s[n / 2]) / 2 : null; };
+/** The elements of a bus in service that month (in the register by then). null where one of them has no MW yet: the bus cannot be judged. */
+function busRows(kv, ym) {
+  const ids = BUS[kv].filter(id => S.maxload.some(r => r.el === id && r.ym <= ym && ok(r.MW)) || has(at(id, ym)));
+  const rows = ids.map(id => at(id, ym)); return ids.length > 2 && rows.every(has) ? ids.map((id, i) => ({ id, e: EL[id], r: rows[i] })) : null;
+}
+/** Voltage of the bus at the hour of this reading, from the other elements read at the same hour on the same bus. */
+function busKv(e, r, ym) {
+  const o = MAXEL.filter(x => x.id !== e.id && x.kv === e.kv).map(x => ({ x, r: at(x.id, ym) })).filter(z => sameHour(r, z.r) && ok(z.r.kV) && kvOk(z.x, z.r.kV));
+  return o.length ? { kV: med(o.map(z => z.r.kV)), n: o.length, names: o.map(z => z.x.short).join(', '), agree: Math.max(...o.map(z => z.r.kV)) - Math.min(...o.map(z => z.r.kV)) < 0.015 * e.kv } : null;
+}
+/** The bus voltage where this reading is off it. Of two that differ, the one whose own amps and MVA do not fit its voltage is named; if that cannot be told, both. */
+function kvOff(e, r, ym) {
+  const b = ok(r?.kV) && kvOk(e, r.kV) ? busKv(e, r, ym) : null; if (!b || Math.abs(r.kV - b.kV) <= 0.015 * e.kv) return null;
+  if (b.n === 1) { const mine = viErr(r), fit = viErr(r, b.kV); if (mine != null && Math.abs(mine) < Math.abs(fit) - 0.01 && Math.abs(mine) < 0.03) return null; }
+  return b;
+}
+const viErr = (r, kV = r.kV) => { const s = mvaOf(r); return ok(r.A) && ok(kV) && ok(s) && s > 5 ? (SQ3 * kV * r.A / 1000 - s) / s : null; };
+/** Amp and MW do not fit each other: which one is out? The one further from the twin at that time, else from the element's own amps per MW record. */
+function oddOne(e, r, ym) {
+  const t = e.twin && at(e.twin, ym);
+  let a = null, w = null;
+  if (has(t) && ok(t.A) && Math.abs(viErr(t) ?? 1) < 0.1) { a = t.A; w = t.MW; }
+  else { const p = S.maxload.filter(x => x.el === e.id && x.ym !== ym && x.ym >= ymAdd(ym, -12) && x.ym <= ymAdd(ym, 12) && ok(x.MW) && ok(x.A) && Math.abs(viErr(x) ?? 1) < 0.1); if (p.length >= 3) { a = med(p.map(x => x.A)); w = med(p.map(x => x.MW)); } }
+  if (!(a > 0 && w > 0 && r.A > 0 && r.MW > 0)) return null;
+  const da = Math.abs(Math.log(r.A / a)), dw = Math.abs(Math.log(r.MW / w)); return Math.abs(da - dw) < 0.04 ? '?' : dw > da ? 'MW' : 'A';
+}
+/** Share of a pair by energy: this element's average MW over its twin's, from the month's meter readings. */
+function pairShare(e, ym) { const a = auditAvg(e, ym), b = e.twin && auditAvg(EL[e.twin], ym); return a && b && a.days >= 10 && a.days === b.days && b.mw > 10 && a.mw > 10 ? a.mw / b.mw : null; }
+/** Kirchhoff's current law with maxima. At any hour, what one element carries is shared by the rest of its bus, so its maximum
+ *  can never be more than the maxima of all the others added together, whatever hours they fall in. */
+function busChecks(e, r, ym) {
+  const out = [];
+  for (const kv of [400, 220]) {
+    if (!BUS[kv].includes(e.id)) continue; const B = busRows(kv, ym); if (!B) continue;
+    const rest = B.filter(z => z.id !== e.id).reduce((s, z) => s + z.r.MW, 0);
+    if (r.MW > rest * 1.02 + 2) out.push({ lv: 'bad', t: `${kv} kV bus: ${f(r.MW)} MW here is more than the maxima of every other element on the bus together (${f(rest)} MW). What enters a bus must leave it: this MW is too high, or another is too low.` });
+    else if (e.kind === 'ict') { const t = at(e.twin, ym), L = B.filter(z => z.e.kind !== 'ict'), sum = L.reduce((s, z) => s + z.r.MW, 0);
+      if (L.length && sameHour(r, t) && has(t) && r.MW + t.MW > sum * 1.02 + 2) out.push({ lv: L.length < BUS[kv].length - 2 ? 'warn' : 'bad', t: `${kv} kV bus: the two ICTs carried ${f(r.MW + t.MW)} MW in the same hour, but the maxima of all ${kv} kV lines add up to only ${f(sum)} MW. A line's maximum is too low, or a line in service then is not in the register.` }); }
+  }
+  return out;
+}
+/** The substation as a whole for a month, for the panel on the register and loading pages. lv: good | warn | bad | '' (cannot be judged). */
+export function stationCheck(ym) {
+  const R = [], rows = MAXEL.map(e => ({ e, r: at(e.id, ym) })).filter(z => has(z.r)), a = at('ict1', ym), b = at('ict2', ym), both = has(a) && has(b), same = sameHour(a, b);
+  const add = (g, name, val, lim, lv, note) => R.push({ g, name, val, lim, lv, note });
+  for (const kv of [400, 220]) {
+    const B = busRows(kv, ym), nm = `${kv} kV bus`;
+    if (!B || !both) { const miss = BUS[kv].filter(id => !has(at(id, ym))).map(id => EL[id].short); add('Substation', nm, '–', '–', '', miss.length ? 'Not entered: ' + miss.join(', ') : ''); continue; }
+    const L = B.filter(z => z.e.kind !== 'ict'), sum = L.reduce((s, z) => s + z.r.MW, 0), I = a.MW + b.MW, big = B.map(z => ({ z, rest: B.reduce((s, y) => y === z ? s : s + y.r.MW, 0) })).find(x => x.z.r.MW > x.rest * 1.02 + 2);
+    const over_ = same && I > sum * 1.02 + 2;
+    add('Substation', nm, `ICTs ${f(I)} MW`, `lines ≤ ${f(sum)} MW`, big ? 'bad' : over_ ? L.length < BUS[kv].length - 2 ? 'warn' : 'bad' : 'good', big ? `${big.z.e.short} alone exceeds all the others` : over_ ? 'The ICTs carried more than all the lines can account for' : `Lines can carry what the ICTs ${kv === 400 ? 'took' : 'gave'}${same ? ' in that hour' : ' (the two ICT maxima are at different hours)'}`);
+  }
+  for (const kv of [400, 220]) {
+    const el = rows.filter(z => z.e.kv === kv && ok(z.r.kV)), t = el.filter(z => busKv(z.e, z.r, ym)), off = t.map(z => ({ z, b: kvOk(z.e, z.r.kV) ? kvOff(z.e, z.r, ym) : busKv(z.e, z.r, ym) })).filter(x => x.b);
+    add('Substation', `${kv} kV voltage`, t.length ? `${t.length - off.length} of ${t.length} agree` : '–', 'same hour, same kV', !t.length ? '' : off.length ? 'warn' : 'good', off.length ? off.map(x => `${x.z.e.short} ${f(x.z.r.kV)} kV against ${f(x.b.kV)}`).join('; ') : t.length ? 'Elements read at the same hour show the same bus voltage' : 'No two elements peaked in the same hour');
+  }
+  const vi = rows.map(z => ({ z, d: viErr(z.r) })).filter(x => x.d != null), offV = vi.filter(x => Math.abs(x.d) > 0.1);
+  add('Equipment', '√3 × kV × A = MVA', vi.length ? `${vi.length - offV.length} of ${vi.length} agree` : '–', 'within 10 %', !vi.length ? '' : offV.some(x => Math.abs(x.d) > 0.25) ? 'bad' : offV.length ? 'warn' : 'good', offV.map(x => `${x.z.e.short} ${x.d > 0 ? '+' : ''}${f(100 * x.d)} %`).join('; '));
+  const en = rows.map(z => ({ z, au: auditAvg(z.e, ym), ds: dayStats(z.e, ym) })).filter(x => x.au && x.ds), offE = en.filter(x => x.au.mw > x.z.r.MW * 1.01 || x.ds.hi.mw > x.z.r.MW * 1.02);
+  add('Equipment', 'Maximum above daily averages', en.length ? `${en.length - offE.length} of ${en.length} agree` : '–', 'energy audit', !en.length ? '' : offE.length ? 'bad' : 'good', offE.length ? offE.map(x => `${x.z.e.short} ${f(x.z.r.MW)} MW, day average ${f(x.ds.hi.mw)}`).join('; ') : en.length ? '' : 'No meter readings for this month');
+  for (const [p, q, name] of PAIRS) { const x = at(p, ym), y = at(q, ym), E = EL[p]; if (!has(x) && !has(y)) continue;
+    if (!has(x) || !has(y)) { add('Pairs', name, '–', '–', 'warn', `${EL[has(x) ? q : p].short} not entered`); continue; }
+    const c = pairDiff(E, x, y, ym); add('Pairs', name, `${f(x.MW)} / ${f(y.MW)} MW`, `within ${f(100 * c.lim)} %`, c.d > c.lim ? 'warn' : 'good', `${f(100 * c.d, 1)} % apart${c.q ? ', after their share by energy' : ''}; ${c.same ? 'same hour' : 'different hours'}`); }
+  return R;
+}
+/** How far apart the maxima of a pair are, allowing for the share each carried by energy (one circuit out for some days, unequal lengths). */
+function pairDiff(e, r, t, ym) {
+  const q = e.kind === 'ict' ? null : pairShare(e, ym), y = t.MW * (q || 1), same = sameHour(r, t);
+  const plain = Math.abs(r.MW - t.MW) / Math.max(r.MW, t.MW), sh = Math.abs(r.MW - y) / Math.max(r.MW, y), use = q && sh < plain;
+  return { d: use ? sh : plain, q: use ? q : null, same, lim: e.kind === 'ict' ? 0.05 : same ? 0.06 : 0.15 };
+}
+export function stationHtml(ym) {
+  const R = stationCheck(ym), n = R.filter(x => x.lv === 'bad' || x.lv === 'warn').length, lab = { good: 'Agrees', warn: 'Look at', bad: 'Correct', '': 'No data' };
+  let g = '';
+  return `<section class="card stc"><header class="mr-ch"><b>${icon('review')} Substation, equipment and pair check · ${ymL(ym)}</b><span class="status ${n ? R.some(x => x.lv === 'bad') ? 'bad' : 'warn' : 'good'}">${n ? n + ' to look at' : 'all agree'}</span></header>
+    <div class="stc-l">${R.map(x => `${x.g !== g ? `<h4>${esc(g = x.g)}</h4>` : ''}<div class="stc-r"><b>${esc(x.name)}</b><span class="num">${esc(x.val)}</span><span class="stc-m">${esc(x.lim)}</span><span class="status ${x.lv}">${lab[x.lv]}</span>${x.note ? `<small>${esc(x.note)}</small>` : ''}</div>`).join('')}</div>
+    <p class="small muted mr-cn">The maxima fall at different hours, so a bus is checked by a limit that always holds: no element can carry more than all the others on its bus together.</p></section>`;
+}
+
 /** Checks for one element in one month. Each: { lv: bad | warn | info, t }. A check only points; it never changes a value. */
 export const kvOk = (e, kV) => e.kv === 400 ? kV >= 340 && kV <= 450 : kV >= 180 && kV <= 250;
 export function checks(e, r, ym) {
   const out = [], au = auditAvg(e, ym), S_ = mvaOf(r);
   if (!r || !ok(r.MW ?? r.A)) { if (au && au.days > 20) out.push({ lv: 'warn', t: 'Not entered, though the energy audit has this month' }); return out; }
-  if (ok(r.kV) && !kvOk(e, r.kV)) { const g = [r.kV - 600, r.kV / 10, r.kV - 100].find(x => kvOk(e, x)); out.push({ lv: 'bad', t: `Voltage ${f(r.kV)} kV is not possible on a ${e.kv} kV ${e.kind === 'ict' ? 'ICT (HV side)' : 'line'}${g ? `; ${f(g)} kV is likely meant` : ''}`, fix: g ? { kV: +g.toFixed(0) } : null }); }
+  const bk = ok(r.kV) ? busKv(e, r, ym) : null;
+  if (ok(r.kV) && !kvOk(e, r.kV)) { const g = [bk ? bk.kV : NaN, r.kV - 600, r.kV / 10, r.kV - 100].find(x => kvOk(e, x)); out.push({ lv: 'bad', t: `Voltage ${f(r.kV)} kV is not possible on a ${e.kv} kV ${e.kind === 'ict' ? 'ICT (HV side)' : 'line'}${g ? `; ${f(g)} kV is likely meant` : ''}`, fix: g ? { kV: +g.toFixed(0) } : null }); }
   else if (ok(r.A) && ok(r.kV) && ok(S_) && S_ > 5) {
     const calc = SQ3 * r.kV * r.A / 1000, d = (calc - S_) / S_, Aexp = S_ * 1000 / (SQ3 * r.kV);
     if (Math.abs(d) > 0.1) out.push({ lv: Math.abs(d) > 0.25 ? 'bad' : 'warn', t: `Amp does not agree with MW, MVAr and kV: ${f(r.MW)} MW and ${f(r.MVAr, 1)} MVAr at ${f(r.kV)} kV give about ${f(Aexp)} A, the register has ${f(r.A)} A (${d > 0 ? '+' : ''}${f(100 * d)} %)`, fix: { A: Math.round(Aexp) } });
+    if (Math.abs(d) > 0.1) { const c = out[out.length - 1];   // three ways to be wrong: the voltage, the MW or the amps
+      if (bk && Math.abs(viErr(r, bk.kV)) < 0.05) { c.fix = { kV: Math.round(bk.kV) }; c.t += `. With the bus voltage of that hour, ${f(bk.kV)} kV (${bk.names}), they agree`; }
+      else if (oddOne(e, r, ym) === '?') { c.fix = null; c.t += '. Either could be wrong: read both again'; }
+      else if (oddOne(e, r, ym) === 'MW') { const s = SQ3 * r.kV * r.A / 1000, mw = Math.sqrt(Math.max(0, s * s - (r.MVAr || 0) ** 2)); if (mw > 0) { c.fix = { MW: +mw.toFixed(1) }; c.t += `. The amps fit ${e.twin && has(at(e.twin, ym)) ? EL[e.twin].short : 'its own record'} better than the MW does; about ${f(mw)} MW fits the amps`; } } }
   }
+  if (kvOff(e, r, ym) && !out.some(c => c.fix && 'kV' in c.fix)) {
+    const mine = Math.abs(viErr(r) ?? 0), his = Math.abs(viErr(r, bk.kV) ?? 0), I_ = bk.n > 1 && bk.agree || his < mine - 0.01;
+    out.push({ lv: 'warn', t: `${f(r.kV)} kV, but ${bk.names} show${bk.n > 1 ? '' : 's'} ${f(bk.kV)} kV at the same hour on the same ${e.kv} kV bus. One bus has one voltage.`, fix: I_ ? { kV: Math.round(bk.kV) } : null }); }
   if (r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) && new Date(r.date + 'T00:00:00') > new Date()) out.push({ lv: 'bad', t: `Date ${fmtDate(r.date)} is still to come` });
   if (r.date && !String(r.date).startsWith(ym)) out.push({ lv: 'warn', t: `Date ${fmtDate(r.date)} is not in ${ymLong(ym)}` });
   if (!r.date) out.push({ lv: 'info', t: 'Date of the maximum not entered' });
@@ -94,23 +191,27 @@ export function checks(e, r, ym) {
   if (ds && ok(r.MW) && r.date && String(r.date).startsWith(ym) && ds.by[r.date] != null && ds.mean > 10 && ds.by[r.date] < 0.5 * ds.mean)
     out.push({ lv: 'warn', t: `On ${fmtDate(r.date)}, the date given for the maximum, the element averaged only ${f(ds.by[r.date])} MW (month ${f(ds.mean)} MW). A maximum falls on a loaded day: check the date. The busiest day was ${fmtDate(ds.hi.d)}.`, fix: { date: ds.hi.d }, fixL: `Use ${fmtDate(ds.hi.d)}` });
   if (ds && ds.mean > 10 && ds.lo.mw < 0.05 * ds.mean) out.push({ lv: 'info', t: `Lowest day ${fmtDate(ds.lo.d)}: ${f(ds.lo.mw)} MW, close to nothing. An outage that day, or readings not taken.` });
-  if (ok(r.MW) && ok(r.MVAr) && r.MW > 20 && Math.abs(r.MVAr) > r.MW) out.push({ lv: 'warn', t: `MVAr ${f(r.MVAr, 1)} is larger than MW ${f(r.MW)} (power factor ${(r.MW / Math.hypot(r.MW, r.MVAr)).toFixed(2)}). MW and MVAr may be swapped.`, fix: { MW: r.MVAr, MVAr: r.MW }, fixL: 'Swap MW and MVAr' });
+  if (ok(r.MW) && ok(r.MVAr) && r.MW > 20 && Math.abs(r.MVAr) > 1.1 * r.MW) out.push({ lv: 'warn', t: `MVAr ${f(r.MVAr, 1)} is larger than MW ${f(r.MW)} (power factor ${(r.MW / Math.hypot(r.MW, r.MVAr)).toFixed(2)}). MW and MVAr may be swapped.`, fix: { MW: r.MVAr, MVAr: r.MW }, fixL: 'Swap MW and MVAr' });
   if (r.time && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(r.time))) out.push({ lv: 'warn', t: `Time "${r.time}" is not a time of day (hh:mm)` });
   // against the element's own record: a maximum far from its usual level is a spike or a typing error (a digit too many or too few)
   const past = S.maxload.filter(x => x.el === e.id && x.ym < ym && x.ym >= ymAdd(ym, -12) && ok(x.MW) && x.MW > 0 && !x.der).map(x => x.MW).sort((p, q) => p - q);
   if (ok(r.MW) && past.length >= 3) { const md = past[past.length >> 1];
-    if (md > 20 && (r.MW > 1.8 * md || r.MW < 0.45 * md)) {
+    // the twin rose or fell with it and the amps agree: the load changed, it is not a typing error
+    const tw = e.twin && at(e.twin, ym), real = has(tw) && Math.abs(tw.MW - r.MW) < 0.1 * Math.max(tw.MW, r.MW) && Math.abs(viErr(r) ?? 1) < 0.1;
+    if (!real && md > 20 && (r.MW > 1.8 * md || r.MW < 0.45 * md)) {
       const alt = [r.MW / 10, r.MW * 10, r.MW / 100].find(x => x >= 0.6 * md && x <= 1.6 * md);
       out.push({ lv: 'warn', t: `${f(r.MW)} MW is ${r.MW > md ? f(r.MW / md, 1) + ' times' : f(100 * r.MW / md) + ' % of'} its usual maximum (median of the last ${past.length} months: ${f(md)} MW)${alt ? `; ${f(alt, 1)} MW fits its record` : ''}. Check for a typing error.`, fix: alt ? { MW: +alt.toFixed(1) } : null }); } }
   if (au && ok(r.MW)) {
     if (au.mw > r.MW * 1.01) out.push({ lv: 'bad', t: `The energy audit's average, ${f(au.mw)} MW, is above this maximum of ${f(r.MW)} MW. One of them is wrong: check the maximum entry and the month's meter readings.` });
     else { const lf = au.mw / r.MW; if (lf < 0.25 && au.days > 20) out.push({ lv: 'warn', t: `Load factor ${f(100 * lf)} % is very low: the maximum may be a short spike or a typing error` }); }
   }
+  if (ok(r.avg) && ok(r.MW) && r.avg > r.MW * 1.01) out.push({ lv: 'bad', t: `The average in the register, ${f(r.avg, 1)} MW, is above the maximum of ${f(r.MW)} MW. An average can never be above the maximum.` });
+  if (ok(r.MW)) out.push(...busChecks(e, r, ym));
   if (au && ok(r.avg) && r.avg > 0) { const d = r.avg - au.mw; if (Math.abs(d) > Math.max(5, 0.05 * au.mw)) out.push({ lv: 'warn', t: `Average in the register, ${f(r.avg, 1)} MW, differs from the energy audit's ${f(au.mw, 1)} MW by ${f(Math.abs(d), 1)} MW` }); }
-  if (e.twin) { const t = rowAt(e.twin, ym), T = EL[e.twin];
+  if (e.twin) { const t = at(e.twin, ym), T = EL[e.twin];
     if (t && ok(t.MW) && ok(r.MW) && Math.max(r.MW, t.MW) > 20) {
-      const d = Math.abs(r.MW - t.MW) / Math.max(r.MW, t.MW), same = r.date && r.date === t.date && r.time === t.time, lim = e.kind === 'ict' ? 0.05 : 0.15;
-      if (d > lim) out.push({ lv: e.kind === 'ict' ? 'warn' : 'info', t: `${T.name} peaked at ${f(t.MW)} MW against ${f(r.MW)} MW here (${f(100 * d)} % apart). The pair runs in parallel and shares load ${e.kind === 'ict' ? 'almost equally (within about 2 % on this register)' : 'nearly equally'}${same ? '' : '; the two maxima are at different times, which explains part of it'}` });
+      const { d, same, lim, q } = pairDiff(e, r, t, ym);
+      if (d > lim) out.push({ lv: 'warn', t: `${T.name} peaked at ${f(t.MW)} MW against ${f(r.MW)} MW here (${f(100 * d)} % apart). The pair runs in parallel and shares load ${e.kind === 'ict' ? 'almost equally (within about 2 % on this register)' : 'nearly equally'}${q ? `; the month's energy gives this one ${f(100 * q)} % of its twin` : ''}${same ? '. Both are at the same hour' : '; the two maxima are at different times, which explains part of it'}` });
       else if (e.kind === 'ict' && ok(r.A) && ok(t.A) && same && Math.abs(r.A - t.A) / Math.max(r.A, t.A) > 0.06) out.push({ lv: 'warn', t: `Same moment as ${T.name}, nearly the same MW, but ${f(r.A)} A against ${f(t.A)} A: one of the Amp values may be mistyped` });
     } }
   return out;
@@ -281,6 +382,7 @@ function monthView(main, ym, ms, head, actions, tabs) {
       <td class="l">${cs.length ? `<span class="status ${s === 'info' ? 'info' : s}">${cs.length} ${s === 'bad' ? 'to correct' : s === 'warn' ? 'to look at' : 'note'}</span>` : r ? '<span class="status good">in order</span>' : '<span class="status">not entered</span>'}</td></tr>`; }).join('')}
   </tbody></table></div>
   <p class="small muted" style="margin-top:10px">Loading: ICTs on MVA (from MW and MVAr) against ${set().ict} MVA; 400 kV lines on amps against ${set().a400} A; 220 kV lines against ${set().a220} A (Admin → Settings). N-1: the sum of the pair's maxima on one element's rating. Average: the element's energy both ways from the energy audit ÷ hours. Load factor = average ÷ maximum.</p></section>
+  ${stationHtml(ym)}
   ${rows.some(x => x.cs.length) ? `<section class="card" id="mxck"><h3>${icon('spark')} What the checks found · ${ymLong(ym)}</h3><ul class="insights">${rows.filter(x => x.cs.length).flatMap(x => x.cs.map(c => `<li><span class="k ${c.lv === 'info' ? 'info' : c.lv}"></span><span><b>${esc(x.e.name)}:</b> ${esc(c.t)}</span></li>`)).join('')}</ul><p class="small muted">Nothing is changed automatically. Correct a value with <b>Enter a month</b>.</p></section>` : ''}`;
   $('#mlym').onchange = ev => location.hash = '#/maxload/' + ev.target.value;
   $$('[data-scroll]', main).forEach(a => a.onclick = ev => { ev.preventDefault(); const t = $(a.getAttribute('href'), main) || $('.mlt', main); t?.scrollIntoView({ behavior: 'smooth', block: 'start' }); });

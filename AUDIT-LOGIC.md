@@ -134,6 +134,7 @@ The page **Max loading register** (`#/maxsheet`, `maxreg.js`) shows the register
 - **Checks on the same page**, in a panel beside the table (above it on smaller screens). Each check only points. Where a value can be worked out, the check offers it; pressing it puts the value in the box, and it is written only on Save.
 
 ### Checks for the maximum and the minimum
+- (Section 65 adds the pair, bus and substation checks.)
 - The amps must agree with MW, MVAr and kV (√3·kV·A against √(MW²+MVAr²), 10 % / 25 %). The check offers the amps that fit.
 - The voltage must be possible for the element; a likely meant value is offered (for example 4000 → 400).
 - The date must fall in the month and must not be still to come. The time must be a time of day.
@@ -182,3 +183,22 @@ Where a graph has more than one series, only one is labelled: the MW (or the mai
 - A change undone in the sheet closes its request. The average, where it is a formula, follows the workbook without approval.
 - Connecting the master database, or **Import the sheet again**, takes the workbook as it stands, without approval.
 - The workbook has no minimum columns. The minimum on the portal is worked out from the readings.
+
+## 65. The register checked as one electrical system
+The maximum-loading Google Sheet is the only source of the maxima. No scans or logbook pages are needed: every value is checked against the other values in the sheet and against the energy readings. The panel **Substation, equipment and pair check** is on the register and on Maximum loading; the same checks run on **Sheet approvals**, where rows waiting together are judged together.
+
+**Substation**
+- **Bus limit (Kirchhoff's current law).** What one element carries at any hour is shared by the rest of its bus. So its maximum can never exceed the maxima of all the others added together, whatever hours they fall in. A plain sum of maxima is not used as a balance, because they fall at different hours.
+- **ICTs against lines.** When both ICTs peak in the same hour, their MW together cannot exceed the sum of the line maxima on the 400 kV side or on the 220 kV side.
+- **One bus, one voltage.** Elements read at the same date and hour on the same bus must show the same kV (within 1.5 %). Of two that differ, the one whose own amps and MVA do not fit its voltage is named.
+- A bus is judged only when every element in service that month is entered.
+
+**Equipment**
+- √3 × kV × A must equal √(MW² + MVAr²): 10 % look at, 25 % correct. The correction offered is the bus voltage of that hour if that settles it. Otherwise it is the MW or the amps, whichever is further from the pair (or from the element's own record). If that cannot be told, nothing is offered.
+- The maximum must be above the energy audit's average, its busiest day, and the average written in the register.
+
+**Pairs** (ICTs, Girawali, Lonikand, Jeur)
+- ICTs within 5 %. Line circuits within 6 % at the same hour and 15 % at different hours, after allowing for the share each carried by energy in the month.
+- A jump against the element's own record is not reported when its pair moved with it and the amps agree.
+
+Ratings follow the sheet's All-Time Max tab: ICT 501 MVA, 400 kV lines 1672 A, 220 kV lines 737 A (Admin → settings can change them).

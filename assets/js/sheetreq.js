@@ -8,7 +8,7 @@ import { $, $$, esc, icon, toast } from './ui.js';
 import { S, isAdmin } from './state.js';
 import { api } from './api.js';
 import { top, reload, route } from './app.js';
-import { checks } from './maxload.js';
+import { checks, withRows } from './maxload.js';
 import { FIELDS, parse, ymL } from './maxreg.js';
 
 const EL = Object.fromEntries(MAXEL.map(e => [e.id, e])), ok = v => v != null && v !== '' && Number.isFinite(+v);
@@ -24,11 +24,13 @@ function asOf(q) {
   return { r, err, fix };
 }
 const list = () => (S.sheetReq || []).map(q => { const [el, ym] = q.ref.split('|'); return { ...q, el, ym, e: EL[el] }; }).filter(q => q.e);
+/** All waiting rows together: a new month is typed for every element at once, and pairs and buses are checked within it. */
+const waiting = () => new Map(list().map(q => [q.ref, q.act === 'delete' ? null : asOf(q).r]));
 /** The register's checks. In a changed month only the cells changed in the sheet are suspect, so a correction is offered for those alone:
  *  where MW was changed and it is the amps that disagree, the MW that fits the amps is offered. */
 function find(q) {
   if (q.act === 'delete') return [];
-  const { r } = asOf(q), cs = checks(q.e, r, q.ym); if (q.act === 'new') return cs;
+  const { r } = asOf(q), cs = withRows(waiting(), () => checks(q.e, r, q.ym)); if (q.act === 'new') return cs;
   const chg = k => !same(q.old, q.new, k) || k in (T[q.id] || {});
   return cs.map(c => {
     if (!c.fix || Object.keys(c.fix).every(chg)) return c;
@@ -42,7 +44,7 @@ const fixText = c => c.fixL || 'Use ' + Object.entries(c.fix).map(([k, v]) => k 
 function ckHtml(q, cs) {
   const L = cs.filter(c => c.lv !== 'info');
   if (q.act === 'delete') return `<div class="mr-ck warn"><div class="mr-ckt">The month was emptied in the sheet. Accepting removes it from the register; refusing writes it back into the sheet.</div></div>`;
-  if (!L.length) return `<div class="sq-ok">${icon('check')} No remark: it agrees with the energy audit, the rating and the twin.</div>`;
+  if (!L.length) return `<div class="sq-ok">${icon('check')} No remark: it agrees electrically, and with the energy audit, the rating, its pair and its bus.</div>`;
   return L.map(c => `<div class="mr-ck ${c.lv}"><div class="mr-ckt"><span class="status ${c.lv}">${c.lv === 'bad' ? 'Correct' : 'Look at'}</span> ${esc(c.t)}</div>${c.fix ? `<button class="btn sm ai" data-fix='${esc(JSON.stringify(c.fix))}' data-id="${q.id}">${icon('wand')} ${esc(fixText(c))}</button>` : ''}</div>`).join('');
 }
 function card(q) {

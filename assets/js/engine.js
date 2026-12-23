@@ -5,7 +5,7 @@ import { CHANNELS, CH, BALANCES, ICT, SAME_ICT, BAYS } from './channels.js';
 export const LIM = { lo: 1.5, hi: 3 };
 export const DEFAULTS = {
   rollover: 4294969, ssAvgLoss: 0.31, b4AvgLoss: 0.055, b2AvgLoss: 0.061,
-  ignoreBelow: 1.5, alertAbove: 3, ictRatingMVA: 501, pf: 0.98, ratingA400: 1600, ratingA220: 737,
+  ignoreBelow: 1.5, alertAbove: 3, ictRatingMVA: 501, pf: 0.98, ratingA400: 1672, ratingA220: 737,
 };
 const DAY = 864e5;
 const SSK = [...BALANCES.SS.imp, ...BALANCES.SS.exp];
