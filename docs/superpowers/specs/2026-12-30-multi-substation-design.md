@@ -1,6 +1,6 @@
 # Many substations, uploads, line losses and divisions – design
 
-Status: waiting for approval. Items marked **(my call)** were not asked for or not settled; correct any of them.
+Status: **replaced.** This work moved to a separate portal: repo `merastoragedata/Personal`, folder `substations/`, `docs/DESIGN.md`. This portal stays for Karjat only.
 
 ## 1. Purpose
 Any substation can use this portal for its energy audit. The admin creates it, its own staff upload old data and enter new readings, and losses are seen for substations, connecting lines and divisions.
