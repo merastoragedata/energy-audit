@@ -45,10 +45,12 @@ const NAV = [
   { id: 'planning', label: 'Outage planning', ic: 'cal' },
   { sec: 'System', admin: true },
   { id: 'admin', label: 'Admin', ic: 'cog', admin: true },
-  { sec: 'Other pages' },
-  { id: 'lines', url: 'https://merastoragedata.github.io/Lines/', label: 'Lines', ic: 'plan' },
-  { id: 'network', url: 'https://merastoragedata.github.io/Lines/network.html', label: 'Network & Outage', ic: 'flash' },
+  { sec: 'Other pages', other: true },
+  { id: 'lines', url: 'https://merastoragedata.github.io/Lines/', label: 'Lines', ic: 'plan', other: true },
+  { id: 'network', url: 'https://merastoragedata.github.io/Lines/network.html', label: 'Network & Outage', ic: 'flash', other: true },
 ];
+// admin: admins only; other: admins with a real account, not the trial, which anyone can open
+const shown = n => n.other ? isAdmin() && !store.demo : !n.admin || isAdmin();
 const navTo = n => n.url || '#/' + (n.href || n.id);   // url: a page of another portal
 const PAGES = { home: homePage, entry: entryPage, review: reviewPage, report: reportPage, cards: cardsPage, card: cardPage, settle: settlePage, downloads: downloadsPage, maxload: maxloadPage, maxsheet: maxRegPage, approvals: sheetReqPage, station: stationPage, timing: timingPage, sld: sldPage, interruptions: intrPage, planning: planPage, admin: adminPage };
 
@@ -212,7 +214,7 @@ function shell() {
   app.innerHTML = `<div class="shell">
     <aside class="side" id="side" aria-label="Main navigation"><div class="side-in">
       <div class="brand"><div class="logo">${icon('bolt')}</div><div><b>Karjat 400 kV</b><small>Energy audit</small></div></div>
-      <nav class="nav"><span class="ind" aria-hidden="true"></span>${NAV.filter(n => !n.admin || isAdmin()).map(n => n.sec ? `<div class="sec">${n.sec}</div>` : `<a href="${navTo(n)}" data-id="${n.id}">${icon(n.ic)}<span>${n.label}</span>${n.badge ? `<span class="soon" data-badge="${n.id}"></span>` : ''}</a>`).join('')}</nav>
+      <nav class="nav"><span class="ind" aria-hidden="true"></span>${NAV.filter(shown).map(n => n.sec ? `<div class="sec">${n.sec}</div>` : `<a href="${navTo(n)}" data-id="${n.id}">${icon(n.ic)}<span>${n.label}</span>${n.badge ? `<span class="soon" data-badge="${n.id}"></span>` : ''}</a>`).join('')}</nav>
       <div class="me"><div class="avatar">${esc(u.name[0] || '?')}</div><div style="flex:1;min-width:0" title="${esc(u.name)}"><b style="display:block">${esc(u.name)}</b><span class="muted small">${esc(u.role)}</span></div><button class="btn ghost sm" id="mypw" aria-label="Change my password" title="Change my password">${icon('lock')}</button><button class="btn ghost sm" id="logout" aria-label="Sign out" title="Sign out">${icon('out')}</button></div>
     </div></aside>
     <main class="main" id="main" tabindex="-1"></main>
@@ -224,7 +226,7 @@ function shell() {
 const TABS = [{ id: 'home', label: 'Home', ic: 'home' }, { id: 'entry', label: 'Enter', ic: 'edit' }, { id: 'cards', label: 'Reports', ic: 'cards' }, { id: 'downloads', label: 'Downloads', ic: 'download' }, { id: 'more', label: 'More', ic: 'menu' }];
 const TAB_OF = { home: 'home', entry: 'entry', cards: 'cards', card: 'cards', report: 'cards', maxload: 'cards', maxsheet: 'cards', approvals: 'cards', station: 'cards', downloads: 'downloads' };
 function moreSheet() {
-  const close = modal(`<div class="sheet"><div class="grab" aria-hidden="true"></div><h3>All pages</h3><div class="sheet-g">${NAV.filter(n => n.id && (!n.admin || isAdmin())).map(n => `<a href="${navTo(n)}" data-close>${icon(n.ic)}<span>${n.label}</span>${n.badge && n.badge() ? `<b class="soon">${n.badge()}</b>` : ''}</a>`).join('')}</div>
+  const close = modal(`<div class="sheet"><div class="grab" aria-hidden="true"></div><h3>All pages</h3><div class="sheet-g">${NAV.filter(n => n.id && shown(n)).map(n => `<a href="${navTo(n)}" data-close>${icon(n.ic)}<span>${n.label}</span>${n.badge && n.badge() ? `<b class="soon">${n.badge()}</b>` : ''}</a>`).join('')}</div>
     <div class="sheet-me"><div class="avatar">${esc(S.user.name[0] || '?')}</div><div style="flex:1"><b>${esc(S.user.name)}</b><div class="muted small">${esc(S.user.role)}</div></div><button class="btn sm" id="sh-pw">${icon('lock')} Password</button><button class="btn sm" id="sh-out">${icon('out')} Sign out</button></div></div>`, card => {
     card.parentElement.classList.add('as-sheet');
     $('#sh-out', card).onclick = () => { close(); api.logout(); location.hash = ''; loginPage(); };
@@ -728,7 +730,7 @@ function palette() {
       opts = [];
       if (d) { opts.push({ ic: 'spark', label: `Explain ${fmtDate(d)}`, run: () => explainDay(d, ans) }); opts.push({ ic: 'edit', label: `Open readings for ${fmtDate(d)}`, run: () => { close(); location.hash = '#/entry/' + d; } }); }
       if (lc.length > 1) for (const b of AUDIT_BAYS) if (b.name.toLowerCase().includes(lc) || b.bay.toLowerCase() === lc) opts.push({ ic: 'report', label: `Loading of ${b.name}, last 30 days`, run: () => bayTrend(b, ans) });
-      for (const n of NAV.filter(n => n.id && (!n.admin || isAdmin()))) if (!lc || n.label.toLowerCase().includes(lc)) opts.push({ ic: n.ic, label: `Go to ${n.label}`, run: () => { close(); if (n.url) location.href = n.url; else location.hash = '#/' + n.id; } });
+      for (const n of NAV.filter(n => n.id && shown(n))) if (!lc || n.label.toLowerCase().includes(lc)) opts.push({ ic: n.ic, label: `Go to ${n.label}`, run: () => { close(); if (n.url) location.href = n.url; else location.hash = '#/' + n.id; } });
       if (/miss|not entered/.test(lc)) opts.unshift({ ic: 'alert', label: 'Dates not entered', run: () => { const m = S.audit.missingDates(); ans.innerHTML = `<p>${m.length ? m.map(fmtDate).join(', ') : 'Every date is entered.'}</p>`; } });
       if (/worst|high|loss/.test(lc) && !d) opts.unshift({ ic: 'spark', label: 'Days with the highest loss, last 60 days', run: () => worst(ans) });
       on = 0; box.innerHTML = opts.slice(0, 9).map((o, i) => `<div class="opt ${i === on ? 'on' : ''}" data-i="${i}" role="option">${icon(o.ic)}${esc(o.label)}</div>`).join('') || '<div class="muted small" style="padding:8px">Try a date such as “12 Dec”, a bay such as “Jeur”, or “worst days”.</div>';
