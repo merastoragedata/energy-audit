@@ -7,7 +7,7 @@ import { S, isStaff, isAdmin, today } from './state.js';
 import { top, reload, route, repSeg, chkSeg } from './app.js';
 import { loadReport, fillReport, sheetHTML, reportXLSX, sheetsPDF, TAB_ORDER, TAB_LABEL, monthName, VIEW, saveView } from './report.js';
 import { saveFile } from './pdf.js';
-import { sldPrintHTML } from './sldprint.js';
+import { sldPrintHTML, sldAll } from './sldprint.js';
 import { lvToggle, bindLv } from './lv.js';
 import { epmUsersPanel } from './accounts.js';
 
@@ -84,7 +84,7 @@ export async function reportPage(main, ym, tab) {
   let meters = S.settings?.meters; try { if (typeof meters === 'string') meters = JSON.parse(meters); } catch { meters = null; }
   const F = fillReport(rep.layout, a, y, m, { preparedBy: S.settings?.preparedBy || S.user?.name || '', meters: meters || {} }), r = F.r;
   const TABS = [...TAB_ORDER, SLD], T = TABS.includes(tab) ? tab : (TABS.includes(localStorage.getItem('kea.reptab')) ? localStorage.getItem('kea.reptab') : TAB_ORDER[0]);
-  const sldAll = () => localStorage.getItem('kea.sldpdf') !== '0';
+  const sldFull = () => localStorage.getItem('kea.sldpdf') !== '0';
   main.innerHTML = top('Monthly energy audit', `${F.label} · readings of ${fmtDate(r.start)} and ${fmtDate(r.end)}`, `<select id="ym" aria-label="Month">${ok.map(x => `<option ${x === ym ? 'selected' : ''} value="${x}">${monthName(+x.slice(0, 4), +x.slice(5))}</option>`).join('')}</select>
     <button class="btn sm" id="xls">${icon('down')} Excel</button><button class="btn sm" id="pdf">${icon('print')} PDF, all tabs</button>`) + repSeg('report') +
   `<section class="card rep-head"><div class="rchips">${(() => { const dd = a.dates.filter(d => d > r.start && d <= r.end).map(d => a.day(d)).filter(x => x && x.full && Number.isFinite(x.loadMW)), pk = dd.reduce((p, q) => !p || q.loadMW > p.loadMW ? q : p, null);
@@ -92,7 +92,7 @@ export async function reportPage(main, ym, tab) {
     return ch('Energy in', r.bal.SS.I.toFixed(3) + ' MU') + ch('Energy out', r.bal.SS.E.toFixed(3) + ' MU') + ch('Through the ICTs', r.ict.E.toFixed(3) + ' MU') + ch('Average loading', r.loadMW.toFixed(0) + ' MW') + (pk ? ch('Peak day', pk.loadMW.toFixed(0) + ' MW', fmtDate(pk.date)) : '') + (lf != null ? ch('Load factor', lf.toFixed(0) + ' %') : ''); })()}</div>
     ${F.notes.length ? `<div class="small muted" style="margin-top:10px">${F.notes.map(esc).join('<br>')}</div>` : ''}</section>
   <div class="rep-tabs" role="tablist">${TABS.map(n => `<button role="tab" aria-selected="${n === T}" data-t="${esc(n)}">${esc(TAB_LABEL[n] || n)}</button>`).join('')}<span class="sp"></span>
-    <div class="vopts" id="vopts"><span data-on="sld">${lvToggle('Loading shown on the diagram')}</span><button class="tg" data-sldpdf data-on="sld" aria-pressed="${sldAll()}" title="Add this page at the end of PDF, all tabs">${icon('print')} In the full PDF</button><button class="tg" data-v="spare" data-on="main" aria-pressed="${VIEW.spare}">${icon('eye')} Spare bays</button><button class="tg" data-v="meter" data-on="main" aria-pressed="${VIEW.meter}">${icon('eye')} Meter info</button></div>
+    <div class="vopts" id="vopts"><span data-on="sld">${lvToggle('Loading shown on the diagram')}</span><button class="tg" data-sldall data-on="sld" aria-pressed="${sldAll()}" title="Print the all-time maximum too">All-time max</button><button class="tg" data-sldpdf data-on="sld" aria-pressed="${sldFull()}" title="Add this page at the end of PDF, all tabs">${icon('print')} In the full PDF</button><button class="tg" data-v="spare" data-on="main" aria-pressed="${VIEW.spare}">${icon('eye')} Spare bays</button><button class="tg" data-v="meter" data-on="main" aria-pressed="${VIEW.meter}">${icon('eye')} Meter info</button></div>
     <div class="seg" aria-label="Zoom"><button data-z="fit" aria-selected="${!PHONE()}">Fit</button><button data-z="1" aria-selected="${PHONE()}">100 %</button></div><button class="btn ghost sm" id="pone">${icon('print')} This tab</button></div>
   <section class="paper-wrap"><div class="paper" id="paper"></div></section>
   `;
@@ -113,7 +113,7 @@ export async function reportPage(main, ym, tab) {
   };
   const printSet = async names => {
     const b = names.length > 1 ? $('#pdf') : $('#pone'), lab = b.innerHTML; b.disabled = true; b.innerHTML = '<span>Making PDF…</span>';
-    try { const all = names.length > 1, sld = all ? sldAll() : names[0] === SLD; names = names.filter(n => n !== SLD);
+    try { const all = names.length > 1, sld = all ? sldFull() : names[0] === SLD; names = names.filter(n => n !== SLD);
       const blob = await sheetsPDF(rep.layout, names, F.vals, `Energy Audit ${F.label} - 400kV Karjat`, VIEW, sld ? [sldPrintHTML(ym)] : []); if (sld) names.push(SLD); saveFile(blob, `Energy Audit ${monthName(y, m)}${all ? '' : ' - ' + (TAB_LABEL[names[0]] || names[0])} - 400kV Karjat.pdf`); toast(`PDF saved: ${names.length} page${names.length > 1 ? 's' : ''}, one tab per page.`, 'good'); }
     catch (err) { toast('Could not make the PDF: ' + err.message, 'bad', 6000); }
     finally { b.disabled = false; b.innerHTML = lab; }
@@ -124,7 +124,8 @@ export async function reportPage(main, ym, tab) {
   main.onclick = e => {
     const t = e.target.closest('[data-t]'); if (t) return show(t.dataset.t);
     const v = e.target.closest('[data-v]'); if (v) { VIEW[v.dataset.v] = !VIEW[v.dataset.v]; saveView(); v.setAttribute('aria-pressed', VIEW[v.dataset.v]); return show(cur); }
-    const q = e.target.closest('[data-sldpdf]'); if (q) { const on = !sldAll(); localStorage.setItem('kea.sldpdf', on ? '1' : '0'); q.setAttribute('aria-pressed', on); return; }
+    const at = e.target.closest('[data-sldall]'); if (at) { const on = !sldAll(); localStorage.setItem('kea.sldall', on ? '1' : '0'); at.setAttribute('aria-pressed', on); return show(SLD); }
+    const q = e.target.closest('[data-sldpdf]'); if (q) { const on = !sldFull(); localStorage.setItem('kea.sldpdf', on ? '1' : '0'); q.setAttribute('aria-pressed', on); return; }
     const z = e.target.closest('[data-z]'); if (z) { zoom = z.dataset.z; $$('[data-z]').forEach(b => b.setAttribute('aria-selected', b === z)); fit(); }
   };
   $('#ym').onchange = e => location.hash = '#/report/' + e.target.value;

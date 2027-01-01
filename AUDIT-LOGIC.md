@@ -214,5 +214,5 @@ Ratings follow the sheet's All-Time Max tab: ICT 501 MVA, 400 kV lines 1672 A, 2
 
 ## 67. Downloads: five financial years and the SLD
 - **Maximum loading:** the last five financial years are on one page, for all ICTs and lines.
-- **Monthly energy audit → SLD:** average and maximum loading of every ICT and line on the single line diagram. The Average and Maximum switches choose what is printed. *This tab* saves that page; *In the full PDF* adds it after the audit sheets.
+- **Monthly energy audit → SLD:** average and maximum loading of every ICT and line on the single line diagram. The Average and Maximum switches choose what is printed; *All-time max* adds the highest ever recorded. *This tab* saves that page; *In the full PDF* adds it after the audit sheets.
 - The average is the month's energy from the audit ÷ the hours of the month. The maximum is the month's entry in the register.
