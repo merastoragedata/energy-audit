@@ -1052,6 +1052,8 @@ a.rg-r:hover,a.rg-r:focus-visible{background:color-mix(in srgb,var(--c,var(--a2)
 .draftb{margin:0 0 12px;border-color:color-mix(in srgb,var(--good) 40%,transparent);background:color-mix(in srgb,var(--good) 9%,transparent)}.draftb .btn{margin-left:auto}
 /* the sidebar never grows past its column, however long the signed-in name */
 @media (min-width:861px){.side{min-width:0;max-width:272px;overflow:hidden}}
+/* a long menu scrolls by itself, so the account row with Sign out is never cut off */
+.side-in{min-height:0}.side-in>.nav{min-height:0;overflow-y:auto;scrollbar-width:thin}.side-in>:is(.brand,.me){flex:none}
 .side>*{min-width:0;max-width:100%}.side .me{min-width:0;max-width:100%}.side .me>div{min-width:0}
 .side .me b{white-space:normal;display:-webkit-box!important;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;line-height:1.25}
 .actbar #undo,.actbar #redo,.actbar #nextb,.actbar #save,.actbar .ab-st,.ab-loss{flex:none}
