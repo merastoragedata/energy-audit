@@ -228,10 +228,13 @@ export async function pagePDF(el, { title = 'Report', margin = 22, footer = '', 
   // a phone-width page is not blown up to the paper's width: it is set at the size of a 760 px wide page
   const [pw, ph] = [595.28, 841.89], z = (pw - 2 * margin) / Math.max(W, 760), ox = margin + ((pw - 2 * margin) - W * z) / 2, pageH = (ph - 2 * margin - (footer ? 12 : 0)) / z;
   const font = await doc.embedFont(PL.StandardFonts.Helvetica), m = (bg || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/), bgc = m && !/rgba\(0, 0, 0, 0\)/.test(bg) ? PL.rgb(m[1] / 255, m[2] / 255, m[3] / 255) : null;
+  const keep = [...el.querySelectorAll('.keep')].map(n => { const b = n.getBoundingClientRect(); return [b.top - R.top, b.bottom - R.top]; });
   const slices = []; let y0 = 0;
   while (y0 < R.height - 1) {
     let y1 = Math.min(R.height, y0 + pageH);
     if (y1 < R.height) { const ok = safe.filter(y => y > y0 + pageH * 0.4 && y <= y1 && !inside(y)); if (ok.length) y1 = ok.at(-1); }
+    // a block marked .keep starts on the next page when it does not fit whole on this one
+    const kp = keep.find(([t, b]) => t > y0 + 1 && t < y1 && b > y1 + 1 && b - t <= pageH); if (kp) y1 = kp[0];
     slices.push([y0, y1]); y0 = y1;
   }
   for (const [i, [a, b]] of slices.entries()) {

@@ -420,7 +420,8 @@ export async function reportXLSX(rep, filled, view = VIEW) {
 }
 
 // ---------- PDF: one A4 landscape page per tab, written as a file (no print dialog, no browser header or footer) ----------
-export async function sheetsPDF(layout, names, vals, title, view = VIEW) {
+/** more: extra HTML pages after the tabs. */
+export async function sheetsPDF(layout, names, vals, title, view = VIEW, more = []) {
   const { domToPDF } = await import('./pdf.js');
   try { await Promise.all(['400', '700'].map(w => document.fonts.load(`${w} 10pt 'Arimo Rep'`)).concat(['500', '600'].map(w => document.fonts.load(`${w} 10pt 'Oswald Rep'`)))); } catch { }
   const host = document.createElement('div');
@@ -429,6 +430,7 @@ export async function sheetsPDF(layout, names, vals, title, view = VIEW) {
   document.body.appendChild(host);
   try {
     const els = names.map(n => { const box = document.createElement('div'); box.style.cssText = 'display:inline-block;background:#fff;padding:2px'; box.innerHTML = sheetHTML(layout, n, vals[n], view).html; host.appendChild(box); return box; });
+    for (const h of more) { const box = document.createElement('div'); box.style.cssText = 'display:inline-block;background:#fff'; box.innerHTML = h; host.appendChild(box); els.push(box); }
     return await domToPDF(els, { size: [841.89, 595.28], margin: 16, title });
   } finally { host.remove(); }
 }

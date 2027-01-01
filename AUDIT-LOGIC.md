@@ -211,3 +211,8 @@ Ratings follow the sheet's All-Time Max tab: ICT 501 MVA, 400 kV lines 1672 A, 2
 - **Buses.** The bus limit is on MVA with 5 % allowed on both sides. The ICT MVAr is read on the HV side; what the ICT itself uses is within that allowance.
 - **MW alone** is used only against the energy meters, which give no MVAr: the maximum against the daily averages and the load factor.
 - **MVAr not entered** is reported. The pair's value at the same hour is offered, or else what the amps and kV leave after the MW.
+
+## 67. Downloads: five financial years and the SLD
+- **Maximum loading:** the last five financial years are on one page, for all ICTs and lines.
+- **Monthly energy audit → SLD:** average and maximum loading of every ICT and line on the single line diagram. The Average and Maximum switches choose what is printed. *This tab* saves that page; *In the full PDF* adds it after the audit sheets.
+- The average is the month's energy from the audit ÷ the hours of the month. The maximum is the month's entry in the register.

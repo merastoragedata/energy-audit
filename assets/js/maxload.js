@@ -429,9 +429,9 @@ function fyTable() {
   return { fys, rows: MAXEL.map(e => ({ e, cells: fys.map(fy => peak(rowsOf(e.id).filter(r => fyOf(r.ym) === fy))) })) };
 }
 function allView(main, head, actions, tabs) {
-  const { fys, rows: fr } = fyTable(), f0 = span() === 'all' ? 0 : Math.max(0, fys.length - 1);
+  const { fys, rows: fr } = fyTable(), f0 = span() === 'all' ? 0 : Math.max(0, fys.length - 5);
   let grp = '';
-  main.innerHTML = head(span() === 'all' ? 'The highest loading ever recorded, and the highest in each financial year (April to March)' : 'The highest loading in the last 12 months, and in the latest financial year (April to March) · All time shows every year', actions) + tabs + srcNote() +
+  main.innerHTML = head(span() === 'all' ? 'The highest loading ever recorded, and the highest in each financial year (April to March)' : 'The highest loading in the last 12 months, and in each of the last five financial years (April to March)', actions) + tabs + srcNote() +
   `<section class="card"><h3>${icon('report')} Maximum loading · ${spanLabel()}<span class="sp"></span>${spanToggle()}</h3><div class="scroll"><table class="tbl mlt"><thead><tr><th class="l">Element</th><th>Amp</th><th>MW</th><th>MVA</th><th>MVAr</th><th>kV</th><th>When</th><th class="l" style="min-width:150px">Loading on rating</th><th>Average MW<small>that month</small></th><th>Load factor</th></tr></thead><tbody>
   ${MAXEL.map(e => { const r = pkS(e.id), p = loadPct(e, r), au = r && auditAvg(e, r.ym), av = au ? au.mw : ok(r?.avg) && r.avg > 0 ? r.avg : null;
     const g = grp !== e.grp ? `<tr class="grp"><td colspan="10">${esc(e.grp)}</td></tr>` : ''; grp = e.grp;
@@ -440,10 +440,10 @@ function allView(main, head, actions, tabs) {
       <td class="l">${ok(p) ? `<div class="mlbar ${p > 100 ? 'bad' : p > 80 ? 'warn' : ''}"><i style="width:${Math.min(100, p)}%"></i><span class="m80"></span></div><small class="tri">${trio(e, r)}</small>` : '–'}</td>
       <td class="num">${f(av, 1)}${au ? '<small>energy audit</small>' : av ? '<small>register</small>' : ''}</td><td class="num">${av && r?.MW ? f(100 * av / r.MW) + ' %' : '–'}</td></tr>`; }).join('')}
   </tbody></table></div></section>
-  <section class="card"><h3>${icon('cal')} Financial-year maximum · Amp / MW / % loading <span class="sp"></span><span class="small muted">the highest amps in each year · ${f0 ? 'latest year' : 'every year'}</span></h3><div class="scroll"><table class="tbl mlt fy"><thead><tr><th class="l">Element</th>${fys.slice(f0).map(x => `<th>${x.replace('FY ', 'FY ')}</th>`).join('')}</tr></thead><tbody>
+  <section class="card fycard keep"><h3>${icon('cal')} Financial-year maximum · Amp / MW / % loading <span class="sp"></span><span class="small muted">the highest amps in each year · ${f0 ? 'last five years' : 'every year'}</span></h3><div class="scroll"><table class="tbl mlt fy"><thead><tr><th class="l">Element</th>${fys.slice(f0).map(x => `<th>${x.replace('FY ', 'FY ')}</th>`).join('')}</tr></thead><tbody>
   ${fr.map(({ e, cells }) => `<tr class="go" data-el="${e.id}" tabindex="0"><td class="l"><b>${esc(e.name)}</b></td>${cells.map((r, i) => { if (i < f0) return ''; const prev = cells[i - 1]; const up = r && prev && ok(r.MW) && ok(prev.MW) ? r.MW - prev.MW : null;
-      return `<td class="num fyc">${cell2(e, r, ok(up) ? ` <span class="${up > 0 ? 'up' : 'dn'}">${up > 0 ? '▲' : '▼'}${f(Math.abs(up))}</span>` : '')}</td>`; }).join('')}</tr>`).join('')}
-  </tbody></table></div><p class="small muted" style="margin-top:8px">▲ ▼ change in MW from the year before. ${f0 ? 'Choose All time above for every year.' : ''}</p></section>`;
+      return `<td class="num fyc">${cell2(e, r, ok(up) && Math.round(up) ? ` <span class="${up > 0 ? 'up' : 'dn'}">${up > 0 ? '▲' : '▼'}${f(Math.abs(up))}</span>` : '')}</td>`; }).join('')}</tr>`).join('')}
+  </tbody></table></div><p class="small muted" style="margin-top:8px">▲ ▼ change in MW from the year before. </p></section>`;
   $$('tr.go', main).forEach(tr => { const go = () => location.hash = '#/maxload/el/' + tr.dataset.el; tr.onclick = ev => { if (!ev.target.closest('a')) go(); }; tr.onkeydown = ev => { if (ev.key === 'Enter') go(); }; });
 }
 
@@ -563,25 +563,31 @@ const ML_CSS = `.dd .mlb{display:flex;align-items:center;gap:6px}.dd .mlb i{disp
 .dd tr.grp td{background:#F1F5F9!important;font-weight:700;text-align:left;color:${C.ink};font-size:10.5px;letter-spacing:.05em;text-transform:uppercase}
 .dd .mck{margin:0;padding-left:16px;font-size:11px;color:${C.ink2};display:grid;gap:3px}.dd .mck li.bad{color:${C.bad}}
 .dd .mlp td{white-space:nowrap}.dd .mlp td small{display:inline;white-space:nowrap}.dd .mlp td.l{white-space:normal;min-width:160px}.dd .mlp th,.dd .mlp td{padding-left:5px;padding-right:5px}.dd .fyc .c2w{white-space:nowrap}.dd .mlp td.fyc{white-space:nowrap}
-.dd td.pk{background:${C.goodL}!important;font-weight:700}.dd i.at{font-style:italic;font-weight:400;color:#475569;white-space:nowrap}.dd td.wn{white-space:nowrap;line-height:1.25;font-size:.95em}.dd .fyc{text-align:left;white-space:nowrap;line-height:1.35;font-size:.95em}.dd .mlp:has(.fyc) td.l{min-width:96px}.dd .fyc .c2{gap:6px}.dd .fyc .c2{display:flex;gap:8px;justify-content:space-between}.dd .fyc .c2p{font-weight:700}.dd .fyc .c2w{display:block;font-size:.92em}.dd .up{color:${C.bad};font-weight:700}.dd .dn{color:${C.good};font-weight:700}`;
+.dd .fy5{table-layout:fixed}.dd .fy5 th.l{width:92px}.dd .fy5 td{font-size:12px;line-height:1.2;padding:4px 3px}.dd .fy5 tr.grp td{padding:3px 6px}.dd .mlp.fy5 td.l{min-width:0;padding-left:7px}.dd td.pk{background:${C.goodL}!important;font-weight:700}.dd i.at{font-style:italic;font-weight:400;color:#475569;white-space:nowrap}.dd td.wn{white-space:nowrap;line-height:1.25;font-size:.95em}.dd .fyc{text-align:left;white-space:nowrap;line-height:1.35;font-size:.95em}.dd .mlp:has(.fyc) td.l{min-width:96px}.dd .fyc .c2{gap:6px}.dd .fyc .c2{display:flex;gap:8px;justify-content:space-between}.dd .fyc .c2p{font-weight:700}.dd .fyc .c2w{display:block;font-size:.92em}.dd .up{color:${C.bad};font-weight:700}.dd .dn{color:${C.good};font-weight:700}`;
 const sd = d => fmtDate(d).replace(/-20(\d\d)$/, '-$1');
 export function reportPages(ym) {
   const pages = [], s0 = set();
   const bar = p => ok(p) ? `<div class="mlb ${p > 100 ? 'r' : p > 80 ? 'w' : ''}"><div class="tr"><i style="width:${Math.min(100, p)}%"></i></div><span>${f(p)}%</span></div>` : '–';
-  // page 1: all-time maximum and the financial years
+  // page 1: the maximum over the chosen span
   let grp = '';
-  const { fys, rows: fr } = fyTable(), fyShow = span() === 'all' ? fys.slice(-5) : fys.slice(-1), sp12 = span() !== 'all';
+  const { fys, rows: fr } = fyTable(), fyShow = fys.slice(-5), sp12 = span() !== 'all';
   pages.push(`${header('Annexure A · maximum loading', sp12 ? 'Maximum loading · last 12 months' : 'All-time maximum loading', 'ICTs and lines', sp12 ? `${ymLong(ymAdd(ym, -11))} to ${ymLong(ym)}` : 'as recorded to ' + ymLong(months()[0]))}
     <table class="mlp"><thead><tr><th class="l">Line / ICT</th><th>Amp</th><th>MW</th><th>MVAr</th><th>kV</th><th>MVA</th><th>When</th><th style="width:92px">% loading</th><th>Avg MW</th><th>Load factor</th></tr></thead><tbody>
     ${MAXEL.map(e => { const r = pkS(e.id, sp12 ? ym : undefined), au = r && auditAvg(e, r.ym), av = au ? au.mw : ok(r?.avg) && r.avg > 0 ? r.avg : null; const g = grp !== e.grp ? `<tr class="grp"><td colspan="11">${esc(e.grp)}</td></tr>` : ''; grp = e.grp;
       return g + `<tr><td class="l"><b>${esc(e.name)}</b></td><td><b>${f(r?.A)}</b></td><td>${f(r?.MW)}</td><td>${f(r?.MVAr, 1)}</td><td>${f(r?.kV)}</td><td>${f(mvaOf(r), 1)}</td><td class="wn">${atDT2(r)}</td><td>${bar(loadPct(e, r))}</td><td>${f(av, 1)}</td><td>${av && r?.MW ? f(100 * av / r.MW) + '%' : '–'}</td></tr>`; }).join('')}
     </tbody></table>
-    <h2>Financial-year maximum (April to March) · Amp / MW / % loading${sp12 ? ' · latest year' : ''}</h2>
-    ${(() => { const G = []; for (let q = 0; q < fyShow.length; q += 3) G.push(fyShow.slice(q, q + 3)); return G; })().map(grp3 => `<table class="mlp"><thead><tr><th class="l">Element</th>${grp3.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>
-    ${fr.map(({ e, cells }) => { const k0 = fys.indexOf(grp3[0]); return `<tr><td class="l"><b>${esc(grp3.length > 1 ? e.short : e.name)}</b></td>${cells.slice(k0, k0 + grp3.length).map((r, j) => { const i = k0 + j, pv = cells[i - 1], up = r && pv && ok(r.MW) && ok(pv.MW) ? r.MW - pv.MW : null; return `<td class="fyc">${cell2(e, r, ok(up) ? ` <span class="${up > 0 ? 'up' : 'dn'}">${up > 0 ? '▲' : '▼'}${f(Math.abs(up))}</span>` : '')}</td>`; }).join('')}</tr>`; }).join('')}
-    </tbody></table>`).join('<div style="height:10px"></div>')}
-    <p class="cap" style="margin-top:8px">% loading: ICTs on MVA against ${s0.ict} MVA; 400 kV lines on amps against ${s0.a400} A; 220 kV lines against ${s0.a220} A. The bar's tick marks 80 %. Average MW is that month's energy-audit average (both directions ÷ hours). Load factor = average ÷ maximum. ▲ ▼ change from the year before.</p>`);
-  // page 2: the month, with the checks
+    <h2>Loading on rating at these maxima</h2><div class="box">${pairBars(MAXEL.map(e => ({ e, rp: loadPct(e, pkS(e.id, sp12 ? ym : undefined)), mp: null })), { avg: false, max: true })}</div>
+    <p class="cap" style="margin-top:8px">% loading: ICTs on MVA against ${s0.ict} MVA; 400 kV lines on amps against ${s0.a400} A; 220 kV lines against ${s0.a220} A. The bar's tick marks 80 %. Average MW is that month's energy-audit average (both directions ÷ hours). Load factor = average ÷ maximum.</p>`);
+  // page 2: the last five financial years on one page
+  grp = '';
+  pages.push(`${header('Annexure A · maximum loading', 'Financial-year maximum', `${fyShow[0] || ''} to ${(fyShow.at(-1) || '').replace('FY ', '')}`, 'April to March, highest of each year')}
+    <table class="mlp fy5"><thead><tr><th class="l">Line / ICT</th>${fyShow.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>
+    ${fr.map(({ e, cells }) => { const g = grp !== e.grp ? `<tr class="grp"><td colspan="${fyShow.length + 1}">${esc(e.grp)}</td></tr>` : ''; grp = e.grp;
+      return g + `<tr><td class="l"><b>${esc(e.short)}</b></td>${fyShow.map(fy => { const i = fys.indexOf(fy), r = cells[i], pv = cells[i - 1], up = r && pv && ok(r.MW) && ok(pv.MW) ? r.MW - pv.MW : null, p = loadPct(e, r);
+        return `<td>${r && ok(r.A ?? r.MW) ? `<b>${f(r.A)} A / ${f(r.MW)} MW</b><br><b class="${pcls(p)}">${f(p)} %</b>${ok(up) && Math.round(up) ? ` <span style="font-weight:700;color:${up > 0 ? C.bad : C.good}">${up > 0 ? '▲' : '▼'}${f(Math.abs(up))}</span>` : ''}<br>${atDT2(r)}` : '–'}</td>`; }).join('')}</tr>`; }).join('')}
+    </tbody></table>
+    <p class="cap" style="margin-top:6px">▲ ▼ change in MW from the year before.</p>`);
+  // page 3: the month, with the checks
   grp = '';
   const mr = MAXEL.map(e => { const r = rowAt(e.id, ym); return { e, r, au: auditAvg(e, ym), cs: checks(e, r, ym) }; });
   pages.push(`${header('Maximum loading · month', ymLong(ym), 'Checked against', 'the energy audit')}
