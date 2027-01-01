@@ -45,12 +45,12 @@ const NAV = [
   { id: 'planning', label: 'Outage planning', ic: 'cal' },
   { sec: 'System', admin: true },
   { id: 'admin', label: 'Admin', ic: 'cog', admin: true },
-  { sec: 'Other pages', other: true },
+  { id: 'diagnostic', url: 'https://merastoragedata.github.io/trial/', label: 'Diagnostic Portal', ic: 'gauge', other: true },
   { id: 'lines', url: 'https://merastoragedata.github.io/Lines/', label: 'Lines', ic: 'plan', other: true },
-  { id: 'network', url: 'https://merastoragedata.github.io/Lines/network.html', label: 'Network & Outage', ic: 'flash', other: true },
 ];
 // admin: admins only; other: admins with a real account, not the trial, which anyone can open
 const shown = n => n.other ? isAdmin() && !store.demo : !n.admin || isAdmin();
+const others = () => NAV.filter(n => n.other && shown(n));   // the two other portals, kept in view below the scrolling menu
 const navTo = n => n.url || '#/' + (n.href || n.id);   // url: a page of another portal
 const PAGES = { home: homePage, entry: entryPage, review: reviewPage, report: reportPage, cards: cardsPage, card: cardPage, settle: settlePage, downloads: downloadsPage, maxload: maxloadPage, maxsheet: maxRegPage, approvals: sheetReqPage, station: stationPage, timing: timingPage, sld: sldPage, interruptions: intrPage, planning: planPage, admin: adminPage };
 
@@ -214,7 +214,8 @@ function shell() {
   app.innerHTML = `<div class="shell">
     <aside class="side" id="side" aria-label="Main navigation"><div class="side-in">
       <div class="brand"><div class="logo">${icon('bolt')}</div><div><b>Karjat 400 kV</b><small>Energy audit</small></div></div>
-      <nav class="nav"><span class="ind" aria-hidden="true"></span>${NAV.filter(shown).map(n => n.sec ? `<div class="sec">${n.sec}</div>` : `<a href="${navTo(n)}" data-id="${n.id}">${icon(n.ic)}<span>${n.label}</span>${n.badge ? `<span class="soon" data-badge="${n.id}"></span>` : ''}</a>`).join('')}</nav>
+      <nav class="nav"><span class="ind" aria-hidden="true"></span>${NAV.filter(n => shown(n) && !n.other).map(n => n.sec ? `<div class="sec">${n.sec}</div>` : `<a href="${navTo(n)}" data-id="${n.id}">${icon(n.ic)}<span>${n.label}</span>${n.badge ? `<span class="soon" data-badge="${n.id}"></span>` : ''}</a>`).join('')}</nav>
+      ${others().length ? `<nav class="others" aria-label="Other pages"><div class="sec">Other pages</div>${others().map(n => `<a href="${n.url}">${icon(n.ic)}<span>${n.label}</span></a>`).join('')}</nav>` : ''}
       <div class="me"><div class="avatar">${esc(u.name[0] || '?')}</div><div style="flex:1;min-width:0" title="${esc(u.name)}"><b style="display:block">${esc(u.name)}</b><span class="muted small">${esc(u.role)}</span></div><button class="btn ghost sm" id="mypw" aria-label="Change my password" title="Change my password">${icon('lock')}</button><button class="btn ghost sm" id="logout" aria-label="Sign out" title="Sign out">${icon('out')}</button></div>
     </div></aside>
     <main class="main" id="main" tabindex="-1"></main>
@@ -226,7 +227,7 @@ function shell() {
 const TABS = [{ id: 'home', label: 'Home', ic: 'home' }, { id: 'entry', label: 'Enter', ic: 'edit' }, { id: 'cards', label: 'Reports', ic: 'cards' }, { id: 'downloads', label: 'Downloads', ic: 'download' }, { id: 'more', label: 'More', ic: 'menu' }];
 const TAB_OF = { home: 'home', entry: 'entry', cards: 'cards', card: 'cards', report: 'cards', maxload: 'cards', maxsheet: 'cards', approvals: 'cards', station: 'cards', downloads: 'downloads' };
 function moreSheet() {
-  const close = modal(`<div class="sheet"><div class="grab" aria-hidden="true"></div><h3>All pages</h3><div class="sheet-g">${NAV.filter(n => n.id && shown(n)).map(n => `<a href="${navTo(n)}" data-close>${icon(n.ic)}<span>${n.label}</span>${n.badge && n.badge() ? `<b class="soon">${n.badge()}</b>` : ''}</a>`).join('')}</div>
+  const close = modal(`<div class="sheet"><div class="grab" aria-hidden="true"></div>${others().length ? `<h3>Other pages</h3><div class="sheet-g two">${others().map(n => `<a href="${n.url}" data-close>${icon(n.ic)}<span>${n.label}</span></a>`).join('')}</div>` : ''}<h3>All pages</h3><div class="sheet-g">${NAV.filter(n => n.id && shown(n) && !n.other).map(n => `<a href="${navTo(n)}" data-close>${icon(n.ic)}<span>${n.label}</span>${n.badge && n.badge() ? `<b class="soon">${n.badge()}</b>` : ''}</a>`).join('')}</div>
     <div class="sheet-me"><div class="avatar">${esc(S.user.name[0] || '?')}</div><div style="flex:1"><b>${esc(S.user.name)}</b><div class="muted small">${esc(S.user.role)}</div></div><button class="btn sm" id="sh-pw">${icon('lock')} Password</button><button class="btn sm" id="sh-out">${icon('out')} Sign out</button></div></div>`, card => {
     card.parentElement.classList.add('as-sheet');
     $('#sh-out', card).onclick = () => { close(); api.logout(); location.hash = ''; loginPage(); };

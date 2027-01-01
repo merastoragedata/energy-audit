@@ -1420,3 +1420,10 @@ table.shn .snm .nm-f{display:none}table.shn .snm .nm-s{display:inline}
 body.exporting .fycard .scroll{overflow:visible}body.exporting .fycard .mlt.fy{table-layout:fixed;width:100%}
 body.exporting .fycard .fyc{min-width:0;padding:8px 6px;line-height:1.45}body.exporting .fycard th:first-child{width:15%}
 body.exporting .fycard td.l,body.exporting .fycard td.l *{white-space:normal!important}body.exporting .fycard .fyc .c2{display:block}body.exporting .fycard .fyc .c2p{display:block}body.exporting .fycard .fyc .c2w,body.exporting .fycard .fyc i.at{white-space:normal}
+
+/* links to the other two portals: fixed below the menu, so they never scroll out of view */
+.others{flex:none;display:grid;gap:2px;border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
+.others .sec{font-size:13.5px;text-transform:uppercase;letter-spacing:.12em;color:var(--faint);padding:8px 12px 4px}
+.others a{display:flex;align-items:center;gap:11px;height:40px;padding:0 12px;border-radius:12px;color:var(--ink-2);font-weight:500;font-size:15.5px;text-decoration:none}
+.others a:hover{background:var(--glass-hi);color:var(--ink)}.others .icon{width:19px;height:19px;flex:none;color:var(--a1)}
+.sheet-g.two{grid-template-columns:1fr 1fr;margin-bottom:16px}
