@@ -82,6 +82,8 @@ new MutationObserver(() => dateFx(document.body)).observe(document.documentEleme
 new MutationObserver(() => pwEyes(document.body)).observe(document.documentElement, { childList: true, subtree: true });
 // ---------- boot ----------
 async function boot() {
+  const u = new URL(location.href);   // opened from Lines with ?signin=1: a trial left open in this tab is not a login
+  if (u.searchParams.has('signin')) { u.searchParams.delete('signin'); history.replaceState(null, '', u); if (store.demo) { api.logout(); return loginPage(); } }
   if (!store.user || (!store.token && !store.user.sess && !store.demo)) return loginPage();
   if (!store.demo) { if (store.url) serviceUrl(); else await serviceUrl(); masterState(); }   // a new deployment's link reaches remembered devices too
   const cached = !api.pre && cachedData();
