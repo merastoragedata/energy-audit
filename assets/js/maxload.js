@@ -72,6 +72,10 @@ export const rowAt = (id, ym) => S.maxload.find(r => r.el === id && r.ym === ym)
 const peak = rows => rows.reduce((b, r) => !b || (r.A ?? -1) > (b.A ?? -1) ? r : b, null);   // by Amp, as the MSETCL all-time sheet
 export { peak, sev };
 export const months = () => [...new Set(S.maxload.map(r => r.ym))].sort().reverse();
+/** Months after the last entered one up to this month, oldest first (at most the last 12): still to be entered. */
+export function openMonths() { const n = new Date(), ymOf = k => { const d = new Date(n.getFullYear(), n.getMonth() - k, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }, last = months()[0]; return last ? Array.from({ length: 12 }, (_, k) => ymOf(11 - k)).filter(m => m > last) : [ymOf(0)]; }
+const ended = () => openMonths().slice(0, -1);   // this month is not over yet
+const dueNote = () => { const L = ended(); return !L.length || !months().length ? '' : `<div class="mx-src warn" id="mxDue">${icon('info')}<span><b>${L.map(ymLong).join(', ')}: not entered yet.</b> ${S.maxSrc === 'demo' ? '' : 'Neither the workbook nor the portal has the maximum loading of ' + (L.length > 1 ? 'these months' : 'this month') + '. '}${isStaff() ? `<a href="#/maxsheet/m/${L[0]}">Enter ${ymLong(L[0])}</a>` : ''}</span></div>`; };
 
 // ---------- the register as one electrical system ----------
 // Checks normally read the saved register. While rows are being typed, or wait in the sheet for approval, they must be judged
@@ -374,7 +378,7 @@ function monthView(main, ym, ms, head, actions, tabs) {
     </section>`;
   };
   let grp = '';
-  main.innerHTML = head(`${ymLong(ym)} · highest loading of each ICT and line`, `<div class="mx-nav"><a class="btn ghost sm" ${ms.includes(ymAdd(ym, -1)) ? `href="#/maxload/${ymAdd(ym, -1)}"` : 'aria-disabled="true"'} aria-label="Previous month">‹</a><select id="mlym" aria-label="Month">${ms.map(m => `<option value="${m}" ${m === ym ? 'selected' : ''}>${ymLong(m)}</option>`).join('')}</select><a class="btn ghost sm" ${ms.includes(ymAdd(ym, 1)) ? `href="#/maxload/${ymAdd(ym, 1)}"` : 'aria-disabled="true"'} aria-label="Next month">›</a></div>${actions}`) + tabs + srcNote() +
+  main.innerHTML = head(`${ymLong(ym)} · highest loading of each ICT and line`, `<div class="mx-nav"><a class="btn ghost sm" ${ms.includes(ymAdd(ym, -1)) ? `href="#/maxload/${ymAdd(ym, -1)}"` : 'aria-disabled="true"'} aria-label="Previous month">‹</a><select id="mlym" aria-label="Month">${ms.map(m => `<option value="${m}" ${m === ym ? 'selected' : ''}>${ymLong(m)}</option>`).join('')}</select><a class="btn ghost sm" ${ms.includes(ymAdd(ym, 1)) ? `href="#/maxload/${ymAdd(ym, 1)}"` : 'aria-disabled="true"'} aria-label="Next month">›</a></div>${actions}`) + tabs + srcNote() + dueNote() +
   `${heroHTML()}
   <div class="mx-two">
     <section class="card mx-ict"><h3>${icon('gauge')} ICTs at their maximum <span class="sp"></span><span class="small muted">MVA on ${set().ict} MVA · mark at 80 %</span></h3>
@@ -465,7 +469,7 @@ function elView(main, e, head, actions, tabs) {
   const rows = rowsOf(e.id), R = rating(e), all = peak(rows), last = rows.at(-1);
   const fys = [...new Set(rows.map(r => fyOf(r.ym)))].sort(), fyNow = fys.at(-1), fyPk = peak(rows.filter(r => fyOf(r.ym) === fyNow));
   const labels = rows.map(r => ymL(r.ym)), au = rows.map(r => auditAvg(e, r.ym)?.mw ?? (ok(r.avg) && r.avg > 0 ? r.avg : null));
-  main.innerHTML = head(`${esc(e.name)} · rising trend of loading`, `${actions}`) + tabs + srcNote() + elStrip(e.id) +
+  main.innerHTML = head(`${esc(e.name)} · rising trend of loading`, `${actions}`) + tabs + srcNote() + dueNote() + elStrip(e.id) +
   (!rows.length ? '<section class="card empty">Nothing recorded for this element yet.</section>' :
   `<div class="grid g4 ml-k">
     <div class="card kpi"><div class="lab">All-time maximum</div><div class="val tri-v">${trioH(e, all)}</div><div class="foot">${atDT(all)}</div></div>
@@ -499,7 +503,7 @@ function elView(main, e, head, actions, tabs) {
 
 // ---------- monthly entry ----------
 function entryModal(ym0) {
-  const now = new Date(), def = ym0 || `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
+  const now = new Date(), def = ym0 || ended()[0] || `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
   modal(`<h3>${icon('edit')} Enter maximum and minimum loading</h3>
     <form id="mlf" class="mlform"><label class="f">Month<input type="month" name="ym" value="${def}" required></label>
     <p class="small muted">For each element, the highest amps in the month with the MW, MVAr and voltage at that moment. MVA, % loading and the checks update as you type.</p>

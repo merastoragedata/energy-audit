@@ -11,7 +11,7 @@ import { S, isStaff } from './state.js';
 import { MIN_FIELDS, hasMin } from './maxmin.js';
 import { api, store } from './api.js';
 import { top, reload } from './app.js';
-import { checks, pfOf, withRows, stationHtml, rowAt, loadPct, mvaOf, rating, auditAvg, dayStats, months, tone, n1, PAIRS } from './maxload.js';
+import { openMonths, checks, pfOf, withRows, stationHtml, rowAt, loadPct, mvaOf, rating, auditAvg, dayStats, months, tone, n1, PAIRS } from './maxload.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const ymL = ym => `${MON[+ym.slice(5) - 1]} ${ym.slice(0, 4)}`;
@@ -189,7 +189,7 @@ function trend(e) {
 export function maxRegPage(main, arg) {
   const [p1, p2] = String(arg || '').split('/'), ms = months(), cur = nowYM();
   const view = p1 === 'e' ? 'el' : 'month';
-  const mlist = [...new Set([...ms, cur])].sort().reverse();
+  const mlist = [...new Set([...ms, ...openMonths(), cur])].sort().reverse();
   const ym = view === 'month' ? (mlist.includes(p2) ? p2 : ms[0] || cur) : null;
   const e = view === 'el' ? (EL[p2] || MAXEL[0]) : null;
   const list = view === 'month' ? MAXEL.map(el => [el, ym]) : elMonths(e).map(m => [e, m]);
