@@ -7,6 +7,7 @@ import { C } from './download.js';
 import { lv } from './lv.js';
 import { atTxt, rowAt, rowsOf, peak, loadPct } from './maxload.js';
 import { avgPct } from './flowdata.js';
+import { hasMin } from './maxmin.js';
 
 const ok = v => v != null && Number.isFinite(v);
 const f = (v, dp = 0) => ok(v) ? v.toFixed(dp) : '–';
@@ -23,9 +24,12 @@ function loadLines(e, avg, r, V) {
     lab('Maximum', C.blue);
     if (!r || !ok(r.A ?? r.MW)) out.push(['not entered', 21, 400, C.ink2, 28]);
     else { const p = loadPct(e, r), w = atTxt(r, false).replace('@ ', ''); val(`${f(r.MW)} MW · ${f(p)} %`, p); out.push([`${f(r.A)} A`, 23, 400, C.ink, 28]); if (w) out.push([w, 19, 400, C.ink2, 26]); }
+    if (hasMin(r)) out.push([minLine(r), 21, 700, C.ink, 30]);
   }
   return out;
 }
+/** The month's minimum in one line, where it was entered. */
+const minLine = r => hasMin(r) ? `Min ${ok(r.mnMW) ? f(r.mnMW) + ' MW' : ''}${ok(r.mnA) ? `${ok(r.mnMW) ? ' · ' : ''}${f(r.mnA)} A` : ''}` : '';
 /** The same with the all-time maximum added, in smaller type: [text, size, weight, colour, height, label on the same line]. */
 function loadLinesAll(e, avg, r, V) {
   const out = [], wide = e.kv === 400;
@@ -34,6 +38,7 @@ function loadLinesAll(e, avg, r, V) {
     out.push([[`${f(q.A)} A`, atTxt(q).replace('@ ', '').replace(' hrs', '')].filter(Boolean).join(' · '), 17, 400, C.ink2, 24, wide ? [] : undefined]); };
   if (V.avg) { const p = avgPct(e, avg); row('Average', C.teal, `${f(avg)} MW · ${f(p)} %`, p); }
   if (V.max) mx('Maximum', C.blue, r);
+  if (V.max && hasMin(r)) out.push([minLine(r), wide ? 20 : 18, 700, C.ink, 25, wide ? [] : undefined]);
   mx('All-time max', C.vio, peak(rowsOf(e.id)));
   return out;
 }
@@ -57,8 +62,10 @@ export function sldPrintHTML(ym, V = { ...lv(), all: sldAll() }) {
   const a = S.audit, [y, m] = ym.split('-').map(Number), r = a.month(y, m); if (!r) return '';
   const E = Object.fromEntries(r.rows.map(q => [q.key, q.mwh])), hours = 24 * new Date(y, m, 0).getDate();
   const avg = e => { const v = e.avg.map(c => E[c]); return v.every(ok) ? v.reduce((p, q) => p + q, 0) / hours : null; };
-  const lines = id => (V.all ? loadLinesAll : loadLines)(EL[id], avg(EL[id]), rowAt(id, ym), V), net = b => (E[b + 'I'] || 0) - (E[b + 'E'] || 0);
-  const h4 = boxH(1, lines('404')), h2 = boxH(2, lines('205')), hi = boxH(1, lines('ict1')), gap = Math.min(330, Math.max(hi + 34, 940 - 92 - h4 - h2 - 84));
+  const raw = id => (V.all ? loadLinesAll : loadLines)(EL[id], avg(EL[id]), rowAt(id, ym), V), tall = ids => Math.max(...ids.map(i => raw(i).reduce((p, l) => p + l[4], 0)));
+  const sum = tall(['404', '407', '410', '413']) + tall(['205', '206', '209', '210', '211', '212']) + tall(['ict1', 'ict2']), k = Math.min(1, 560 / sum);   // what the page leaves for the rows of the three boxes
+  const lines = id => raw(id).map(([v, z, w, c, h, lab]) => [v, z * k, w, c, h * k, lab]), net = b => (E[b + 'I'] || 0) - (E[b + 'E'] || 0);
+  const top = (n, ids) => Math.max(...ids.map(i => boxH(n, lines(i)))), h4 = top(1, ['404', '407', '410', '413']), h2 = top(2, ['205', '206', '209', '210', '211', '212']), hi = top(1, ['ict1', 'ict2']), gap = Math.min(330, Math.max(hi + 34, 940 - 92 - h4 - h2 - 84));
   const Y4 = 92 + Math.max(0, (852 - h4 - h2 - 84 - gap) / 2) + h4 + 42, Y2 = Y4 + gap;
   const month = new Date(y, m - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
   let s = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="display:block" role="img" aria-label="Single line diagram, ${esc(month)}">`;

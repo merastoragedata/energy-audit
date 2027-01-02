@@ -1,6 +1,7 @@
 // Energy audit engine: daily and monthly balances, average loading, checks and
 // estimates. Pure functions over the readings; the same code runs on live and demo data.
 import { CHANNELS, CH, BALANCES, ICT, SAME_ICT, BAYS } from './channels.js';
+import { daily } from './assess.js';
 
 export const LIM = { lo: 1.5, hi: 3 };
 export const DEFAULTS = {
@@ -31,6 +32,7 @@ export class Audit {
     }
     this.dates = [...this.byDate.keys()].sort();
     this._norms = null;
+    this.asmDay = daily(opts.assess);   // register -> date -> MWh assessed
     this.pickDups(opts.picks || {});
   }
   // A date with more than one row: use the row that fits the checks best. The sheet itself (MWh Data) always
@@ -71,10 +73,13 @@ export class Audit {
     if (x < 0 && prev > 3.5e6 && prev < this.s.rollover && cur < 1.5e6) x += this.s.rollover;   // a register past the rollover point never rolls over: a short reading is a typing error
     return x;
   }
-  inc(d, k, ov) {
-    const p = this.prevDate(d); if (!p) return null;
-    return this.diff(this.val(p, k, ov), this.val(d, k, ov));
-  }
+  /** MWh assessed for a register after the reading of p, up to and with d: a day without a reading passes it on to the next reading. */
+  asm(p, d, k) { const m = this.asmDay.get(k); if (!m) return 0; let s = 0; for (const [x, v] of m) if (x > p && x <= d) s += v; return s; }
+  /** Final MWh between two readings: the reading difference plus the assessment. */
+  net(p, d, k, ov) { const x = this.diff(this.val(p, k, ov), this.val(d, k, ov)); return x == null ? null : x + this.asm(p, d, k); }
+  /** Runs fn as if these were the saved assessments. */
+  trial(rows, fn) { const o = this.asmDay; this.asmDay = daily(rows); try { return fn(); } finally { this.asmDay = o; } }
+  inc(d, k, ov) { const p = this.prevDate(d); return p ? this.net(p, d, k, ov) : null; }
   // one day: increments, balances, loading
   /** Average loading of the ICTs on MVA. The meters give MW only; s.pfIct gives each ICT's own power factor from its MW and MVAr in the register. */
   ictPct(mw) { return mw.map((m, i) => 100 * m / (this.s.ictRatingMVA * (this.s.pfIct ? this.s.pfIct(i) : this.s.pf))); }
@@ -82,10 +87,10 @@ export class Audit {
     const p = this.prevDate(d);
     if (!p || !this.has(d) && !(ov && ov[d])) return null;
     const gap = Math.round((parse(d) - parse(p)) / DAY);
-    const inc = {}, mw = {};
+    const inc = {}, mw = {}, reg = {}, asm = {};
     for (const c of CHANNELS) {
-      const x = this.diff(this.val(p, c.key, ov), this.val(d, c.key, ov));
-      inc[c.key] = x; mw[c.key] = x == null ? null : x / (24 * gap);
+      const g = this.diff(this.val(p, c.key, ov), this.val(d, c.key, ov)), z = this.asm(p, d, c.key), x = g == null ? null : g + z;
+      reg[c.key] = g; asm[c.key] = z; inc[c.key] = x; mw[c.key] = x == null ? null : x / (24 * gap);
     }
     const sum = ks => ks.reduce((a, k) => a + (inc[k] || 0), 0) / 1000;
     const bal = {};
@@ -104,7 +109,7 @@ export class Audit {
     // the day still shows its balance (so the checks can find the error) but is left out of every average
     const bad = new Set(CHANNELS.filter(c => c.kind !== 'spare' && (inc[c.key] == null || inc[c.key] < 0 || inc[c.key] / hours > 2500)).map(c => c.key));
     const full = !SSK.some(k => bad.has(k));
-    return { date: d, prev: p, gap, inc, mw, bal, ict, ictN, loadMW, ictMW, get ictPct() { return pct(); }, exportMW: bal.SS.E * 1000 / hours, bad, full, okk: ks => !ks.some(k => bad.has(k)) };
+    return { date: d, prev: p, gap, inc, reg, asm, mw, bal, ict, ictN, loadMW, ictMW, get ictPct() { return pct(); }, exportMW: bal.SS.E * 1000 / hours, bad, full, okk: ks => !ks.some(k => bad.has(k)) };
   }
   // learned behaviour from the last 120 entered days
   norms() {
@@ -154,7 +159,7 @@ export class Audit {
     const ictOut = ['H1E', 'H2E'].some(z => this.intrOf(d, CH[z].bay)) || ['L1I', 'L2I'].some(z => this.intrOf(d, CH[z].bay));
     const selfOut = this.intrOf(d, c.bay);
     const add = (key, rel, label, r, tolAbs, tolRel, blocked) => {
-      const mu = this.diff(this.val(p, key, ov), this.val(d, key, ov));
+      const mu = this.net(p, d, key, ov);
       const outage = this.intrOf(d, CH[key].bay);
       const usable = !!r && mu != null && mu >= 300 && !blocked && !outage && !selfOut;
       out.push({ key, rel, label, mu, ratio: r, exp: mu != null && r ? mu * r : null, usable, tolAbs, tolRel,
@@ -200,13 +205,14 @@ export class Audit {
     if (nv != null && x >= 0 && this.diff(v, nv) < 0) out.push({ level: 'bad', code: 'abovenext', text: `Above the next day's reading (${fmt(nv)}): ${fmtDate(nx)} would run backwards` });
     else if (t < 50 && x > 50) out.push({ level: 'bad', code: 'idle', text: `Register is normally idle but moved ${fmt(x)} MWh` });
     else if (t > 500 && x > Math.max(3 * t, t + 15000)) out.push({ level: 'bad', code: 'high', text: `${(x / 1000).toFixed(2)} MU is far above normal ${(t / 1000).toFixed(2)} MU` });
-    else if (t > 500 && x < 5 && !this.intrOf(d, c.bay)) out.push({ level: 'warn', code: 'stuck', text: 'Same as previous reading, but this register normally moves' });
+    else if (t > 500 && x < 5 && !this.intrOf(d, c.bay) && !this.asm(p, d, k)) out.push({ level: 'warn', code: 'stuck', text: 'Same as previous reading, but this register normally moves' });
     // parallel elements, in order: own ICT other side, then other ICT same side (no cross-ICT check
     // if either ICT has an outage), then the twin circuit (skipped if either circuit has an outage)
+    const z = this.asm(p, d, k), fin = x + z;   // compared on the final energy, as the others are
     for (const pe of this.parallels(d, k, ov)) {
       if (!pe.usable || pe.exp == null || x < 0) continue;
-      const dev = x - pe.exp;
-      if (Math.abs(dev) > Math.max(pe.tolAbs, pe.tolRel * pe.exp)) out.push({ level: 'warn', code: 'twin', rel: pe.rel, text: `${pe.label}: ${CH[pe.key].name} gives ${(pe.exp / 1000).toFixed(3)} MU; this reading gives ${(x / 1000).toFixed(3)} MU (${dev > 0 ? '+' : ''}${(dev / 1000).toFixed(3)})` });
+      const dev = fin - pe.exp;
+      if (Math.abs(dev) > Math.max(pe.tolAbs, pe.tolRel * pe.exp)) out.push({ level: 'warn', code: 'twin', rel: pe.rel, text: `${pe.label}: ${CH[pe.key].name} gives ${(pe.exp / 1000).toFixed(3)} MU; this reading ${z ? 'with its assessment ' : ''}gives ${(fin / 1000).toFixed(3)} MU (${dev > 0 ? '+' : ''}${(dev / 1000).toFixed(3)})` });
     }
     const tw = out.filter(z => z.code === 'twin');
     if (tw.length >= 2) tw.forEach(z => { z.level = 'bad'; });
@@ -218,18 +224,18 @@ export class Audit {
     const n = this.norms(), c = CH[k], p = this.prevDate(d); if (!p) return [];
     const pv = this.val(p, k, ov); if (pv == null) return [];
     const gap = Math.round((parse(d) - parse(p)) / DAY), out = [];
-    const self = this.intrOf(d, c.bay);
+    const self = this.intrOf(d, c.bay), zz = this.asm(p, d, k), pb = pv - zz;   // what the others imply is the final energy: the reading shows it less the assessment
     if (n.typ[k] < 50 / 1) out.push({ v: pv, how: 'Idle register: same as previous reading', rank: 1 });
     const ictP = SAME_ICT[k];
     if (ictP && n.ratio[k + '/' + ictP]) {
-      const pi = this.diff(this.val(p, ictP, ov), this.val(d, ictP, ov));
-      if (pi != null && pi > 0.3 * n.typ[ictP] * gap) out.push({ v: pv + pi * n.ratio[k + '/' + ictP], how: `Same day, same ICT: ${CH[ictP].name} × normal ratio ${n.ratio[k + '/' + ictP].toFixed(4)}`, rank: 2 });
+      const pi = this.net(p, d, ictP, ov);
+      if (pi != null && pi > 0.3 * n.typ[ictP] * gap) out.push({ v: pb + pi * n.ratio[k + '/' + ictP], how: `Same day, same ICT: ${CH[ictP].name} × normal ratio ${n.ratio[k + '/' + ictP].toFixed(4)}`, rank: 2 });
     }
     const sameSide = { H1E: 'H2E', H2E: 'H1E', L1I: 'L2I', L2I: 'L1I' }[k];
     if (sameSide) {
       const anyIctOut = ['H1E', 'H2E', 'L1I', 'L2I'].some(z => this.intrOf(d, CH[z].bay));
-      const oi = this.diff(this.val(p, sameSide, ov), this.val(d, sameSide, ov)), r = n.share[k] / n.share[sameSide];
-      if (!anyIctOut && oi != null && oi > 0.3 * n.typ[sameSide] * gap) out.push({ v: pv + oi * r, how: `Same day, other ICT ${k.startsWith('H') ? 'HV to HV' : 'LV to LV'}: ${CH[sameSide].name} × normal sharing ${r.toFixed(3)} (both ICTs in service)`, rank: 2.2 });
+      const oi = this.net(p, d, sameSide, ov), r = n.share[k] / n.share[sameSide];
+      if (!anyIctOut && oi != null && oi > 0.3 * n.typ[sameSide] * gap) out.push({ v: pb + oi * r, how: `Same day, other ICT ${k.startsWith('H') ? 'HV to HV' : 'LV to LV'}: ${CH[sameSide].name} × normal sharing ${r.toFixed(3)} (both ICTs in service)`, rank: 2.2 });
     }
     const ictBus = { H1E: ['B4', 'H2E', 1], H2E: ['B4', 'H1E', 2], L1I: ['B2', 'L2I', 1], L2I: ['B2', 'L1I', 2] }[k];
     if (ictBus) {
@@ -242,21 +248,21 @@ export class Audit {
         const total = b === 'B4' ? (1 - a) * restI - restE : restE / (1 - a) - restI;
         const oOut = this.intrOf(d, CH[other].bay), sOut = this.intrOf(d, c.bay);
         const sh = sOut && !oOut ? 0 : oOut && !sOut ? 1 : n.share[k];
-        if (total > 0) out.push({ v: pv + total * sh, how: `${b === 'B4' ? '400 kV lines' : '220 kV feeders'} leave ${(total / 1000).toFixed(3)} MU for the ICTs (bus loss ${n.avgLoss[b].toFixed(2)} %); ICT-${no} share ${(100 * sh).toFixed(1)} %${sh === n.share[k] ? ' by normal duty' : ', other ICT out'}`, rank: 2.5 });
+        if (total > 0) out.push({ v: pb + total * sh, how: `${b === 'B4' ? '400 kV lines' : '220 kV feeders'} leave ${(total / 1000).toFixed(3)} MU for the ICTs (bus loss ${n.avgLoss[b].toFixed(2)} %); ICT-${no} share ${(100 * sh).toFixed(1)} %${sh === n.share[k] ? ' by normal duty' : ', other ICT out'}`, rank: 2.5 });
         // the same ICT seen from the other bus, through the ICT's own normal loss
         const pair = SAME_ICT[k], r = n.ratio[k + '/' + pair];
         if (pair && r) {
           const ob = b === 'B4' ? 'B2' : 'B4', od = BALANCES[ob], oa = n.avgLoss[ob] / 100, oKeys = ob === 'B4' ? ['H1E', 'H2E'] : ['L1I', 'L2I'];
           const oI = od.imp.filter(x => !oKeys.includes(x)).reduce((t, x) => t + inc(x), 0), oE = od.exp.filter(x => !oKeys.includes(x)).reduce((t, x) => t + inc(x), 0);
           const oTot = ob === 'B4' ? (1 - oa) * oI - oE : oE / (1 - oa) - oI, osh = sOut && !oOut ? 0 : oOut && !sOut ? 1 : n.share[pair];
-          if (oTot > 0) out.push({ v: pv + oTot * osh * r, how: `Seen from the ${ob === 'B4' ? '400 kV' : '220 kV'} bus: ICT-${no} ${pair.startsWith('H') ? 'HV' : 'LV'} ${(oTot * osh / 1000).toFixed(3)} MU × normal ICT ratio ${r.toFixed(4)}`, rank: 2.7 });
+          if (oTot > 0) out.push({ v: pb + oTot * osh * r, how: `Seen from the ${ob === 'B4' ? '400 kV' : '220 kV'} bus: ICT-${no} ${pair.startsWith('H') ? 'HV' : 'LV'} ${(oTot * osh / 1000).toFixed(3)} MU × normal ICT ratio ${r.toFixed(4)}`, rank: 2.7 });
         }
       }
     }
     if (c.twin && n.ratio[k + '/' + c.twin]) {
       const twinOut = this.intrOf(d, CH[c.twin].bay);
-      const ti = this.diff(this.val(p, c.twin, ov), this.val(d, c.twin, ov));
-      if (!twinOut && !self && ti != null && ti > 0.15 * n.typ[c.twin] * gap) out.push({ v: pv + ti * n.ratio[k + '/' + c.twin], how: `Same day, twin ${CH[c.twin].name} × normal ratio ${n.ratio[k + '/' + c.twin].toFixed(4)} (both in service)`, rank: 3 });
+      const ti = this.net(p, d, c.twin, ov);
+      if (!twinOut && !self && ti != null && ti > 0.15 * n.typ[c.twin] * gap) out.push({ v: pb + ti * n.ratio[k + '/' + c.twin], how: `Same day, twin ${CH[c.twin].name} × normal ratio ${n.ratio[k + '/' + c.twin].toFixed(4)} (both in service)`, rank: 3 });
     }
     const b = ['SS', 'B4', 'B2'].find(x => BALANCES[x].imp.includes(k) || BALANCES[x].exp.includes(k));
     if (b) {
@@ -264,12 +270,12 @@ export class Audit {
       if (dd) {
         const a = n.avgLoss[b] / 100, own = dd.inc[k] || 0, I = dd.bal[b].I * 1000, E = dd.bal[b].E * 1000;
         const need = BALANCES[b].imp.includes(k) ? E / (1 - a) - (I - own) : (1 - a) * I - (E - own);
-        if (need >= 0) out.push({ v: pv + need, how: `Same-day ${BALANCES[b].label} balance at average loss ${n.avgLoss[b].toFixed(2)} %`, rank: 4 });
+        if (need >= 0) out.push({ v: pb + need, how: `Same-day ${BALANCES[b].label} balance at average loss ${n.avgLoss[b].toFixed(2)} %`, rank: 4 });
       }
     }
     if (self && n.typ[k] > 50) {
       const h = +self.hours || 0;
-      out.push({ v: pv + n.typ[k] * gap * Math.max(0, 24 * gap - h) / (24 * gap), how: `Outage ${h} h recorded: normal flow for hours in service`, rank: 5 });
+      out.push({ v: pb + n.typ[k] * gap * Math.max(0, 24 * gap - h) / (24 * gap), how: `Outage ${h} h recorded: normal flow for hours in service`, rank: 5 });
     }
     const nx = this.nextDate(d);
     if (nx && this.val(nx, k, ov) != null && n.typ[k] > 50) {
@@ -284,7 +290,7 @@ export class Audit {
       const nv = this.val(nx, k, ov), g2 = Math.round((parse(nx) - parse(p)) / DAY);
       out.push({ v: pv + this.diff(pv, nv) * gap / g2, how: 'Neighbouring days (last resort)', rank: 9 });
     }
-    return out.sort((a, b) => a.rank - b.rank).map(o => ({ ...o, v: round2(o.v, pv) }));
+    return out.filter(o => !zz || o.v >= pv).sort((a, b) => a.rank - b.rank).map(o => ({ ...o, v: round2(o.v, pv) }));
   }
 
   // typing patterns of the typed value, matched to the best same-day estimate
@@ -320,7 +326,8 @@ export class Audit {
     if (!this.has(end) || !this.has(start)) return null;
     const rows = CHANNELS.filter(c => c.kind !== 'spare').map(c => {
       const a = this.val(start, c.key, ov), b = this.val(end, c.key, ov);
-      return { ...c, start: a, end: b, mwh: this.diff(a, b) };
+      const reg = this.diff(a, b), asm = this.asm(start, end, c.key);
+      return { ...c, start: a, end: b, reg, asm, mwh: reg == null ? null : reg + asm };   // mwh is final: difference + assessment
     });
     const by = Object.fromEntries(rows.map(r => [r.key, r.mwh || 0]));
     const sum = ks => ks.reduce((a, k) => a + (by[k] || 0), 0) / 1000;

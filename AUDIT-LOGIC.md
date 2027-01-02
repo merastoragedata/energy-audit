@@ -216,3 +216,21 @@ Ratings follow the sheet's All-Time Max tab: ICT 501 MVA, 400 kV lines 1672 A, 2
 - **Maximum loading:** the last five financial years are on one page, for all ICTs and lines.
 - **Monthly energy audit → SLD:** average and maximum loading of every ICT and line on the single line diagram. The Average and Maximum switches choose what is printed; *All-time max* adds the highest ever recorded. *This tab* saves that page; *In the full PDF* adds it after the audit sheets.
 - The average is the month's energy from the audit ÷ the hours of the month. The maximum is the month's entry in the register.
+
+## 68. Monthly Max-Min
+- Minimum load (MW, Amp, MVAr, kV, date, time), highest MVAr with its date, and CT ratio are entered with the month's maximum. Each is optional; the CT ratio of the last month entered is offered.
+- They are kept in the shared database (`kea.maxmin`) and copied to the sheet's tab **Portal_MaxMin**, both ways, by Code.gs 2027-01-01 or later. If a month is changed in both places, the portal's value stays. A wrong word or a missing row in the sheet is put right from the portal.
+- Checks: the minimum against the maximum, the lightest day, the month's average, the voltage range and MW with MVAr against Amp with kV.
+
+## 69. Assessment values and the SAP file
+
+- An assessment is energy in MWh that a meter missed or counted wrongly. It has the register, the dates it is for, the MWh (minus takes energy off) and a reason of at most 40 characters, as SAP allows. It is entered in the collapsed section of the daily and the monthly page; both show the same entries.
+- **Final MWh = reading difference + assessment.** The readings never change. Losses, loading, report cards, the monthly report, PDF and Excel use the final energy. Over several dates the MWh is shared equally, so the days add up to the month. A day without a reading passes its share to the next reading.
+- Checks against the twin circuit, the other ICT and the bus balance compare the final energy. "Register runs backwards" still looks at the reading itself.
+- In the monthly workbook the value stands in the Assessment column. The other tabs have no such column, so it is added inside their MU formula; all tabs then give the same final MU.
+- Who may change it: as for readings (Operator this month and last month, Engineer and Admin any date, Viewer none). Each change is in the log.
+- SAP file (monthly page): the energy audit sheet downloaded from SAP is matched by **Bay Name**, in any order, and by column headings, not positions. Only Import-Curr, Import-Assm, Export-Curr and Export-Assm are written (and the reason, when ticked). Everything else in the file is kept as it came. Takes .xlsx, text and CSV; an old .xls must be saved as .xlsx first.
+- A file whose month is not the month shown is stopped. Pointed out: an unknown name, a bay twice in the file, a meter no longer in service, a missing bay, and a previous reading in SAP that differs from the portal's by 1 MWh or more.
+- Kept in the shared database (`kea.assess`) and copied to the sheet's tab **Portal_Assessment**, both ways, by Code.gs 2027-01-02 or later. A row typed in the sheet without an Id is a new entry. If both sides changed an entry, the portal's stays. An entry is removed in the portal; a row deleted in the sheet comes back.
+- The filled file is the uploaded file itself with only those cells changed: same name, sheets, columns, styles, formulas and order. A number that SAP gives as text is filled as text.
+- Each filled copy is saved as a new version of its month, together with the file as SAP gave it, who saved it, when, and the assessments used. A copy that is the same as the last version is not saved twice. No version is ever replaced or removed; any can be downloaded again. They are kept in the shared database (`kea.sapfiles`), which refuses any change or removal.

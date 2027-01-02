@@ -43,6 +43,8 @@ Ticking **Remember me on this device** keeps the person signed in for 30 days on
 
 To update the code later: **Deploy → Manage deployments → Edit → Version: New version**. The URL stays the same.
 
+From version 2027-01-02b the script rarely needs updating: a tab for a later feature is described in the database (`kea.xtab`) and the script makes and copies it by itself once the master database is connected. A new deployment is needed only if the form's columns change, or the way the readings themselves are written.
+
 ### Master database (Supabase)
 
 After deploying a version that has the sync code:
@@ -85,7 +87,7 @@ The first sign-in registers you as Admin. Then open **Admin → Users** and add 
 | Role | Can do |
 |---|---|
 | Operator | Enter and correct readings for last month and this month |
-| Engineer | Operator rights, plus review flagged readings and approve outages |
+| Engineer (Editor in DMS) | Any date; review flagged readings, approve outages, choose the pages viewers see |
 | Admin | Everything, any date, users and settings |
 
 ## 3. Keep out of the repo

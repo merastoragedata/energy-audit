@@ -28,7 +28,8 @@
 - Live impact panel for the day and the next day: losses, ICT loss, average loading, ICT loading.
 - Interruptions per bay. The default is *No interruption*; an outage changes what the checks expect.
 - A reading that still looks wrong can be saved with a reason. It goes to Review.
-- Operators edit last month and this month. Admin can edit any date.
+- Operators edit last month and this month. The Editor (engineer) and Admin can edit any date.
+- The Editor or Admin chooses which pages viewers see (menu: Viewer pages).
 
 **Other pages**
 - **Review:** accept or reject flagged readings; days outside ±1.5 % with the assistant's explanation.

@@ -7,6 +7,7 @@ import { esc } from './ui.js';
 import { C, nice, header, foot, xlsx, curveSeries, pointLabels } from './download.js';
 import { lv, spanLabel } from './lv.js';
 import { atDT, atTxt } from './maxload.js';
+import { hasMin } from './maxmin.js';
 import { monthX, avgMW, avgPct, loadingRows, trend } from './flowdata.js';
 
 const ok = v => v != null && Number.isFinite(v);
@@ -131,6 +132,7 @@ export function flowHTML(d, ym) {
       G.push(['', [['Element', r => `<b>${esc(r.e.name)}</b>`, 'l'], ['Rating', r => `${r.R.v} ${r.R.u}`, 'nw']]]);
       if (V.avg) G.push([x ? fmtDate(d) : 'Day', [['MW', r => f(r.dmw, 0)], ['%', r => f(r.dp, 0)]]], [`${ymL(ym)} average`, [['MW', r => `<b>${f(r.mmw, 0)}</b>`], ['%', r => f(r.mp, 0) + bar(r.mp, C.teal)]]]);
       if (V.max) G.push([`${ymL(ym)} maximum`, [['Amp', r => `<b>${f(r.r?.A, 0)}</b>`], ['MW', r => f(r.r?.MW, 0)], ['%', r => f(r.rp, 0) + bar(r.rp, C.blue), r => r.rp > 80 ? 'a' : ''], ['When', r => r.r ? atDT(r.r, false) : '–', 'nw']]]);
+      if (V.max && R.some(r => hasMin(r.r))) G.push(['Minimum', [['Amp', r => f(r.r?.mnA, 0)], ['MW', r => f(r.r?.mnMW, 0)]]]);
       if (V.avg && V.max) G.push(['', [['Load factor', r => ok(r.lf) ? f(r.lf, 0) + ' %' : '–', 'nw']]]);
       if (V.max) G.push([`Highest · ${spanLabel()}`, [['Amp', r => f(r.all?.A, 0)], ['%', r => f(r.allp, 0)]]]);
       const cols = G.flatMap(g => g[1].map(c => ({ g: g[0], c }))), nc = cols.length;

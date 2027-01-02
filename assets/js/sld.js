@@ -9,6 +9,7 @@ import { MAXEL, bayFull, split2 } from './channels.js';
 import { monthX, loadingRows, trend } from './flowdata.js';
 import { lvToggle, bindLv, spanLabel, spanToggle } from './lv.js';
 import { atDT } from './maxload.js';
+import { hasMin, asMin } from './maxmin.js';
 
 const CARD = { B4: 'b4', B2: 'b2', ICT1: 'ict1', ICT2: 'ict2', 404: '404', 407: '407', 410: '410', 413: '413', 205: '205', 206: '206', 209: '209', 210: '210', 211: '211', 212: '212' };
 const W = 1400, H = 860, Y4 = 270, Y2 = 590;
@@ -140,9 +141,9 @@ export function sldPage(main, arg) {
   const loading = () => {
     const lm = mode === 'month' ? ym : d.slice(0, 7), R = loadingRows(mode === 'day' ? d : null, lm), pc = p => okn(p) ? `<span class="${p > 80 ? 'warn-t' : ''}">${p.toFixed(0)} %</span><i class="lb2"><b style="width:${Math.min(100, p).toFixed(0)}%" class="${p > 80 ? 'w' : ''}"></b></i>` : '–';
     $('#ldh').textContent = mode === 'day' ? `${fmtDate(d)} and ${ymL(lm)}` : ymL(lm);
-    $('#ldt').innerHTML = `<table class="tbl ldt"><thead><tr><th class="l">Element</th><th>Rating</th>${mode === 'day' ? '<th class="c-avg">Day<small>MW</small></th><th class="c-avg">Day<small>% rating</small></th>' : ''}<th class="c-avg">Month average<small>MW</small></th><th class="c-avg">Month average<small>% rating</small></th><th class="c-max">Month maximum<small>A · MW</small></th><th class="c-max">Maximum<small>% rating</small></th><th class="c-max">When</th><th>Load factor</th><th class="c-max">Highest<small>${spanLabel()} · A · %</small></th></tr></thead><tbody>
+    $('#ldt').innerHTML = `<table class="tbl ldt"><thead><tr><th class="l">Element</th><th>Rating</th>${mode === 'day' ? '<th class="c-avg">Day<small>MW</small></th><th class="c-avg">Day<small>% rating</small></th>' : ''}<th class="c-avg">Month average<small>MW</small></th><th class="c-avg">Month average<small>% rating</small></th><th class="c-max">Month maximum<small>A · MW</small></th><th class="c-max">Maximum<small>% rating</small></th><th class="c-max">When</th><th class="c-max">Month minimum<small>A · MW</small></th><th>Load factor</th><th class="c-max">Highest<small>${spanLabel()} · A · %</small></th></tr></thead><tbody>
       ${R.map(r => `<tr><td class="l"><a href="#/maxload/el/${r.e.id}"><b>${esc(r.e.name)}</b></a></td><td>${r.R.v} ${r.R.u}</td>${mode === 'day' ? `<td class="c-avg">${f0(r.dmw)}</td><td class="pc c-avg">${pc(r.dp)}</td>` : ''}<td class="c-avg"><b>${f0(r.mmw)}</b></td><td class="pc c-avg">${pc(r.mp)}</td>
-        <td class="c-max">${r.r ? `<b>${f0(r.r.A)}</b> · ${f0(r.r.MW)}` : '<span class="muted">not entered</span>'}</td><td class="pc c-max">${pc(r.rp)}</td><td class="c-max">${r.r ? atDT(r.r, false) : '–'}</td>
+        <td class="c-max">${r.r ? `<b>${f0(r.r.A)}</b> · ${f0(r.r.MW)}` : '<span class="muted">not entered</span>'}</td><td class="pc c-max">${pc(r.rp)}</td><td class="c-max">${r.r ? atDT(r.r, false) : '–'}</td><td class="c-max">${hasMin(r.r) ? `<b>${r.r.mnA != null ? r.r.mnA.toFixed(0) : '–'}</b> · ${r.r.mnMW != null ? +r.r.mnMW.toFixed(1) : '–'}<br>${atDT(asMin(r.r), false)}` : '–'}</td>
         <td>${okn(r.lf) ? r.lf.toFixed(0) + ' %' : '–'}</td><td class="c-max">${r.all ? `${f0(r.all.A)} · ${f0(r.allp)} %` : '–'}</td></tr>`).join('')}</tbody></table>`;
     const e = MAXEL.find(z => z.id === tel), tr = trend(e, lm);
     chart($('#cht'), { label: `${e.name}: average and maximum loading`, labels: tr.map(t => `${MON[+t.ym.slice(5) - 1]} ${t.ym.slice(2, 4)}`), tipLabels: tr.map(t => ymL(t.ym)), h: 250, unit: '%', fmt: v => v.toFixed(0),

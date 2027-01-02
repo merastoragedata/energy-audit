@@ -15,6 +15,7 @@ import { reviewPage, reportPage, intrPage, planPage, adminPage } from './pages.j
 import { cardsPage, cardPage } from './card.js';
 import { settlePage } from './settle.js';
 import { downloadsPage } from './download.js';
+import { hasMin, asMin } from './maxmin.js';
 import { maxloadPage, pfOf, rowAt, checks, loadPct, atDT } from './maxload.js';
 import { maxRegPage } from './maxreg.js';
 import { stationPage } from './station.js';
@@ -25,6 +26,7 @@ import { lvToggle, bindLv, applyLv, spanLabel, spanToggle } from './lv.js';
 import { syncPrefs, applyTheme } from './prefs.js';
 import { changePasswordDialog } from './accounts.js';
 import { sheetReqPage } from './sheetreq.js';
+import { viewersPage } from './viewers.js';
 
 const app = $('#app');
 const NAV = [
@@ -34,7 +36,7 @@ const NAV = [
   { id: 'review', href: 'settle', label: 'Reading check', ic: 'review', badge: () => S.flags.filter(f => f.Status === 'Open').length },
   { id: 'cards', label: 'Report cards', ic: 'cards' },
   { id: 'report', label: 'Monthly audit', ic: 'report' },
-  { id: 'maxload', label: 'Maximum loading', ic: 'gauge' },
+  { id: 'maxload', label: 'Max-min loading', ic: 'gauge' },
   { id: 'maxsheet', label: 'Max loading register', ic: 'edit' },
   { id: 'approvals', label: 'Sheet approvals', ic: 'check', badge: () => (S.sheetReq || []).length },
   { id: 'station', label: 'Station load (MSEDCL)', ic: 'bolt' },
@@ -43,16 +45,20 @@ const NAV = [
   { sec: 'Operations' },
   { id: 'interruptions', label: 'Interruptions', ic: 'flash' },
   { id: 'planning', label: 'Outage planning', ic: 'cal' },
+  { id: 'viewers', label: 'Viewer pages', ic: 'users', staff: true },
   { sec: 'System', admin: true },
   { id: 'admin', label: 'Admin', ic: 'cog', admin: true },
   { id: 'diagnostic', url: 'https://merastoragedata.github.io/trial/', label: 'Diagnostic Portal', ic: 'gauge', other: true },
   { id: 'lines', url: 'https://merastoragedata.github.io/Lines/', label: 'Lines', ic: 'plan', other: true },
 ];
 // admin: admins only; other: admins with a real account, not the trial, which anyone can open
-const shown = n => n.other ? isAdmin() && !store.demo : !n.admin || isAdmin();
+const closed = id => S.user?.role === 'Viewer' && (S.hidden || []).includes(id);   // closed to viewers by the editor
+export const viewerPages = () => NAV.filter(n => n.id && !n.admin && !n.other && !n.staff && n.id !== 'home');
+const PART = { card: 'cards', settle: 'review', timing: 'review' };   // pages reached from another page
+const shown = n => closed(n.id) ? false : n.staff ? isStaff() : n.other ? isAdmin() && !store.demo : !n.admin || isAdmin();
 const others = () => NAV.filter(n => n.other && shown(n));   // the two other portals, kept in view below the scrolling menu
 const navTo = n => n.url || '#/' + (n.href || n.id);   // url: a page of another portal
-const PAGES = { home: homePage, entry: entryPage, review: reviewPage, report: reportPage, cards: cardsPage, card: cardPage, settle: settlePage, downloads: downloadsPage, maxload: maxloadPage, maxsheet: maxRegPage, approvals: sheetReqPage, station: stationPage, timing: timingPage, sld: sldPage, interruptions: intrPage, planning: planPage, admin: adminPage };
+const PAGES = { home: homePage, entry: entryPage, review: reviewPage, report: reportPage, cards: cardsPage, card: cardPage, settle: settlePage, downloads: downloadsPage, maxload: maxloadPage, maxsheet: maxRegPage, approvals: sheetReqPage, station: stationPage, timing: timingPage, sld: sldPage, interruptions: intrPage, planning: planPage, admin: adminPage, viewers: viewersPage };
 
 // ---------- show password ----------
 function pwEyes(root) {
@@ -219,7 +225,7 @@ function shell() {
       <div class="me"><div class="avatar">${esc(u.name[0] || '?')}</div><div style="flex:1;min-width:0" title="${esc(u.name)}"><b style="display:block">${esc(u.name)}</b><span class="muted small">${esc(u.role)}</span></div><button class="btn ghost sm" id="mypw" aria-label="Change my password" title="Change my password">${icon('lock')}</button><button class="btn ghost sm" id="logout" aria-label="Sign out" title="Sign out">${icon('out')}</button></div>
     </div></aside>
     <main class="main" id="main" tabindex="-1"></main>
-    <nav class="tabbar" aria-label="Main">${TABS.map(t => `<a href="#/${t.id}" data-tab="${t.id}">${icon(t.ic)}<span>${t.label}</span>${t.id === 'more' ? '<span class="soon" data-badge="review"></span>' : ''}</a>`).join('')}</nav></div>`;
+    <nav class="tabbar" aria-label="Main">${TABS.filter(t => !closed(t.id)).map(t => `<a href="#/${t.id}" data-tab="${t.id}">${icon(t.ic)}<span>${t.label}</span>${t.id === 'more' ? '<span class="soon" data-badge="review"></span>' : ''}</a>`).join('')}</nav></div>`;
   $('#logout').onclick = () => { api.logout(); location.hash = ''; loginPage(); };
   $('#mypw').onclick = changePasswordDialog;
   badges();
@@ -245,7 +251,7 @@ export function chkSeg(cur) {
   return `<nav class="repseg chkseg" aria-label="Reading check">${it.map(([id, h, ic, t, s]) => `<a href="${h}" ${id === cur ? 'aria-current="page"' : ''}>${icon(ic)}<span><b>${t}</b><small>${s}</small></span></a>`).join('')}</nav>`;
 }
 export function repSeg(cur) {
-  const it = [['cards', '#/cards', 'cards', 'Report cards', 'every element, month by month'], ['report', '#/report', 'report', 'Monthly energy audit', 'the MSETCL workbook'], ['maxload', '#/maxload', 'gauge', 'Maximum loading', 'ICTs and lines']];
+  const it = [['cards', '#/cards', 'cards', 'Report cards', 'every element, month by month'], ['report', '#/report', 'report', 'Monthly energy audit', 'the MSETCL workbook'], ['maxload', '#/maxload', 'gauge', 'Maximum loading', 'ICTs and lines']].filter(x => !closed(x[0]));
   return `<nav class="repseg" aria-label="Reports">${it.map(([id, h, ic, t, s]) => `<a href="${h}" ${id === cur ? 'aria-current="page"' : ''}>${icon(ic)}<span><b>${t}</b><small>${s}</small></span></a>`).join('')}</nav>`;
 }
 export function top(title, sub, extra = '') {
@@ -271,7 +277,7 @@ function jrnBanner() {
     <div class="row" style="margin-top:8px;gap:8px"><button class="btn pri sm" id="jrnGo">${icon('check')} Send to the sheet</button><button class="btn ghost sm" id="jrnDrop">Discard them</button></div></div></div>`;
 }
 function svcBanner0() {
-  if (store.demo || !S.user || S.version === SERVICE_VERSION || sessionStorage.getItem('kea.svcHide') === SERVICE_VERSION) return '';
+  if (store.demo || !S.user || (S.version && S.version >= SERVICE_VERSION) || sessionStorage.getItem('kea.svcHide') === SERVICE_VERSION) return '';
   const adm = account.isEpmAdmin;
   return `<div class="alert svc-old" role="alert">${icon('alert')}<div><b>The data service is an older version${S.version ? ` (${esc(S.version)})` : ''}; this site needs ${SERVICE_VERSION}.</b>
     Some fixes (newest dates, the older register in MWh Data) work only after it is updated.
@@ -333,7 +339,8 @@ export function route() {
   const [, page0 = 'home', ...rest] = location.hash.split('/'), arg = rest.join('/') || undefined;
   if (page0 === 'more' && $('#main')?.childElementCount) { history.replaceState(null, '', location.pathname + location.search + '#/' + (S.lastPage || 'home')); moreSheet(); return; }
   const page = page0;
-  const id = PAGES[page] && (page !== 'admin' || isAdmin()) ? page : 'home';
+  const id = PAGES[page] && (page !== 'admin' || isAdmin()) && (page !== 'viewers' || isStaff()) && !closed(PART[page] || page) ? page : 'home';
+  if (id === 'home' && PAGES[page] && closed(PART[page] || page)) toast('The editor of this substation has not opened that page to viewers.', 'warn', 6000);
   S.lastPage = [id, ...rest].join('/');
   $$('.tabbar a').forEach(a => { const on = a.dataset.tab === (TAB_OF[id] || 'more'); a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   const navId = NAV_OF[id] || id;
@@ -602,7 +609,7 @@ function homeMonth(main) {
       <div class="chips">
         <a class="btn pri sm" href="#/report">${icon('report')} Monthly audit</a>
         <a class="btn sm" href="#/card/ss/${ym}">${icon('cards')} Report card</a>
-        <a class="btn sm" href="#/maxload/${ym}">${icon('gauge')} Maximum loading</a>
+        <a class="btn sm" href="#/maxload/${ym}">${icon('gauge')} Max-min loading</a>
         <a class="btn sm" href="#/sld" id="tosld">${icon('sld')} Energy flow</a>
         <button class="btn ai sm" id="askh">${icon('spark')} Ask anything</button>
       </div>
@@ -671,9 +678,9 @@ function ldSection(ym) {
     return `<span class="chg ${z ? 'eq' : c > 0 ? 'up' : 'dn'}" title="${ymLabel(ymShift(ym, -1))}: ${prev.toFixed(0)} MW">${z ? '■' : c > 0 ? '▲' : '▼'} ${Math.abs(c).toFixed(0)} %</span>`; };
   const nav = (k, lab) => { const t = months[i + k]; return `<button class="btn ghost xs" data-ldm="${t || ''}" ${t ? '' : 'disabled'} aria-label="${t ? ymLabel(t) : ''}">${lab}</button>`; };
   return `<h3>${icon('gauge')} Loading of ICTs and lines · ${ymLabel(ym)}<span class="mnav">${nav(-1, '‹ ' + (months[i - 1] ? ymLabel(months[i - 1]) : ''))}${nav(1, (months[i + 1] ? ymLabel(months[i + 1]) : '') + ' ›')}</span><span class="sp"></span>${lvToggle('Show', { noMax: !hasMax })}${spanToggle()}</h3>
-    <div class="scroll ${hasMax ? '' : 'nomaxd'}"><table class="tbl ldt"><thead><tr><th class="l">Element</th><th>Rating</th><th class="c-avg">Average<small>MW · on ${ymLabel(ymShift(ym, -1))}</small></th><th class="c-avg">Average<small>% rating</small></th><th class="c-max">Maximum<small>A · MW</small></th><th class="c-max">Maximum<small>% rating</small></th><th class="c-max">When</th><th class="c-max">Load factor</th><th class="c-max">Highest<small>${spanLabel()} · A · %</small></th></tr></thead><tbody>
+    <div class="scroll ${hasMax ? '' : 'nomaxd'}"><table class="tbl ldt"><thead><tr><th class="l">Element</th><th>Rating</th><th class="c-avg">Average<small>MW · on ${ymLabel(ymShift(ym, -1))}</small></th><th class="c-avg">Average<small>% rating</small></th><th class="c-max">Maximum<small>A · MW</small></th><th class="c-max">Maximum<small>% rating</small></th><th class="c-max">When</th><th class="c-max">Minimum<small>A · MW</small></th><th class="c-max">Load factor</th><th class="c-max">Highest<small>${spanLabel()} · A · %</small></th></tr></thead><tbody>
     ${R.map(r => `<tr><td class="l"><a href="#/card/${r.e.id}/${ym}"><b>${esc(r.e.name)}</b></a></td><td>${r.R.v} ${r.R.u}</td><td class="c-avg"><b>${r.mmw != null ? r.mmw.toFixed(0) : '–'}</b> ${chg(r.mmw, P.get(r.e.id))}</td><td class="pc c-avg">${pc(r.mp)}${bar(r.mp)}</td>
-      <td class="c-max">${r.r ? `<b>${r.r.A != null ? r.r.A.toFixed(0) : '–'}</b> · ${r.r.MW != null ? r.r.MW.toFixed(0) : '–'}` : '<span class="muted">not entered</span>'}</td><td class="pc c-max">${pc(r.rp)}${bar(r.rp)}</td><td class="c-max">${r.r ? atDT(r.r, false) : '–'}</td>
+      <td class="c-max">${r.r ? `<b>${r.r.A != null ? r.r.A.toFixed(0) : '–'}</b> · ${r.r.MW != null ? r.r.MW.toFixed(0) : '–'}` : '<span class="muted">not entered</span>'}</td><td class="pc c-max">${pc(r.rp)}${bar(r.rp)}</td><td class="c-max">${r.r ? atDT(r.r, false) : '–'}</td><td class="c-max">${hasMin(r.r) ? `<b>${r.r.mnA != null ? r.r.mnA.toFixed(0) : '–'}</b> · ${r.r.mnMW != null ? +r.r.mnMW.toFixed(1) : '–'}<br>${atDT(asMin(r.r), false)}` : '–'}</td>
       <td class="c-max">${r.lf != null ? r.lf.toFixed(0) + ' %' : '–'}</td><td class="c-max">${r.all ? `${r.all.A != null ? r.all.A.toFixed(0) : '–'} · ${r.allp != null ? r.allp.toFixed(0) : '–'} %` : '–'}</td></tr>`).join('')}</tbody></table></div>
     <p class="small muted" style="margin:8px 2px 0">Average from the energy audit, with ▲ ▼ its change on ${ymLabel(ymShift(ym, -1))}; maximum from the maximum loading register${hasMax ? '' : ` (<b>not entered for ${ymLabel(ym)} yet</b>)`}. Load factor = average ÷ maximum MW. <a href="#/maxload/${ym}">Maximum loading page ›</a></p>`;
 }

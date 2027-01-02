@@ -3,8 +3,10 @@ import { api, store } from './api.js';
 import { Audit, iso, DEFAULTS } from './engine.js';
 import { MAXEL } from './channels.js';
 import { pfOf } from './maxload.js';
+import { numMin, MIN_KEYS } from './maxmin.js';
+import { clean } from './assess.js';
 
-export const S = { user: null, form: null, header: [], rows: [], audit: null, intr: {}, intrRows: [], meters: {}, flags: [], plan: [], maxload: [], settings: {}, target: '', sel: null };
+export const S = { user: null, form: null, header: [], rows: [], assess: [], audit: null, intr: {}, intrRows: [], meters: {}, flags: [], plan: [], maxload: [], settings: {}, target: '', sel: null };
 const num = x => x === '' || x == null || !Number.isFinite(+x) ? null : +x;
 export const rowsOf = x => Array.isArray(x) ? x : (x && x.rows) || [];
 export const today = () => iso(new Date());
@@ -13,7 +15,7 @@ export const isAdmin = () => S.user && S.user.role === 'Admin';
 export const isViewer = () => S.user && S.user.role === 'Viewer';
 export function canEdit(d) {
   if (isViewer()) return false;
-  if (isAdmin()) return true;
+  if (isStaff()) return true;   // Admin and Engineer: any date; Operator: this month and last month
   const n = new Date(), start = iso(new Date(n.getFullYear(), n.getMonth() - 1, 1));
   return d >= start && d <= today();
 }
@@ -21,6 +23,12 @@ export function intrMap(rows) {
   const m = {};
   for (const r of rows) { const d = String(r.Date || '').slice(0, 10); if (!d) continue; (m[d] ||= {})[r.Bay] = { type: r.Type, hours: +r['Hours out'] || 0, from: r.From, to: r.To, relay: r['Relay / reason'], ptw: r['PTW / permit'], remarks: r.Remarks }; }
   return m;
+}
+/** The assessment entries; the audit is worked out again with them. */
+export function setAssess(rows) {
+  S.assess = clean(rows);
+  S.audit = new Audit(S.rows, { settings: S.settings, interruptions: S.intr, picks: S.picks, assess: S.assess });
+  S.audit.s.pfIct = i => pfOf('ict' + (i + 1));
 }
 const CK = 'kea.dataCache';
 /** The last data this device received, to show the pages at once while the fresh copy loads. */
@@ -38,14 +46,15 @@ export async function load(j0) {
   // meter details per bay, kept in the settings tab as meter.<bay> = {"make","serial","mf","note"}
   S.meters = {}; for (const r of rowsOf(j.settings)) if (/^meter\./.test(r.Key)) { try { S.meters[r.Key.slice(6)] = JSON.parse(r.Value); } catch { } }
   S.intrRows = rowsOf(j.interruptions); S.intr = intrMap(S.intrRows);
-  S.flags = rowsOf(j.flags); S.plan = rowsOf(j.plan); S.maxPortal = (j.maxload || []).map(r => ({ ...r, A: num(r.A), MW: num(r.MW), MVAr: num(r.MVAr), kV: num(r.kV), avg: num(r.avg) })); S.maxload = S.maxPortal; S.maxSrc = j.maxSrc || (store.demo ? 'demo' : 'live');
+  S.flags = rowsOf(j.flags); S.plan = rowsOf(j.plan); S.maxPortal = (j.maxload || []).map(r => ({ ...numMin(r), A: num(r.A), MW: num(r.MW), MVAr: num(r.MVAr), kV: num(r.kV), avg: num(r.avg) })); S.maxload = S.maxPortal; S.maxSrc = j.maxSrc || (store.demo ? 'demo' : 'live');
   // which row to use where a date has several: chosen by the admin (settings pick.<date>) or on this device
   S.picks = {}; for (const r of rowsOf(j.settings)) if (/^pick\.\d{4}-\d{2}-\d{2}$/.test(r.Key) && r.Value) S.picks[r.Key.slice(5)] = +r.Value;
   try { Object.assign(S.picks, JSON.parse(localStorage.getItem('kea.picks') || '{}')); } catch { }
-  S.audit = new Audit(S.rows, { settings: S.settings, interruptions: S.intr, picks: S.picks });
-  S.audit.s.pfIct = i => pfOf('ict' + (i + 1));
+  S.hidden = j.hidden || [];   // pages the editor closed to the viewers
+  S.assessError = j.assessError || ''; setAssess(j.assess);
   // master database: the register is kea.maxload; the workbook is not read here, and a change made in it waits for the admin (sheetReq)
   if (j.master) { const n = v => v == null || v === '' ? null : +v; S.maxSheet = (j.maxsheet || []).map(r => ({ ...r, A: n(r.A), MW: n(r.MW), MVAr: n(r.MVAr), kV: n(r.kV), avg: r.avg === '' || r.avg == null ? '' : +r.avg })); S.maxFile = { ...(j.maxInfo || { none: true }), n: (j.maxload || []).length, master: true }; }
+  S.mmError = j.mmError || '';
   S.sheetReq = j.sheetReq || [];   // changes made in the workbook, waiting for the admin
   if (S.maxSrc !== 'demo' && S.maxSrc !== 'imported') { if (!S.maxSheet) try { const c = JSON.parse(localStorage.getItem('kea.maxfile') || 'null'); if (c && c.rows) { S.maxSheet = c.rows; S.maxFile = { name: c.name, modified: c.modified, cached: true }; } } catch { } mergeMax(); }
   return S;
@@ -77,6 +86,6 @@ export function derivedMax(a, have) {
 export function mergeMax() {
   const sheet = (S.maxSheet || []).map(r => ({ ...r, src: 'sheet' })), key = r => r.el + '|' + r.ym, at = new Map(sheet.map(r => [key(r), r]));
   const out = sheet.slice();
-  for (const p of S.maxPortal || []) { const s = at.get(key(p)); if (s) { if ((p.A != null && p.A !== s.A) || (p.MW != null && p.MW !== s.MW)) s.alt = p; } else out.push({ ...p, src: 'portal' }); }
+  for (const p of S.maxPortal || []) { const s = at.get(key(p)); if (s) { for (const k of MIN_KEYS) if (p[k] != null && p[k] !== '') s[k] = p[k]; if ((p.A != null && p.A !== s.A) || (p.MW != null && p.MW !== s.MW)) s.alt = p; } else out.push({ ...p, src: 'portal' }); }
   S.maxload = out;   // only the workbook and portal entries: nothing is estimated
 }

@@ -10,6 +10,8 @@ import { top, repSeg } from './app.js';
 import { addExport } from './pageexport.js';
 import { hubHTML, wireHub } from './rhub.js';
 import { MAXEL } from './channels.js';
+import { hasMM, asMin } from './maxmin.js';
+import { minTxt, hiTxt } from './mpr.js';
 import { pfOf, rating, loadPct, auditAvg, rowsOf, rowAt, mvaOf, checks, sev, trio, atTxt } from './maxload.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -264,6 +266,7 @@ function maxSection(e, ym, mwAvg) {
       ${k('When', `<i class="at">${esc(atTxt(r, false) || '–')}</i>`, '', '')}
       ${k('Average, energy audit', f(au?.mw ?? mwAvg, 0), 'MW', `${f(avgPct(e, au?.mw ?? mwAvg), 0)} % of rating`, 'c-avg')}
       ${k('Load factor', f(lf, 0), '%', 'average ÷ maximum MW')}
+      ${hasMM(r) ? k('Minimum · Amp / MW', minTxt(r), '', esc(atTxt(asMin(r), false))) + k('Highest MVAr', hiTxt(r), '', r.hiDate ? 'on ' + fmtDate(r.hiDate) : '') : k('Minimum', '–', '', 'not entered')}
     </div>
     ${cs.length ? `<div class="mlcks">${cs.map(c => `<div class="mlck ${c.lv}">${esc(c.t)}</div>`).join('')}</div>` : '<p class="small muted" style="margin:10px 2px 0">The maximum agrees with the energy audit: no checks raised.</p>'}`
     : `<p class="muted">${ymLabel(ym)} is not in the register yet.</p>`}

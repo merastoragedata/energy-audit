@@ -1420,6 +1420,41 @@ table.shn .snm .nm-f{display:none}table.shn .snm .nm-s{display:inline}
 body.exporting .fycard .scroll{overflow:visible}body.exporting .fycard .mlt.fy{table-layout:fixed;width:100%}
 body.exporting .fycard .fyc{min-width:0;padding:8px 6px;line-height:1.45}body.exporting .fycard th:first-child{width:15%}
 body.exporting .fycard td.l,body.exporting .fycard td.l *{white-space:normal!important}body.exporting .fycard .fyc .c2{display:block}body.exporting .fycard .fyc .c2p{display:block}body.exporting .fycard .fyc .c2w,body.exporting .fycard .fyc i.at{white-space:normal}
+/* monthly max-min */
+@media (max-width:860px){.main .mx-src:has(.btn){flex-wrap:wrap}.main .mx-src:has(.btn) span{flex:1 1 60%}}
+.mmt .mn{background:color-mix(in srgb,var(--a4) 7%,transparent)!important}.mmt td{white-space:nowrap}
+.mlin tr.ck:not([hidden]){display:table-row;background:none}.mlin tr.ck td:first-child{max-width:none!important;position:static;width:auto}
+@media screen and (max-width:860px){:root[data-scene=on] body:not(.exporting,.snapping,.print-card) .top>.sp{display:block;height:1px;flex:1 0 90px}}   /* the page's own button goes below the round icons, not under them */
+.dd .mmp td,.dd .mmp th{padding:4px;white-space:nowrap}.dd .mmp{table-layout:auto;width:100%}
+.mr-part button[aria-pressed=true]{background:var(--primary);color:var(--primary-ink);font-style:normal;font-weight:600}
+.mr-part{display:flex;flex-wrap:wrap;margin:10px 0;width:fit-content;max-width:100%}.mr-part button{min-height:44px;font-size:15px}
+/* ---- every table, in every theme: a full outer border, and a line between all cells. Keep this last. ---- */
+:root{--b-out:color-mix(in srgb,var(--ink) 48%,transparent);--b-in:color-mix(in srgb,var(--ink) 24%,transparent)}
+#dlpaper,.pg{--b-out:#73839a;--b-in:#b3bfce}
+body table:not(.xl){border:1px solid var(--b-out)!important}
+body table:not(.xl) :is(thead,tbody,tfoot)>tr>:is(th,td){border:0 solid var(--b-in)!important;border-width:0 1px 1px 0!important}
+body table:not(.xl)>thead>tr:last-child>:is(th,td){border-bottom:1.5px solid var(--b-out)!important}
+body table:not(.xl)>tbody>:is(tr.grp,tr.sec,tr.tot,tr.tchg,tr.mr-g)>:is(th,td),body table:not(.xl)>tfoot>tr:first-child>:is(th,td){border-top:1px solid var(--b-out)!important}
+body .mr-t td.mr-c.chg{border-left:3px solid var(--warn)!important}
+body table.mx-hm{border-spacing:0}body .mx-hm td{border-radius:0}
+/* a table that scrolls sideways: the frame is on its box, so the right and bottom edges are always seen */
+body :is(.scroll,.mr-wrap,.tblw):has(>table:not(.xl)){border:1px solid var(--b-out);border-radius:12px}
+body :is(.scroll,.mr-wrap,.tblw)>table:not(.xl){border-width:0!important;border-radius:0!important}
+@media (max-width:860px){body .tbl.intr>tbody>tr>td{border-width:0!important}}
+/* assessment and SAP file: sections that open on a tap */
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.vh:focus-visible+*{outline:2px solid var(--a2)}
+.main .xsec{margin:12px 0}.xsec>summary{list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;min-height:44px}.xsec>summary::-webkit-details-marker{display:none}
+.main .xsec>summary h3{margin:0}.xsec>summary h3::before{content:'▸';transition:transform .2s}.xsec[open]>summary h3::before{transform:rotate(90deg)}.xsec>summary:focus-visible{outline:2px solid var(--a2);outline-offset:3px;border-radius:8px}
+.xsec .scroll{margin:10px 0}.xsec-b{white-space:nowrap}.xsec td small{display:block;white-space:normal}.sapt td:first-child{min-width:200px}.sapt select{font-size:15px;min-height:44px;min-width:180px}
+.xsec-f{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 12px;align-items:end;margin-top:12px;border-top:1px solid var(--line);padding-top:12px}.xsec-f h4,.xsec-f .xsec-w{grid-column:1/-1;margin:0}.xsec-f :is(input,select){width:100%;min-height:44px;font-size:16px}#asmErr:empty{display:none}
+.xsec-c{margin-top:10px;gap:10px;align-items:flex-start;flex-wrap:nowrap}
+@media (max-width:860px){.xsec-f{grid-template-columns:repeat(2,minmax(0,1fr))}.xsec-f label:first-of-type{grid-column:1/-1}}
+@media (max-width:420px){.xsec-f label{grid-column:1/-1}}
+/* on a phone each row of these tables is a small block, so nothing runs off the side */
+.main .xsec .scroll{max-height:none}.main .sapt td{white-space:normal}.main .sapt td.num{white-space:nowrap}.main .sapt td:first-child small{font-weight:500;white-space:normal!important}
+@media screen and (max-width:860px){.main .xsec table.stk :is(thead){display:none}.main .xsec table.stk,.main .xsec .stk tbody{display:block;width:100%;min-width:0}.main .xsec .stk tr{display:block;padding:8px 12px;border-bottom:1px solid var(--line)}.main .xsec .stk tr:last-child{border-bottom:0}
+  .main .xsec .stk td{display:flex;justify-content:space-between;gap:12px;align-items:center;border:0;padding:5px 0;text-align:right;white-space:normal;min-width:0;position:static;background:none;box-shadow:none}.main .xsec .stk td:first-child{display:block;text-align:left;font-weight:600}.main .xsec .stk td[data-l]::before{content:attr(data-l);color:var(--ink-2);text-align:left;font-family:var(--font,Inter,sans-serif)}.main .xsec .stk .xsec-b{justify-content:flex-start}}
+@media print{.xsec{display:none}}
 
 /* links to the other two portals: fixed below the menu, so they never scroll out of view */
 .others{flex:none;display:grid;gap:2px;border-top:1px solid var(--line);margin-top:4px;padding-top:4px}

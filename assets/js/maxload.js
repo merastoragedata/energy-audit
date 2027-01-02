@@ -7,12 +7,14 @@ import { MAXEL } from './channels.js';
 import { $, $$, esc, icon, toast, modal } from './ui.js';
 import { S, isAdmin, isStaff, mergeMax } from './state.js';
 import { api } from './api.js';
-import { top, reload, repSeg } from './app.js';
+import { top, reload, repSeg, route } from './app.js';
 import { chart, ring, spark } from './chart.js';
 import { unzip } from './report.js';
 import { saveFile } from './pdf.js';
 import { C, nice, pct, tx, header, foot, xlsx, fitPaper, pdfOf, xlOf, docStyle, curveSeries, pointLabels } from './download.js';
 import { pairBars } from './flowdoc.js';
+import { MIN_FIELDS, minChecks, hasMin, asMin, lastCT } from './maxmin.js';
+import { monthMM, allMM, elMM, pageMM, anyMin } from './mpr.js';
 import { addExport } from './pageexport.js';
 import { lv, lvToggle, bindLv, span, spanLabel, spanToggle, inSpan } from './lv.js';
 
@@ -47,18 +49,16 @@ export const mvaOf = r => ok(r?.MW) ? Math.hypot(r.MW, r.MVAr || 0) : null;
 // % loading as the MSETCL format: ICT on MVA against 501 MVA, a line on amps against its rating
 export const loadPct = (e, r) => { const R = rating(e); const v = R.u === 'MVA' ? mvaOf(r) : r?.A; return ok(v) ? 100 * v / R.v : null; };
 // the element's average load for the month from the energy audit: energy both ways ÷ hours (a line can reverse)
-const avgCache = new Map();
 export function auditAvg(e, ym) {
-  const a = S.audit; if (!a) return null; const k = e.id + ym + a.dates.length;
+  const a = S.audit; if (!a) return null; const k = e.id + ym, avgCache = a._avgC ||= new Map();
   if (avgCache.has(k)) return avgCache.get(k);
   let mwh = 0, h = 0, n = 0;
   for (const d of a.dates) { if (!d.startsWith(ym)) continue; const x = a.day(d); if (!x) continue; mwh += e.avg.reduce((s, c) => s + (x.inc[c] || 0), 0); h += 24 * x.gap; n++; }
   const v = h ? { mw: mwh / h, days: n } : null; avgCache.set(k, v); return v;
 }
-const dsCache = new Map();
 /** Each day's average MW of an element in a month (MWh over the hours), with the busiest and the lightest day. */
 export function dayStats(e, ym) {
-  const a = S.audit; if (!a) return null; const k = e.id + ym + a.dates.length;
+  const a = S.audit; if (!a) return null; const k = e.id + ym, dsCache = a._dsC ||= new Map();
   if (dsCache.has(k)) return dsCache.get(k);
   const by = {}; let hi = null, lo = null, sum = 0, n = 0;
   for (const d of a.dates) { if (!d.startsWith(ym)) continue; const x = a.day(d); if (!x) continue;
@@ -190,6 +190,7 @@ export function stationHtml(ym) {
 export const kvOk = (e, kV) => e.kv === 400 ? kV >= 340 && kV <= 450 : kV >= 180 && kV <= 250;
 export function checks(e, r, ym) {
   const out = [], au = auditAvg(e, ym), S_ = mvaOf(r);
+  if (r) out.push(...minChecks(e, r, ym, { au, ds: dayStats(e, ym) }));
   if (!r || !ok(r.MW ?? r.A)) { if (au && au.days > 20) out.push({ lv: 'warn', t: 'Not entered, though the energy audit has this month' }); return out; }
   const bk = ok(r.kV) ? busKv(e, r, ym) : null, qt = e.twin && at(e.twin, ym);
   if (ok(r.MW) && !ok(r.MVAr)) { const s = ok(r.A) && kvOk(e, r.kV) ? SQ3 * r.kV * r.A / 1000 : null, tq = sameHour(r, qt) && ok(qt.MVAr) ? qt.MVAr : null, q = tq ?? (s > r.MW * 1.01 && s < r.MW * 1.25 ? Math.sqrt(s * s - r.MW * r.MW) : null);
@@ -294,7 +295,7 @@ function toTime(v) { if (v == null || v === '') return ''; if (typeof v === 'num
 // ---------- the page ----------
 export function maxloadPage(main, arg) {
   const [p1, p2] = String(arg || '').split('/'), ms = months();
-  const head = (sub, extra = '') => top('Maximum loading', sub, extra) + repSeg('maxload');
+  const head = (sub, extra = '') => top('Max and min loading', sub, extra) + repSeg('maxload');
   const actions = `${isStaff() ? `<button class="btn pri sm" id="mlEnter" aria-label="Enter a month">${icon('edit')} Enter<span class="dk"> a month</span></button>` : ''}${isAdmin() ? `<button class="btn sm" id="mlImp" aria-label="Import workbook">${icon('down')} Import<span class="dk"> workbook</span></button><input type="file" id="mlFile" accept=".xlsx" hidden>` : ''}`;
   if (!ms.length) {
     main.innerHTML = head('ICTs and lines, month by month', actions) + srcNote() + `<section class="card empty">${S.maxFile?.none ? 'The workbook <b>Max Loading Info of ICTs and Lines</b> is not linked yet: the admin adds its Drive file ID as the Script property <b>MAX_FILE_ID</b> and deploys Code.gs as a new version. ' : !S.maxFile ? 'Reading the workbook from Drive… If this stays, the data service has not been updated yet (deploy the latest Code.gs as a new version). ' : ''}No maximum loading recorded yet. ${isAdmin() ? 'Import the MSETCL workbook (Max Loading Info of ICTs and Lines) to bring in its history, or enter a month.' : isStaff() ? 'Enter the first month.' : 'An engineer enters it each month.'}</section>`;
@@ -332,6 +333,7 @@ const ymAdd = (ym, k) => { const d = new Date(+ym.slice(0, 4), +ym.slice(5) - 1 
 const heat = p => !ok(p) ? 'mx-h0' : p > 100 ? 'mx-hb' : p > 80 ? 'mx-hw' : p > 60 ? 'mx-h4' : p > 40 ? 'mx-h3' : p > 20 ? 'mx-h2' : 'mx-h1';
 const delta = (now, then, u = '') => ok(now) && ok(then) && then ? `<span class="mx-d ${now > then ? 'up' : now < then ? 'dn' : ''}">${now > then ? '▲' : now < then ? '▼' : '='} ${f(Math.abs(now - then))}${u}</span>` : '<span class="mx-d">–</span>';
 export function srcNote() {
+  if (S.mmError) return `<div class="mx-src warn">${icon('info')}<span><b>The minimum values could not be read.</b> ${esc(S.mmError)} Reload the page to try again.</span></div>`;
   const n = S.maxload.length;
   if (S.maxSrc === 'demo') return `<div class="mx-src warn">${icon('info')}<span><b>Made-up register.</b> The Demo invents maximum loading around its synthetic readings, so the values are not your substation's. ${isAdmin() ? 'Use <b>Import workbook</b> with the MSETCL file: it is kept in this browser only and replaces the made-up register here.' : ''}</span></div>`;
   if (S.maxSrc === 'imported') return `<div class="mx-src">${icon('check')}<span><b>Your imported register</b> · ${n} monthly rows, kept in this browser only. The meter readings beside it are still the Demo's, so checks against the energy audit average are not meaningful here.</span><button class="btn ghost sm" id="mxForget">Remove it from this browser</button></div>`;
@@ -414,6 +416,7 @@ function monthView(main, ym, ms, head, actions, tabs) {
       <td class="l">${cs.length ? `<span class="status ${s === 'info' ? 'info' : s}">${cs.length} ${s === 'bad' ? 'to correct' : s === 'warn' ? 'to look at' : 'note'}</span>` : r ? '<span class="status good">in order</span>' : '<span class="status">not entered</span>'}</td></tr>`; }).join('')}
   </tbody></table></div>
   <p class="small muted" style="margin-top:10px">Loading: ICTs on MVA (from MW and MVAr) against ${set().ict} MVA; 400 kV lines on amps against ${set().a400} A; 220 kV lines against ${set().a220} A (Admin → Settings). N-1: the sum of the pair's maxima on one element's rating. Average: the element's energy both ways from the energy audit ÷ hours. Load factor = average ÷ maximum.</p></section>
+  ${monthMM(ym, isStaff())}
   ${stationHtml(ym)}
   ${rows.some(x => x.cs.length) ? `<section class="card" id="mxck"><h3>${icon('spark')} What the checks found · ${ymLong(ym)}</h3><ul class="insights">${rows.filter(x => x.cs.length).flatMap(x => x.cs.map(c => `<li><span class="k ${c.lv === 'info' ? 'info' : c.lv}"></span><span><b>${esc(x.e.name)}:</b> ${esc(c.t)}</span></li>`)).join('')}</ul><p class="small muted">Nothing is changed automatically. Correct a value with <b>Enter a month</b>.</p></section>` : ''}`;
   $('#mlym').onchange = ev => location.hash = '#/maxload/' + ev.target.value;
@@ -443,7 +446,7 @@ function allView(main, head, actions, tabs) {
   <section class="card fycard keep"><h3>${icon('cal')} Financial-year maximum · Amp / MW / % loading <span class="sp"></span><span class="small muted">the highest amps in each year · ${f0 ? 'last five years' : 'every year'}</span></h3><div class="scroll"><table class="tbl mlt fy"><thead><tr><th class="l">Element</th>${fys.slice(f0).map(x => `<th>${x.replace('FY ', 'FY ')}</th>`).join('')}</tr></thead><tbody>
   ${fr.map(({ e, cells }) => `<tr class="go" data-el="${e.id}" tabindex="0"><td class="l"><b>${esc(e.name)}</b></td>${cells.map((r, i) => { if (i < f0) return ''; const prev = cells[i - 1]; const up = r && prev && ok(r.MW) && ok(prev.MW) ? r.MW - prev.MW : null;
       return `<td class="num fyc">${cell2(e, r, ok(up) && Math.round(up) ? ` <span class="${up > 0 ? 'up' : 'dn'}">${up > 0 ? '▲' : '▼'}${f(Math.abs(up))}</span>` : '')}</td>`; }).join('')}</tr>`).join('')}
-  </tbody></table></div><p class="small muted" style="margin-top:8px">▲ ▼ change in MW from the year before. </p></section>`;
+  </tbody></table></div><p class="small muted" style="margin-top:8px">▲ ▼ change in MW from the year before.</p></section>${allMM()}`;
   $$('tr.go', main).forEach(tr => { const go = () => location.hash = '#/maxload/el/' + tr.dataset.el; tr.onclick = ev => { if (!ev.target.closest('a')) go(); }; tr.onkeydown = ev => { if (ev.key === 'Enter') go(); }; });
 }
 
@@ -473,6 +476,7 @@ function elView(main, e, head, actions, tabs) {
   <section class="card"><h3>${icon('report')} Maximum ${e.kind === 'ict' ? 'MVA' : 'MW'} and the average load, month by month</h3><div id="mlc1"></div><p class="small muted">The gap between the lines is the headroom the element needs for its peak. Average from the energy audit where the month has readings, otherwise from the register.</p></section>
   <div class="grid g2"><section class="card"><h3>${icon('gauge')} Amps against the rating</h3><div id="mlc2"></div></section><section class="card"><h3>${icon('bolt')} MW and MVAr at the maximum</h3><div id="mlc3"></div></section></div>
   ${e.twin ? `<section class="card"><h3>${icon('users')} ${esc(e.name)} and its twin ${esc(EL[e.twin].name)} · maximum MW</h3><div id="mlc4"></div></section>` : ''}
+  ${elMM(e)}
   <details class="card ml-mbm"><summary><h3>${icon('cal')} Month by month<span class="sp"></span><span class="small muted">${rows.length} months · newest first · tap to open</span></h3></summary><div class="scroll"><table class="tbl mlt"><thead><tr><th class="l">Month</th><th>Amp</th><th>MW</th><th>MVA</th><th>MVAr</th><th>kV</th><th>Date and time</th><th>% loading</th><th class="c-avg">Average MW</th><th>Load factor</th><th class="l">Checks</th></tr></thead><tbody>
   ${[...rows].reverse().map(r => { const a = auditAvg(e, r.ym), av = a ? a.mw : ok(r.avg) && r.avg > 0 ? r.avg : null, cs = checks(e, r, r.ym), p = loadPct(e, r);
     return `<tr${r === all ? ' class="pk"' : ''}><td class="l"><b>${ymLong(r.ym)}</b>${r === all ? ' <span class="status good">all-time max</span>' : ''}</td><td class="num"><b>${f(r.A)}</b></td><td class="num">${f(r.MW)}</td><td class="num">${f(mvaOf(r), 1)}</td><td class="num">${f(r.MVAr, 1)}</td><td class="num">${f(r.kV)}</td><td class="num">${atDT(r, false)}</td>
@@ -483,6 +487,7 @@ function elView(main, e, head, actions, tabs) {
   const capMW = e.kind === 'ict' ? R.v : SQ3 * e.kv * R.v / 1000 * pfOf(e.id);
   chart($('#mlc1'), { labels, h: 280, unit: e.kind === 'ict' ? 'MVA' : 'MW', fmt: v => v.toFixed(0), ref: [{ v: capMW * 0.8, label: `80 % of rating (${capMW.toFixed(0)} ${e.kind === 'ict' ? 'MVA' : 'MW'})` }],
     series: [{ name: e.kind === 'ict' ? 'Maximum MVA' : 'Maximum MW', values: rows.map(r => e.kind === 'ict' ? mvaOf(r) : r.MW), color: 'var(--a1)', type: 'area', role: 'max', fmt: v => v.toFixed(1) },
+      ...(rows.some(hasMin) ? [{ name: 'Minimum MW', values: rows.map(r => ok(r.mnMW) ? r.mnMW : null), color: 'var(--a4)', type: 'line', role: 'max', labels: false, fmt: v => v.toFixed(1) + ' MW' }] : []),
       { name: 'Average MW (energy audit)', values: au, color: 'var(--amber)', type: 'line', role: 'avg', fmt: v => v.toFixed(1) + ' MW' }] });
   chart($('#mlc2'), { labels, h: 230, unit: 'A', fmt: v => v.toFixed(0), ref: e.kind === 'ict' ? [] : [{ v: R.v, label: `rating ${R.v} A` }, { v: R.v * 0.8, label: '80 %' }],
     series: [{ name: 'Amp', values: rows.map(r => r.A), color: 'var(--a2)', type: 'bar', fmt: v => v.toFixed(0) + ' A' }] });
@@ -495,7 +500,7 @@ function elView(main, e, head, actions, tabs) {
 // ---------- monthly entry ----------
 function entryModal(ym0) {
   const now = new Date(), def = ym0 || `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
-  modal(`<h3>${icon('edit')} Enter maximum loading</h3>
+  modal(`<h3>${icon('edit')} Enter maximum and minimum loading</h3>
     <form id="mlf" class="mlform"><label class="f">Month<input type="month" name="ym" value="${def}" required></label>
     <p class="small muted">For each element, the highest amps in the month with the MW, MVAr and voltage at that moment. MVA, % loading and the checks update as you type.</p>
     <div class="scroll"><table class="tbl mlin"><thead><tr><th class="l">Element</th><th>Amp</th><th>MW</th><th>MVAr</th><th>kV</th><th>Date</th><th>Time</th><th>MVA · %</th></tr></thead><tbody>
@@ -503,19 +508,27 @@ function entryModal(ym0) {
       <td><input type="date" name="${e.id}.date" aria-label="${esc(e.name)} date"></td><td><input type="time" name="${e.id}.time" step="3600" aria-label="${esc(e.name)} time"></td><td class="num small calc">–</td></tr>
       <tr class="ck" data-ck="${e.id}"><td colspan="8"></td></tr>`).join('')}
     </tbody></table></div>
+    <h3 style="margin-top:18px">Minimum load, highest MVAr and CT ratio</h3>
+    <p class="small muted">The lowest load of the month with its values at that moment, and the highest MVAr recorded at any time in the month. Saved with the maximum above; leave empty what you do not have.</p>
+    <div class="scroll"><table class="tbl mlin"><thead><tr><th class="l">Element</th>${MIN_FIELDS.map(F => `<th>${F.h}</th>`).join('')}</tr></thead><tbody>
+    ${MAXEL.map(e => `<tr data-mm="${e.id}"><td class="l"><b>${esc(e.name)}</b></td>${MIN_FIELDS.map(F => `<td><input ${F.t === 'date' ? 'type="date"' : F.t === 'time' ? 'type="time"' : F.t ? 'placeholder="0/1"' : 'inputmode="decimal" class="num"'} name="${e.id}.${F.k}" aria-label="${esc(e.name)} ${F.h}"></td>`).join('')}</tr>
+      <tr class="ck" data-ckm="${e.id}" hidden><td colspan="${MIN_FIELDS.length + 1}"></td></tr>`).join('')}
+    </tbody></table></div>
     <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><button type="button" class="btn" data-close>Cancel</button><button class="btn pri" id="mlsave">${icon('check')} Save month</button></div></form>`, (card, close) => {
     const form = $('#mlf', card);
-    const fill = () => { const ym = form.ym.value; MAXEL.forEach(e => { const r0 = rowAt(e.id, ym), r = r0 && !r0.der ? r0 : {}; for (const k of ['A', 'MW', 'MVAr', 'kV', 'date', 'time']) form[`${e.id}.${k}`].value = r[k] ?? ''; }); MAXEL.forEach(e => live(e.id)); };
-    const read = id => { const g = k => form[`${id}.${k}`].value.trim(); return { el: id, ym: form.ym.value, A: num(g('A')), MW: num(g('MW')), MVAr: num(g('MVAr')), kV: num(g('kV')), date: g('date'), time: g('time') }; };
+    const fill = () => { const ym = form.ym.value; MAXEL.forEach(e => { const r0 = rowAt(e.id, ym), r = r0 && !r0.der ? r0 : {}; for (const k of ['A', 'MW', 'MVAr', 'kV', 'date', 'time']) form[`${e.id}.${k}`].value = r[k] ?? ''; for (const F of MIN_FIELDS) form[`${e.id}.${F.k}`].value = r[F.k] || r[F.k] === 0 ? r[F.k] : F.k === 'ct' ? lastCT(S.maxload, e.id, ym) : ''; }); MAXEL.forEach(e => live(e.id)); };
+    const read = id => { const g = k => form[`${id}.${k}`].value.trim(); return { el: id, ym: form.ym.value, A: num(g('A')), MW: num(g('MW')), MVAr: num(g('MVAr')), kV: num(g('kV')), date: g('date'), time: g('time'), ...Object.fromEntries(MIN_FIELDS.map(F => [F.k, F.t ? g(F.k) : num(g(F.k))])) }; };
     const live = id => { const r = read(id), e = EL[id], tr = $(`tr[data-el="${id}"] .calc`, card), ck = $(`tr[data-ck="${id}"] td`, card);
       tr.textContent = ok(r.MW) ? `${f(mvaOf(r), 1)} · ${f(loadPct(e, r))} %` : '–';
-      const cs = ok(r.MW) || ok(r.A) ? checks(e, r, r.ym).filter(c => c.lv !== 'info') : []; ck.innerHTML = cs.map(c => `<div class="mlck ${c.lv}">${esc(c.t)}</div>`).join(''); ck.parentElement.hidden = !cs.length; };
+      const cs = ok(r.MW) || ok(r.A) ? checks(e, r, r.ym).filter(c => c.lv !== 'info') : [], top_ = cs.filter(c => !c.min), low = cs.filter(c => c.min), cm = $(`tr[data-ckm="${id}"] td`, card);
+      cm.innerHTML = low.map(c => `<div class="mlck ${c.lv}">${esc(c.t)}</div>`).join(''); cm.parentElement.hidden = !low.length; ck.innerHTML = top_.map(c => `<div class="mlck ${c.lv}">${esc(c.t)}</div>`).join(''); ck.parentElement.hidden = !top_.length; };
     form.ym.onchange = fill; form.oninput = ev => { const n = ev.target.name || ''; if (n.includes('.')) live(n.split('.')[0]); };
     fill();
-    form.onsubmit = async ev => { ev.preventDefault(); const items = MAXEL.map(e => read(e.id)).filter(r => ok(r.A) || ok(r.MW));
+    form.onsubmit = async ev => { ev.preventDefault(); const all = MAXEL.map(e => read(e.id)), items = all.filter(r => ok(r.A) || ok(r.MW)), lone = all.find(r => hasMin(r) && !items.includes(r));
+      if (lone) return toast(`${EL[lone.el].short}: enter the maximum too, the minimum is kept with it.`, 'warn', 5000);
       if (!items.length) return toast('Enter at least one element.', 'warn');
       const b = $('#mlsave', card); b.disabled = true;
-      try { const j = await api.run('saveMaxLoad', { items }); if (!j.ok) throw new Error(j.error); toast(`Saved ${items.length} element${items.length > 1 ? 's' : ''} for ${ymLong(form.ym.value)}.`, 'good'); close(); await reload(); location.hash = '#/maxload/' + form.ym.value; }
+      try { const j = await api.run('saveMaxLoad', { items }); if (!j.ok) throw new Error(j.error); toast(`Saved ${items.length} element${items.length > 1 ? 's' : ''} for ${ymLong(form.ym.value)}.`, 'good'); close(); const to = '#/maxload/' + form.ym.value; await reload(); if (location.hash === to) route(); else location.hash = to; }
       catch (err) { toast(err.message, 'bad', 6000); b.disabled = false; } };
   });
 }
@@ -597,6 +610,7 @@ export function reportPages(ym) {
     </tbody></table>
     <h2>Checks</h2>${mr.some(x => x.cs.length) ? `<ul class="mck">${mr.flatMap(x => x.cs.map(c => `<li class="${c.lv}"><b>${esc(x.e.name)}:</b> ${esc(c.t)}</li>`)).join('')}</ul>` : '<p class="say">Every entry agrees with its rating, its voltage and current, and the energy audit.</p>'}
     <h2>Loading on rating · ${ymLong(ym)}</h2><div class="box">${pairBars(mr.map(x => { const R = rating(x.e), capMW = (x.e.kind === 'ict' ? R.v : SQ3 * x.e.kv * R.v / 1000) * pfOf(x.e.id); return { e: x.e, rp: loadPct(x.e, x.r), mp: x.au ? 100 * x.au.mw / capMW : null }; }))}<div class="dlg">${lv().max ? `<span><i style="background:${C.blue}"></i>% of rating at the maximum</span>` : ''}${lv().avg ? `<span><i style="background:${C.teal}"></i>average as % of rating (energy audit)</span>` : ''}<span><i style="background:${C.amb}"></i>above 80 %</span></div></div>`);
+  if (anyMin(ym)) pages.push(pageMM(ym));
   // one page per element: the rising trend
   for (const e of MAXEL) {
     const rows = rowsOf(e.id); if (!rows.length) continue;

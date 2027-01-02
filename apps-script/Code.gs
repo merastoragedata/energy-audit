@@ -21,7 +21,7 @@
  *                asks for the original data, every row that copy holds is read from it,
  *                and rows added since come from the live tab. Nothing is written to it.
  */
-var SERVICE_VERSION = '2026-12-24b';   // the portal warns when the deployed service is older than this
+var SERVICE_VERSION = '2027-01-02b';   // the portal warns when the deployed service is older than this
 var FORM_TAB = 'Form Responses 2';
 var FIRST_COL = 4;          // column D = first reading
 var N_READ = 49;            // D..AZ (48 bay registers + MSEDCL kWh)
@@ -38,7 +38,9 @@ var TABS = {
   intr: ['Portal_Interruptions', ['Id', 'Date', 'Bay', 'Type', 'From', 'To', 'Hours out', 'Relay / reason', 'PTW / permit', 'Remarks', 'User', 'Saved at', 'Planned id']],
   settings: ['Portal_Settings', ['Key', 'Value', 'Note']],
   plan: ['Portal_OutagePlan', ['Id', 'Bay', 'From', 'To', 'Purpose', 'Agency', 'Status', 'Requested by', 'Approved by', 'Remarks']],
-  maxload: ['Portal_MaxLoading', ['Element', 'Month', 'Amp', 'MW', 'Date', 'Time', 'MVAr', 'kV', 'Avg MW (sheet)', 'User', 'Saved at']]
+  maxload: ['Portal_MaxLoading', ['Element', 'Month', 'Amp', 'MW', 'Date', 'Time', 'MVAr', 'kV', 'Avg MW (sheet)', 'User', 'Saved at']],
+  maxmin: ['Portal_MaxMin', ['Element', 'Month', 'Min MW', 'Min Amp', 'MVAr at min', 'kV at min', 'Min date', 'Min time', 'Highest MVAr', 'MVAr date', 'CT ratio', 'User', 'Saved at']],
+  assess: ['Portal_Assessment', ['Id', 'From', 'To', 'Register', 'MWh', 'Reason', 'User', 'Saved at']]
 };
 
 /** Run this once from the editor (select testSheet, press Run): it authorises access and shows which sheet is used. */
@@ -90,6 +92,9 @@ function doPost(e) {
         return json_(resolveFlags_(user, req.rows || [], req.status));
       case 'users': return json_(users_(user, req));
       case 'log': return json_(readTab_('log', 500));
+      case 'tab':
+        if (user.role === 'Viewer') return json_({ ok: false, error: 'Viewers cannot open this.' });
+        return json_(tabShow_(user, req));
       case 'saveSettings':
         if (user.role !== 'Admin') return json_({ ok: false, error: 'Admin only' });
         return json_(saveSettings_(user, req.settings || {}));
@@ -115,7 +120,7 @@ function doPost(e) {
         return json_(maxConvert_());
       case 'syncNow':
         if (!lock.tryLock(25000)) return json_({ ok: true, busy: true });
-        return json_(syncOut_());
+        var so = syncOut_(); if (so.ok) xSync_(false); return json_(so);
       case 'saveMaxLoad':
         lock.waitLock(30000);
         return json_(saveMaxLoad_(user, req.items || [], !!req.replace));
@@ -153,7 +158,7 @@ function ss_() {
 function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
 function tab_(key) {
   var def = TABS[key], sh = ss_().getSheetByName(def[0]);
-  if (!sh) { sh = ss_().insertSheet(def[0]); sh.appendRow(def[1]); sh.setFrozenRows(1); sh.hideSheet(); }
+  if (!sh) { sh = ss_().insertSheet(def[0]); sh.appendRow(def[1]); sh.setFrozenRows(1); if (key !== 'maxmin' && key !== 'assess') sh.hideSheet(); }
   return sh;
 }
 // reads never create a tab: a missing tab reads as empty, so opening the portal writes nothing to the sheet
@@ -399,7 +404,7 @@ function readTab_(key, limit) {
 
 /* ---------- write readings ---------- */
 function canEdit_(user, dateIso) {
-  if (user.role === 'Admin') return true;
+  if (user.role === 'Admin' || user.role === 'Engineer') return true;   // an Operator: this month and last month
   var d = parseIso_(dateIso), now = new Date();
   var startPrev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
   return d >= startPrev && d <= now;
@@ -411,7 +416,7 @@ function canEdit_(user, dateIso) {
 function save_(user, req) {
   if (!req.date || !/^\d{4}-\d{2}-\d{2}$/.test(req.date)) return { ok: false, error: 'Bad date' };
   if (parseIso_(req.date) > new Date()) return { ok: false, error: 'Date is in the future.' };
-  if (!canEdit_(user, req.date)) return { ok: false, error: 'Only Admin can change dates before last month.' };
+  if (!canEdit_(user, req.date)) return { ok: false, error: 'Only an Engineer or Admin can change dates before last month.' };
   var sh = target_(), last = sh.getLastRow();
   var dates = sh.getRange(2, 3, last - 1, 1).getValues(), row = 0;
   for (var i = 0; i < dates.length; i++) if (dates[i][0] instanceof Date && iso_(dates[i][0]) === req.date) { row = i + 2; break; }
@@ -488,7 +493,7 @@ function sessUser_(sess) {
   var c = CacheService.getScriptCache(), key = 'ss' + String(sess).slice(0, 48), v = c.get(key);
   if (!v) { var r = rpc_('kea_session_check', { p_session: sess }); if (r.down) return null; v = JSON.stringify(r); c.put(key, v, 120); }
   var o = JSON.parse(v); if (!o.ok) return null;
-  return { name: o.name, role: EPM_ROLE[String(o.role).toLowerCase()] || 'Viewer', sess: sess };
+  return { name: o.name, role: ['Admin', 'Engineer', 'Operator', 'Viewer'].indexOf(o.portal) >= 0 ? o.portal : EPM_ROLE[String(o.role).toLowerCase()] || 'Viewer', sess: sess };
 }
 function sha256_(s) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
 var NOT_LINKED = 'The Google Sheet is not connected to the master database yet (or its key was reset). Open the portal as the EPM admin: Admin → Connect the master database.';
@@ -541,6 +546,7 @@ function syncSetup_(sess) {
   n.role_over = sbIn_('role_over', roleRows_(), true);
   SYNC_TABS.forEach(function (k) { var rows = tabRows_(k); n[k] = sbIn_(k, rows, true); tabMark_(k, rows); });
   n.maxload = sbIn_('maxload', readMaxLoad_(), true);
+  n.maxmin = mmSync_(); n.assess = asSync_(); xSync_(true);
   if (prop_('MAX_FILE_ID')) n.maxsheet = maxIn_(true, null, true);
   sbIn_('kv', [{ key: 'formInfo', value: formInfo_(target_()) }, { key: 'version', value: SERVICE_VERSION }, { key: 'imported', value: new Date().toISOString() }]);
   installTriggers_();
@@ -569,6 +575,9 @@ function onSheetEdit(e) {
   var rg = e && e.range; if (!rg || rg.getLastRow() < 2) return;
   var name = rg.getSheet().getName(), key = SYNC_TABS.filter(function (k) { return TABS[k][0] === name; })[0];
   if (key) locked_('onSheetEdit', function () { tabIn_(key); });
+  else if (name === TABS.maxmin[0]) locked_('onSheetEdit', mmSync_);
+  else if (name === TABS.assess[0]) locked_('onSheetEdit', asSync_);
+  else if (xMarks_()[name]) locked_('onSheetEdit', function () { xSync_(true); });
   else if (name === target_().getName()) locked_('onSheetEdit', function () { sbIn_('form', formRows_(), true); });
 }
 /* Interruptions, flags, outage plan and settings: both ways. A tab goes to Supabase only when its content is not what was last written or read. */
@@ -583,15 +592,97 @@ function tabIn_(key) {
   if (!r.ok) throw new Error('Supabase (' + key + '): ' + (r.error || 'failed'));
   if (!r.busy && !r.restored) tabMark_(key, rows);
 }
-function syncTick() { if (!linked_('syncTick')) return; var l = LockService.getScriptLock(); if (!l.tryLock(5000)) return; try { syncOut_(); } finally { l.releaseLock(); } }
+/* The monthly Max-Min, both ways. The database decides: a changed cell goes in, a portal change or a missing row is written here. */
+var MM_KEYS = ['mnMW', 'mnA', 'mnMVAr', 'mnKV', 'mnDate', 'mnTime', 'hiMVAr', 'hiDate', 'ct'];
+function mmRows_() {
+  var sh = peek_('maxmin'), out = []; if (!sh) return out;
+  var v = sh.getDataRange().getValues(), tz = ss_().getSpreadsheetTimeZone(), as = { ym: 'yyyy-MM', mnDate: 'yyyy-MM-dd', mnTime: 'HH:mm', hiDate: 'yyyy-MM-dd', ct: 'yyyy/M' };   // the sheet may turn 2000/1 into a date
+  for (var i = 1; i < v.length; i++) {
+    if (!v[i][0]) continue; var o = { el: String(v[i][0]).trim() };
+    ['ym'].concat(MM_KEYS).forEach(function (k, j) { var x = v[i][j + 1]; o[k] = x instanceof Date ? Utilities.formatDate(x, tz, as[k] || 'yyyy-MM-dd') : x === null || x === undefined ? '' : x; });
+    out.push(o);
+  }
+  return out;
+}
+function mmSync_() {
+  try {
+    for (var t = 0; t < 2; t++) {   // the second time only tells the database what the sheet now holds
+      var r = rpc_('kea_sync_mm', { p_key: prop_('SYNC_KEY'), p_rows: mmRows_() });
+      if (!r.ok) throw new Error(r.error || 'not accepted'); if (!r.write) break;
+      writeTab_('maxmin', r.rows.map(function (x) { return [x.el, x.ym].concat(MM_KEYS.map(function (k) { return x[k]; }), [x.by, x.at ? new Date(x.at) : '']); }));
+      SpreadsheetApp.flush();
+    }
+    return true;
+  } catch (err) { console.error('max-min: ' + err); return false; }   // the hourly pass tries again
+}
+/* The assessment values (MWh), both ways, as the Max-Min. A row typed without an Id is a new entry; remove an entry in the portal. */
+function asRows_() {
+  var sh = peek_('assess'), out = []; if (!sh) return out;
+  var v = sh.getDataRange().getValues(), tz = ss_().getSpreadsheetTimeZone(), day = function (x) { return x instanceof Date ? Utilities.formatDate(x, tz, 'yyyy-MM-dd') : String(x === null || x === undefined ? '' : x); };
+  for (var i = 1; i < v.length; i++) if (v[i].slice(0, 6).join('') !== '') out.push({ id: String(v[i][0]), from: day(v[i][1]), to: day(v[i][2]), k: String(v[i][3]), mwh: v[i][4], reason: String(v[i][5] === undefined || v[i][5] === null ? '' : v[i][5]) });
+  return out;
+}
+function asSync_() {
+  try {
+    for (var t = 0; t < 2; t++) {
+      var r = rpc_('kea_sync_as', { p_key: prop_('SYNC_KEY'), p_rows: asRows_() });
+      if (!r.ok) throw new Error(r.error || 'not accepted'); if (!r.write) break;
+      writeTab_('assess', r.rows.map(function (x) { return [x.id, x.from, x.to, x.k, x.mwh, x.reason, x.by, x.at ? new Date(x.at) : '']; }));
+      SpreadsheetApp.flush();
+    }
+    return true;
+  } catch (err) { console.error('assessment: ' + err); return false; }
+}
+/* Tabs that the database describes (kea.xtab): later features get their tab here without a new deployment of this script.
+   Only tabs named Portal_… that this script does not know by itself are written, so no answer can touch the readings or the tabs above. */
+var X_NAME = /^Portal_[A-Za-z0-9_]{2,40}$/;
+function xOwn_(name) { return X_NAME.test(name) && !Object.keys(TABS).some(function (k) { return TABS[k][0].toLowerCase() === name.toLowerCase(); }); }
+function xMarks_() { try { return JSON.parse(prop_('X_TABS')) || {}; } catch (x) { return {}; } }
+function xRows_(sh) { var v = sh.getDataRange().getDisplayValues().slice(1); return v.filter(function (r) { return r.join('') !== ''; }); }
+function xHash_(rows) { return hash_(JSON.stringify(rows)).slice(0, 16); }
+/** look: also read the tabs, to find what was changed by hand. */
+function xSync_(look) {
+  try {
+    var M = xMarks_(), have = {}, back = {};
+    Object.keys(M).forEach(function (n) {
+      var sh = ss_().getSheetByName(n); if (!sh) return;   // a deleted tab is made again
+      have[n] = M[n].m; if (!look) return;
+      var rows = xRows_(sh); if (xHash_(rows) !== M[n].h) { back[n] = rows; delete have[n]; }
+    });
+    var r = rpc_('kea_sync_tabs', { p_key: prop_('SYNC_KEY'), p_have: have, p_in: back });
+    if (!r.ok) return false;
+    (r.tabs || []).forEach(function (t) {
+      if (!xOwn_(t.name)) return;
+      var sh = ss_().getSheetByName(t.name), w = t.head.length, rows = t.rows || [];
+      if (!sh) { sh = ss_().insertSheet(t.name); sh.setFrozenRows(1); }
+      if (sh.getLastRow() > 0) sh.getRange(1, 1, sh.getLastRow(), Math.max(w, sh.getLastColumn())).clearContent();
+      sh.getRange(1, 1, 1, w).setValues([t.head]);
+      if (rows.length) {
+        for (var c = 0; c < w; c++) if (rows.some(function (x) { return typeof x[c] === 'string'; })) sh.getRange(2, c + 1, rows.length, 1).setNumberFormat('@');   // text stays as typed
+        sh.getRange(2, 1, rows.length, w).setValues(rows.map(function (x) { var o = []; for (var c = 0; c < w; c++) o.push(x[c] === null || x[c] === undefined ? '' : x[c]); return o; }));
+      }
+      SpreadsheetApp.flush(); M[t.name] = { m: t.mark, h: xHash_(xRows_(sh)) };
+    });
+    PropertiesService.getScriptProperties().setProperty('X_TABS', JSON.stringify(M));
+    return true;
+  } catch (err) { console.error('tabs: ' + err); return false; }   // the next pass tries again
+}
+/** Any tab of this spreadsheet for a later page of the portal, as it is shown. The list of users is never given. */
+function tabShow_(user, req) {
+  var n = String(req.tab || ''), sh = n && n !== TABS.users[0] && n !== TABS.log[0] ? ss_().getSheetByName(n) : null;
+  if (!sh) return { ok: false, error: 'No such tab.' };
+  var v = sh.getDataRange().getDisplayValues(), most = 2000;
+  return { ok: true, tab: n, head: v[0] || [], rows: v.slice(1).slice(-most), more: v.length - 1 > most };
+}
+function syncTick() { if (!linked_('syncTick')) return; var l = LockService.getScriptLock(); if (!l.tryLock(5000)) return; try { syncOut_(); xSync_(false); } finally { l.releaseLock(); } }
 function syncHourly() {
   if (!linked_('syncHourly')) return;
   var l = LockService.getScriptLock(); if (!l.tryLock(20000)) return;
-  try { syncOut_(); SYNC_TABS.forEach(function (k) { try { tabIn_(k); } catch (err) { console.error(err); } }); var form = formRows_(), seen = {}; form.forEach(function (x) { seen[x.date] = 1; }); sbIn_('form', form, true); sbIn_('hist', histAll_(seen), true);
+  try { syncOut_(); SYNC_TABS.forEach(function (k) { try { tabIn_(k); } catch (err) { console.error(err); } }); mmSync_(); asSync_(); xSync_(true); var form = formRows_(), seen = {}; form.forEach(function (x) { seen[x.date] = 1; }); sbIn_('form', form, true); sbIn_('hist', histAll_(seen), true);
     sbIn_('kv', [{ key: 'formInfo', value: formInfo_(target_()) }, { key: 'version', value: SERVICE_VERSION }]);
     if (prop_('MAX_FILE_ID')) try { maxIn_(false); } catch (err) { console.error(err); } } finally { l.releaseLock(); }
 }
-var TEXT_COLS = { flags: [3, 4], intr: [1, 2, 3, 5, 6, 13], settings: [1, 2], plan: [1, 2, 3, 4] };
+var TEXT_COLS = { flags: [3, 4], intr: [1, 2, 3, 5, 6, 13], settings: [1, 2], plan: [1, 2, 3, 4], maxmin: [1, 2, 7, 8, 10, 11], assess: [1, 2, 3, 4, 6] };
 function writeTab_(key, rows) {
   var sh = tab_(key), w = TABS[key][1].length, last = sh.getLastRow();
   if (last > 1) sh.getRange(2, 1, last - 1, Math.max(w, sh.getLastColumn())).clearContent();
@@ -636,6 +727,8 @@ function syncOut_() {
   if (kinds.indexOf('plan') >= 0) writeTab_('plan', j.plan);
   if (kinds.indexOf('maxload') >= 0) { var ml = tab_('maxload'); writeTab_('maxload', j.maxload.map(function (x) { x[10] = x[10] ? new Date(x[10]) : ''; return x; }));
     if (j.maxload.length) ml.getRange(2, 1, j.maxload.length, 2).setNumberFormat('@'); }
+  if (kinds.indexOf('maxmin') >= 0) mmSync_();
+  if (kinds.indexOf('assess') >= 0) asSync_();
   if (j.log && j.log.length) { var lg = tab_('log'); lg.getRange(lg.getLastRow() + 1, 1, j.log.length, 8).setValues(j.log.map(function (x) { x[0] = x[0] ? new Date(x[0]) : ''; return x.map(function (c) { return c === null ? '' : c; }); })); }
   var mels = [];
   if (j.maxcells && j.maxcells.length && prop_('MAX_FILE_ID')) try { mels = maxWrite_(j.maxcells); } catch (err) { console.error('max workbook: ' + err); }

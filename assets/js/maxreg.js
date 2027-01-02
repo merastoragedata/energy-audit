@@ -8,6 +8,7 @@ import { fmtDate } from './engine.js';
 import { MAXEL } from './channels.js';
 import { $, $$, esc, icon, toast, modal } from './ui.js';
 import { S, isStaff } from './state.js';
+import { MIN_FIELDS, hasMin } from './maxmin.js';
 import { api, store } from './api.js';
 import { top, reload } from './app.js';
 import { checks, pfOf, withRows, stationHtml, rowAt, loadPct, mvaOf, rating, auditAvg, dayStats, months, tone, n1, PAIRS } from './maxload.js';
@@ -26,6 +27,8 @@ export const FIELDS = [
   { k: 'kV', h: 'kV', u: 'kV', dp: 0 }, { k: 'date', h: 'Date', u: '' }, { k: 'time', h: 'Time', u: '' }];
 const KEYS = FIELDS.map(x => x.k);
 const R = { edit: false, dirty: {} };   // dirty['el|ym'] = { field: text as typed }
+const ALL = [...FIELDS, ...MIN_FIELDS], F_ = k => ALL.find(F => F.k === k), isD = k => k === 'date' || F_(k)?.t === 'date', isT = k => k === 'time' || F_(k)?.t === 'time', isC = k => k === 'ct';
+const cols = () => R.part === 'min' ? MIN_FIELDS : FIELDS;   // the register is typed in two parts: the maximum, and the minimum with the highest MVAr and CT ratio
 const canWrite = () => store.demo || isStaff();
 const key = (el, ym) => el + '|' + ym;
 const nDirty = () => Object.values(R.dirty).reduce((s, d) => s + Object.keys(d).length, 0);
@@ -33,16 +36,17 @@ const nDirty = () => Object.values(R.dirty).reduce((s, d) => s + Object.keys(d).
 const base = (el, ym) => { const r = rowAt(el, ym); return r && !r.der ? r : null; };
 function orig(el, ym, k) {
   const r = base(el, ym); if (!r) return '';
-  if (k === 'date') return r.date ? fmtDate(r.date) : '';
-  if (k === 'time') return r.time || '';
+  if (isD(k)) return r[k] ? fmtDate(r[k]) : '';
+  if (isT(k) || isC(k)) return r[k] || '';
   return ok(r[k]) ? String(+(+r[k]).toFixed(2)) : '';
 }
 const text = (el, ym, k) => { const d = R.dirty[key(el, ym)]; return d && k in d ? d[k] : orig(el, ym, k); };
 
 /** A typed value: numbers as numbers; a date as dd-mm-yyyy, dd-Mmm-yyyy, yyyy-mm-dd or just the day; a time as hh:mm, hhmm or hh. */
 export function parse(k, s, ym) {
-  s = String(s ?? '').trim(); if (s === '') return { v: k === 'date' || k === 'time' ? '' : null };
-  if (k === 'date') {
+  s = String(s ?? '').trim(); if (s === '') return { v: isD(k) || isT(k) || isC(k) ? '' : null };
+  if (isC(k)) { const c = s.replace(/\s+/g, ''); return /^\d+(-\d+)*\/\d+$/.test(c) ? { v: c } : { err: 'Type the CT ratio as 800/1' }; }
+  if (isD(k)) {
     const last = new Date(+ym.slice(0, 4), +ym.slice(5), 0).getDate();
     let m = s.match(/^(\d{1,2})$/); if (m) return +m[1] >= 1 && +m[1] <= last ? { v: `${ym}-${pad(+m[1])}` } : { err: `${ymL(ym)} has days 1 to ${last}` };
     m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/); if (m) return okD(+m[1], +m[2], +m[3]);
@@ -50,7 +54,7 @@ export function parse(k, s, ym) {
     m = s.match(/^(\d{1,2})[-./ ]([A-Za-z]{3})[A-Za-z]*(?:[-./ ](\d{2,4}))?$/); if (m) { const mo = MON.findIndex(x => x.toLowerCase() === m[2].toLowerCase()) + 1; if (mo) return okD(m[3] ? yr(m[3]) : +ym.slice(0, 4), mo, +m[1]); }
     return { err: 'Type the date as 17-Nov-2026, 17-11-2026 or just 17' };
   }
-  if (k === 'time') {
+  if (isT(k)) {
     let m = s.match(/^(\d{1,2})$/); if (m) return +m[1] < 24 ? { v: `${pad(+m[1])}:00` } : { err: 'Hours run 0 to 23' };
     m = s.match(/^(\d{1,2})[:.](\d{2})$/) || s.match(/^(\d{2})(\d{2})$/); if (m) return +m[1] < 24 && +m[2] < 60 ? { v: `${pad(+m[1])}:${m[2]}` } : { err: 'Not a time of day' };
     return { err: 'Type the time as 19:00, 1900 or 19' };
@@ -62,7 +66,7 @@ function okD(y, m, d) { const t = new Date(y, m - 1, d); return t.getMonth() ===
 
 /** The entry as it stands: the saved row with the typed changes over it. */
 function entry(el, ym) {
-  const b = base(el, ym) || {}, r = { el, ym, A: b.A ?? null, MW: b.MW ?? null, MVAr: b.MVAr ?? null, kV: b.kV ?? null, date: b.date || '', time: b.time || '', avg: b.avg ?? '' }, err = {};
+  const b = base(el, ym) || {}, r = { el, ym, A: b.A ?? null, MW: b.MW ?? null, MVAr: b.MVAr ?? null, kV: b.kV ?? null, date: b.date || '', time: b.time || '', avg: b.avg ?? '', ...Object.fromEntries(MIN_FIELDS.map(F => [F.k, b[F.k] ?? (F.t ? '' : null)])) }, err = {};
   const d = R.dirty[key(el, ym)] || {};
   for (const k in d) { const p = parse(k, d[k], ym); if (p.err) err[k] = p.err; else r[k] = p.v; }
   r.err = err; return r;
@@ -78,6 +82,7 @@ function cells(e, ym) {
 const sevOf = cs => cs.some(c => c.lv === 'bad') ? 'bad' : cs.some(c => c.lv === 'warn') ? 'warn' : '';
 
 function derivedTds(e, ym, x) {
+  if (R.part === 'min') return minTds(e, ym, x);
   const bar = ok(x.p) ? `<div class="mr-bar"><i style="width:${Math.min(100, x.p).toFixed(0)}%;background:${tone(x.p)}"></i></div><b class="num">${f(x.p)}</b><small>%</small>` : '<span class="mr-na">–</span>';
   const dd = (o, cls) => o ? `<span class="num ${cls || ''}">${f(o.mw)}</span><small>${dShort(o.d)}</small>` : '<span class="mr-na">–</span>';
   const sv = sevOf(x.cs), nck = x.cs.filter(c => c.lv !== 'info').length;
@@ -87,16 +92,25 @@ function derivedTds(e, ym, x) {
     <td class="mr-d mr-st">${nck ? `<button class="mr-ckb ${sv}" data-go="${e.id}|${ym}" aria-label="${nck} check${nck > 1 ? 's' : ''}">${icon('alert')}${nck}</button>` : x.has ? `<span class="mr-okb" title="No check fired">${icon('check')}</span>` : ''}</td>`;
 }
 
+/** Beside the minimum: the maximum it belongs to, the two as a share, the lightest day, and what does not fit. */
+function minTds(e, ym, x) {
+  const r = x.r, n = x.cs.filter(c => c.min), sv = sevOf(n), dd = x.ds?.lo;
+  return `<td class="mr-d num">${f(r.MW, 1)}</td><td class="mr-d num">${ok(r.mnMW) && r.MW > 0 ? f(100 * r.mnMW / r.MW) + '<small>%</small>' : '–'}</td><td class="mr-d num">${x.au ? f(x.au.mw) : '–'}</td><td class="mr-d mr-dd">${dd ? `<span class="num">${f(dd.mw)}</span><small>${dShort(dd.d)}</small>` : '<span class="mr-na">–</span>'}</td>
+    <td class="mr-d mr-st">${n.length ? `<button class="mr-ckb ${sv}" data-go="${e.id}|${ym}" aria-label="${n.length} check${n.length > 1 ? 's' : ''}">${icon('alert')}${n.length}</button>` : hasMin(r) ? `<span class="mr-okb" title="No check fired">${icon('check')}</span>` : ''}</td>`;
+}
+
 function fieldTds(e, ym, x) {
-  return FIELDS.map(F => {
+  return cols().map(F => {
     const t = text(e.id, ym, F.k), chg = (R.dirty[key(e.id, ym)] || {})[F.k] !== undefined, err = x.r.err[F.k];
-    if (R.edit) return `<td class="mr-c${chg ? ' chg' : ''}${err ? ' err' : ''}"><input class="mr-in" data-k="${F.k}" value="${esc(t)}" ${F.k === 'date' || F.k === 'time' ? 'inputmode="numeric"' : 'inputmode="decimal"'} autocomplete="off" spellcheck="false" aria-label="${esc(e.short)} ${ymL(ym)} ${F.h}"${err ? ` title="${esc(err)}" aria-invalid="true"` : ''} placeholder="${F.k === 'date' ? 'dd' : F.k === 'time' ? 'hh:mm' : ''}"></td>`;
-    const v = x.r[F.k], show = F.k === 'date' ? dShort(v) : F.k === 'time' ? (v || '') : ok(v) ? f(v, F.k === 'MW' || F.k === 'MVAr' ? 1 : 0) : '';
-    return `<td class="mr-c${F.k === 'date' || F.k === 'time' ? '' : ' num'}${chg ? ' chg' : ''}">${show ? esc(show) : '<span class="mr-na">·</span>'}</td>`;
+    if (R.edit) return `<td class="mr-c${chg ? ' chg' : ''}${err ? ' err' : ''}"><input class="mr-in" data-k="${F.k}" value="${esc(t)}" ${isD(F.k) || isT(F.k) ? 'inputmode="numeric"' : isC(F.k) ? '' : 'inputmode="decimal"'} autocomplete="off" spellcheck="false" aria-label="${esc(e.short)} ${ymL(ym)} ${F.h}"${err ? ` title="${esc(err)}" aria-invalid="true"` : ''} placeholder="${isD(F.k) ? 'dd' : isT(F.k) ? 'hh:mm' : ''}"></td>`;
+    const v = x.r[F.k], show = isD(F.k) ? dShort(v) : isT(F.k) || isC(F.k) ? (v || '') : ok(v) ? f(v, F.dp) : '';
+    return `<td class="mr-c${isD(F.k) || isT(F.k) || isC(F.k) ? '' : ' num'}${chg ? ' chg' : ''}">${show ? esc(show) : '<span class="mr-na">·</span>'}</td>`;
   }).join('');
 }
 
-const HEAD = (first) => `<thead><tr><th class="mr-h0">${first}</th>${FIELDS.map(F => `<th class="mr-hf">${F.h}</th>`).join('')}
+const HEAD = (first) => R.part === 'min' ? `<thead><tr><th class="mr-h0">${first}</th>${MIN_FIELDS.map(F => `<th class="mr-hf">${F.h}</th>`).join('')}
+  <th>Max MW</th><th title="Minimum ÷ maximum">Min on max</th><th title="The month's average from the energy readings">Avg MW</th><th title="The day with the lowest 24-hour average">Lightest day</th><th>Checks</th></tr>
+  <tr class="mr-sub"><th></th><th colspan="${MIN_FIELDS.length}">${R.edit ? 'Typed into directly · Enter moves down' : 'Register'}</th><th colspan="5">Worked out by the portal</th></tr></thead>` : `<thead><tr><th class="mr-h0">${first}</th>${FIELDS.map(F => `<th class="mr-hf">${F.h}</th>`).join('')}
   <th title="From MW and MVAr">MVA</th><th title="Of the rating: 501 MVA for an ICT, the conductor's amps for a line">Loading</th><th title="The month's average from the energy readings">Avg MW</th><th title="The day with the highest 24-hour average (energy readings)">Busiest day</th><th title="The day with the lowest 24-hour average">Lightest day</th><th title="Average ÷ maximum">LF</th><th>Checks</th></tr>
   <tr class="mr-sub"><th></th><th colspan="6">${R.edit ? 'Typed into directly · Enter moves down' : 'Register'}</th><th colspan="7">Worked out by the portal</th></tr></thead>`;
 
@@ -107,7 +121,7 @@ function rowHtml(e, ym, label) {
 
 function monthTable(ym) {
   let s = '', g = '';
-  for (const e of MAXEL) { if (e.grp !== g) { g = e.grp; s += `<tr class="mr-g"><th colspan="14">${esc(g)}</th></tr>`; } s += rowHtml(e, ym, `<b>${esc(e.short)}</b><small>${esc(e.name)}</small>`); }
+  for (const e of MAXEL) { if (e.grp !== g) { g = e.grp; s += `<tr class="mr-g"><th colspan="15">${esc(g)}</th></tr>`; } s += rowHtml(e, ym, `<b>${esc(e.short)}</b><small>${esc(e.name)}</small>`); }
   return `<table class="mr-t">${HEAD('Element')}<tbody>${s}</tbody></table>`;
 }
 function elMonths(e) {
@@ -119,9 +133,9 @@ function elMonths(e) {
 function elTable(e) { return `<table class="mr-t">${HEAD('Month')}<tbody>${elMonths(e).map(ym => rowHtml(e, ym, `<b>${ymL(ym)}</b>`)).join('')}</tbody></table>`; }
 
 // ---------- the checks panel ----------
-function fixLabel(c) { return c.fixL || 'Use ' + Object.entries(c.fix).map(([k, v]) => k === 'date' ? fmtDate(v) : `${v} ${FIELDS.find(F => F.k === k)?.u || ''}`).join(', ').trim(); }
+function fixLabel(c) { return c.fixL || 'Use ' + Object.entries(c.fix).map(([k, v]) => k === 'date' ? fmtDate(v) : `${v} ${F_(k)?.u || ''}`).join(', ').trim(); }
 function gather(list) {
-  const all = []; for (const [e, ym] of list) { const x = cells(e, ym); for (const k in x.r.err) all.push({ e, ym, c: { lv: 'bad', t: `${FIELDS.find(F => F.k === k).h}: ${x.r.err[k]}` } }); x.cs.forEach(c => all.push({ e, ym, c })); }
+  const all = []; for (const [e, ym] of list) { const x = cells(e, ym); for (const k in x.r.err) all.push({ e, ym, c: { lv: 'bad', t: `${F_(k).h}: ${x.r.err[k]}` } }); x.cs.forEach(c => all.push({ e, ym, c })); }
   const rank = { bad: 0, warn: 1, info: 2 }; return all.sort((a, b) => rank[a.c.lv] - rank[b.c.lv]);
 }
 function checksPanel(all, title) {
@@ -187,6 +201,7 @@ export function maxRegPage(main, arg) {
     ${view === 'month' ? `<div class="mr-pick"><button class="btn ghost sm" data-step="1" aria-label="Previous month"${mlist.indexOf(ym) >= mlist.length - 1 ? ' disabled' : ''}>‹</button><select id="mrMonth" aria-label="Month">${mlist.map(m => `<option value="${m}"${m === ym ? ' selected' : ''}>${ymLong(m)}${ms.includes(m) ? '' : ' (new)'}</option>`).join('')}</select><button class="btn ghost sm" data-step="-1" aria-label="Next month"${mlist.indexOf(ym) <= 0 ? ' disabled' : ''}>›</button></div>`
       : `<div class="mr-chips" role="tablist" aria-label="Element">${MAXEL.map(x => `<a role="tab" href="#/maxsheet/e/${x.id}" aria-selected="${x === e}" class="chip">${esc(x.short)}</a>`).join('')}</div>`}
   </section>
+  <div class="seg mr-part" role="group" aria-label="What to show"><button type="button" data-part="max" aria-pressed="${R.part !== 'min'}">Maximum</button><button type="button" data-part="min" aria-pressed="${R.part === 'min'}">Minimum, highest MVAr, CT ratio</button></div>
   ${R.edit ? `<div class="alert mr-ed" role="status">${icon('edit')}<div><b>Edit mode.</b> Type into the boxes; Enter or ↓ moves down, ↑ up, Esc puts the saved value back. Dates: 17, 17-11-2026 or 17-Nov-2026; time: 19:00 or 19. The analysis and checks follow as you type. Save writes the changed months into the master database and the workbook's own rows, keeping its formats and formulas.</div></div>` : ''}
   <div class="mr-ks">${kpis(view, ym, e)}</div>
   ${view === 'el' ? trend(e) : ''}
@@ -205,6 +220,7 @@ export function maxRegPage(main, arg) {
   const go = h => { location.hash = h; };
   const sel = $('#mrMonth'); if (sel) sel.onchange = () => go('#/maxsheet/m/' + sel.value);
   $$('[data-step]', main).forEach(b => b.onclick = () => { const i = mlist.indexOf(ym) + +b.dataset.step; if (mlist[i]) go('#/maxsheet/m/' + mlist[i]); });
+  $$('[data-part]', main).forEach(b => b.onclick = () => { R.part = b.dataset.part; maxRegPage(main, arg); });
   const ed = $('#mrEdit'); if (ed) ed.onclick = () => { R.edit = true; maxRegPage(main, arg); setTimeout(() => $('.mr-in', main)?.focus(), 30); };
   const dn = $('#mrDone'); if (dn) dn.onclick = () => { R.edit = false; maxRegPage(main, arg); };
   $('#mrDrop').onclick = () => { R.dirty = {}; maxRegPage(main, arg); toast('Changes discarded.', 'info'); };
@@ -212,8 +228,8 @@ export function maxRegPage(main, arg) {
 
   const wrap = $('#mrWrap');
   const refreshRow = tr => { const el = tr.dataset.el, m = tr.dataset.ym, e2 = EL[el], x = cells(e2, m);
-    const tds = [...tr.children]; tds.slice(7).forEach(td => td.remove()); tr.insertAdjacentHTML('beforeend', derivedTds(e2, m, x));
-    FIELDS.forEach((F, j) => { const td = tds[1 + j], err = x.r.err[F.k]; td.classList.toggle('chg', (R.dirty[key(el, m)] || {})[F.k] !== undefined); td.classList.toggle('err', !!err); const inp = td.querySelector('input'); if (inp) { inp.title = err || ''; if (err) inp.setAttribute('aria-invalid', 'true'); else inp.removeAttribute('aria-invalid'); } });
+    const tds = [...tr.children]; tds.slice(1 + cols().length).forEach(td => td.remove()); tr.insertAdjacentHTML('beforeend', derivedTds(e2, m, x));
+    cols().forEach((F, j) => { const td = tds[1 + j], err = x.r.err[F.k]; td.classList.toggle('chg', (R.dirty[key(el, m)] || {})[F.k] !== undefined); td.classList.toggle('err', !!err); const inp = td.querySelector('input'); if (inp) { inp.title = err || ''; if (err) inp.setAttribute('aria-invalid', 'true'); else inp.removeAttribute('aria-invalid'); } });
     tr.classList.toggle('mr-empty', !x.has); };
   let tmr = 0;
   wrap.oninput = ev => { const inp = ev.target.closest('.mr-in'); if (!inp) return; const tr = inp.closest('tr'), k = key(tr.dataset.el, tr.dataset.ym), fk = inp.dataset.k;
@@ -239,7 +255,7 @@ export function maxRegPage(main, arg) {
     if (fx) { const z = lastChecks[+fx.dataset.fix]; if (!z || !z.c.fix) return;
       const d = R.dirty[key(z.e.id, z.ym)] || (R.dirty[key(z.e.id, z.ym)] = {});
       for (const [k, v] of Object.entries(z.c.fix)) d[k] = k === 'date' ? fmtDate(v) : String(v);
-      const was = R.edit; R.edit = true; maxRegPage(main, arg);
+      const was = R.edit; R.edit = true; R.part = 'max';   // every offered value belongs to the maximum maxRegPage(main, arg);
       const tr = $(`#mrWrap tr[data-el="${z.e.id}"][data-ym="${z.ym}"]`, main), k0 = Object.keys(z.c.fix)[0];
       if (tr) { const inp = tr.querySelector(`input[data-k="${k0}"]`); tr.scrollIntoView({ block: 'center' }); inp?.focus(); flash(tr); }
       toast(`${fixLabel(z.c).replace(/^Use /, '')} put in ${z.e.short}, ${ymL(z.ym)}. Nothing is written until you press Save.${was ? '' : ' Edit mode is on.'}`, 'info', 5200); }
@@ -252,10 +268,10 @@ function saveAll(main, arg) {
   const keys = Object.keys(R.dirty); if (!keys.length) return;
   const items = [], rows = [];
   for (const k of keys) { const [el, ym] = k.split('|'), r = entry(el, ym), e = EL[el];
-    const bad = Object.keys(r.err)[0]; if (bad) { toast(`${e.short}, ${ymL(ym)}: ${FIELDS.find(F => F.k === bad).h} – ${r.err[bad]}`, 'bad', 6000); const inp = $(`tr[data-el="${el}"][data-ym="${ym}"] input[data-k="${bad}"]`, main); inp?.focus(); return; }
+    const bad = Object.keys(r.err)[0]; if (bad) { toast(`${e.short}, ${ymL(ym)}: ${F_(bad).h} – ${r.err[bad]}`, 'bad', 6000); const inp = $(`tr[data-el="${el}"][data-ym="${ym}"] input[data-k="${bad}"]`, main); inp?.focus(); return; }
     if (!ok(r.A) && !ok(r.MW)) { toast(`${e.short}, ${ymL(ym)}: enter the amps or the MW.`, 'warn', 5000); return; }
-    items.push({ el, ym, A: r.A, MW: r.MW, MVAr: r.MVAr, kV: r.kV, date: r.date, time: r.time, avg: r.avg });
-    for (const fk of Object.keys(R.dirty[k])) rows.push({ e, ym, h: FIELDS.find(F => F.k === fk).h, from: orig(el, ym, fk), to: fk === 'date' ? (r.date ? fmtDate(r.date) : '') : fk === 'time' ? r.time : String(r[fk] ?? '') });
+    items.push({ el, ym, A: r.A, MW: r.MW, MVAr: r.MVAr, kV: r.kV, date: r.date, time: r.time, avg: r.avg, ...Object.fromEntries(MIN_FIELDS.map(F => [F.k, r[F.k]])) });
+    for (const fk of Object.keys(R.dirty[k])) rows.push({ e, ym, h: F_(fk).h, from: orig(el, ym, fk), to: isD(fk) ? (r[fk] ? fmtDate(r[fk]) : '') : String(r[fk] ?? '') });
   }
   modal(`<h3>${icon('save')} Save ${rows.length} change${rows.length > 1 ? 's' : ''} to the register?</h3>
     <div class="scroll"><table class="tbl"><thead><tr><th class="l">Element</th><th class="l">Month</th><th class="l">Field</th><th>Now</th><th>New</th></tr></thead><tbody>

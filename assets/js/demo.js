@@ -66,7 +66,20 @@ export function demoMax(rows) {
   const f1 = out.find(r => r.el === '209' && r.ym === m1); if (f1) f1.A = +String(f1.A).split('').reverse().join('') || f1.A;        // amps typed back to front
   const f2 = out.find(r => r.el === '410' && r.ym === m2); if (f2 && f2.avg) f2.avg = +(f2.avg * 1.14).toFixed(1);                      // sheet average not matching the audit
   const f3 = out.find(r => r.el === '205' && r.ym === m1); if (f3 && f3.avg) f3.MW = Math.round(f3.avg * 0.8);                           // maximum below the month's average
+  demoMin(out, a, months.slice(-14));
   return out;
+}
+/** Made-up minimum loads for the last months: in the early hours of the lightest day, never above that day's average. */
+function demoMin(out, a, months) {
+  const rnd = mulberry(91);
+  for (const e of MAXEL) for (const ym of months) {
+    const r = out.find(x => x.el === e.id && x.ym === ym); if (!r) continue;
+    let lo = null; for (const d of a.dates) { if (!d.startsWith(ym)) continue; const x = a.day(d); if (!x || !x.gap) continue; const mw = e.avg.reduce((s, k) => s + (x.inc[k] || 0), 0) / (24 * x.gap); if (mw > 0 && (!lo || mw < lo.mw)) lo = { d, mw }; }
+    const two = n => String(n).padStart(2, '0'), day = () => `${ym}-${two(1 + Math.floor(rnd() * 27))}`, base = lo ? Math.min(lo.mw, r.MW) : r.MW * 0.5;
+    const mnMW = +(base * (0.5 + 0.3 * rnd())).toFixed(1), mnKV = Math.round(e.kv * (1.0 + 0.03 * rnd())), mnMVAr = +(mnMW * (0.08 + 0.2 * rnd())).toFixed(1);
+    Object.assign(r, { mnMW, mnKV, mnMVAr, mnA: Math.round(Math.hypot(mnMW, mnMVAr) * 1000 / (Math.sqrt(3) * mnKV)), mnDate: lo ? lo.d : day(), mnTime: `${two(1 + Math.floor(rnd() * 4))}:00`,
+      hiMVAr: +(Math.max(r.MVAr, mnMVAr) * (1.05 + 0.25 * rnd())).toFixed(1), hiDate: lo ? lo.d : day(), ct: e.kv === 400 ? '2000/1' : '1000/1' });
+  }
 }
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 

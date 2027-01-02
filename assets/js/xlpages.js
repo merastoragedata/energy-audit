@@ -34,8 +34,8 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleShe
 <fill><patternFill patternType="solid"><fgColor rgb="FFF1F5F9"/></patternFill></fill>
 <fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/></patternFill></fill></fills>
 <borders count="4"><border/>
-<border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom></border>
-<border><left style="thin"><color rgb="FFBFDBFE"/></left><right style="thin"><color rgb="FFBFDBFE"/></right><top style="thin"><color rgb="FFBFDBFE"/></top><bottom style="thin"><color rgb="FF2563EB"/></bottom></border>
+<border><left style="thin"><color rgb="FF8A99AD"/></left><right style="thin"><color rgb="FF8A99AD"/></right><top style="thin"><color rgb="FF8A99AD"/></top><bottom style="thin"><color rgb="FF8A99AD"/></bottom></border>
+<border><left style="thin"><color rgb="FF8A99AD"/></left><right style="thin"><color rgb="FF8A99AD"/></right><top style="thin"><color rgb="FF8A99AD"/></top><bottom style="thin"><color rgb="FF2563EB"/></bottom></border>
 <border><bottom style="thin"><color rgb="FF2563EB"/></bottom></border></borders>
 <cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="19">
 <xf fontId="0"/>

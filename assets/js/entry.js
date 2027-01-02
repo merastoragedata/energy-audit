@@ -5,9 +5,10 @@ import { api, store } from './api.js';
 import { Audit, fmt, fmtDate, fmtDT, addDays, iso, LIM } from './engine.js';
 import { CHANNELS, CH, BAYS, AUDIT_BAYS, BALANCES, colLetter, INTERRUPTION_TYPES, AUX, N_VALS } from './channels.js';
 import { $, $$, esc, icon, toast, modal } from './ui.js';
-import { S, canEdit, isAdmin, isViewer, today } from './state.js';
+import { S, canEdit, isAdmin, isStaff, isViewer, today } from './state.js';
 import { top, reload, route } from './app.js';
 import { intrForm, card } from './intr.js';
+import { assessHtml, assessWire, daySums, sumsRefresh } from './assess-ui.js';
 
 const GROUPS = [
   ['400 kV lines', ['404', '407', '410', '413']],
@@ -34,7 +35,7 @@ export function entryPage(main, d) {
   const base = {}, vals = exists ? (ent.sheet || ent.first).vals : Array(N_VALS).fill(null);   // the row a save writes to: the first one
   CHANNELS.forEach(c => { base[c.key] = vals[c.idx]; }); base.AUX = vals[AUX.idx] ?? null;
   // a private copy of the engine, so unsaved edits never leak into other pages
-  const ea = new Audit(exists ? S.rows : [...S.rows, { date: d, row: null, vals: Array(N_VALS).fill(null) }], { settings: a.s, interruptions: S.intr, picks: S.picks });
+  const ea = new Audit(exists ? S.rows : [...S.rows, { date: d, row: null, vals: Array(N_VALS).fill(null) }], { settings: a.s, interruptions: S.intr, picks: S.picks, assess: S.assess });
   ea._norms = a.norms();
   const intr = {};
   AUDIT_BAYS.forEach(b => { const x = (S.intr[d] || {})[b.bay]; intr[b.bay] = x ? { ...x } : { type: 'No interruption' }; });
@@ -44,7 +45,7 @@ export function entryPage(main, d) {
   E.why = !E.readonly ? '' : ent && ent.first.hist ? `These readings come from the older register in <b>${esc(S.history || 'MWh Data')}</b>, row ${ent.first.hist}. Correct them there; the portal shows them for the audit and reports.`
     : d > today() ? 'This date is in the future.'
     : isViewer() ? `Your account <b>${esc(S.user?.name || '')}</b> is <b>View only</b> in the EPM portal, so the boxes are locked and no keyboard opens. Ask the Admin to set your role to <b>User</b> in EPM, then sign out and in again.`
-    : `Only Admin can change dates before ${fmtDate(iso(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1)))}. You can still view the checks and suggestions.`;
+    : `Only the Editor (engineer) or Admin can change dates before ${fmtDate(iso(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1)))}. You can still view the checks and suggestions.`;
   render(main);
 }
 
@@ -56,7 +57,7 @@ function render(main) {
     `<div class="row"><a class="btn sm" href="#/entry/${prev}" aria-label="Previous day">‹</a><input type="date" id="dpick" value="${d}" max="${today()}" aria-label="Date"><a class="btn sm" href="#/entry/${next}" aria-label="Next day">›</a></div>`) +
   (readonly ? `<div class="alert" id="roAlert">${icon('alert')}<div><b>Read only.</b> ${E.why}</div></div>` : '') +
   (exists ? `<div class="banner">${icon('info')}<span><b>Readings for ${fmtDate(d)} are already saved</b> (${who}). The saved values are shown below; edit any of them, or use a suggestion. Revert puts the saved value back.</span></div>${ent.all.length > 1 ? dupHtml(ent) : ''}`
-          : `<div class="banner">${icon('info')}<span>New date. Type the readings from the panel. Checks run as you go; suggestions appear only where a reading looks wrong.${isAdmin() ? ' As Admin you can enter any date.' : ''}</span></div>`) +
+          : `<div class="banner">${icon('info')}<span>New date. Type the readings from the panel. Checks run as you go; suggestions appear only where a reading looks wrong.${isStaff() ? ` As ${isAdmin() ? 'Admin' : 'Editor (engineer)'} you can enter any date.` : ''}</span></div>`) +
   pendingHtml() + formBanner() +
   `<nav class="gnav" aria-label="Sections">${GROUPS.slice(0, 5).map(([g], gi) => `<button type="button" data-go="g-${gi}"><i class="gd" data-gd="${gi}"></i>${SHORT[gi]}</button>`).join('')}<button type="button" data-go="g-intr"><i class="gd"></i>Interruptions</button></nav>
    <div class="actbar" id="actbar" role="toolbar" aria-label="Save and editing tools">
@@ -82,9 +83,9 @@ function render(main) {
   const f = $('#fields');
   // one card per section; inside it one row per bay, its import and export readings side by side
   f.innerHTML = GROUPS.map(([g, bays], gi) => `<section class="group egrp card" id="g-${gi}" data-g="${gi}" ${gi === 5 ? 'hidden' : ''}><header class="eg-h"><i class="gd" data-gd2="${gi}"></i><h2>${g}</h2><span class="eg-n">${bays.length} bay${bays.length > 1 ? 's' : ''} · import and export</span></header>
-    ${bays.map(b => { const B = BAYS.find(x => x.bay === b) || { name: b }; return `<div class="ebay"><div class="eb-n"><b>${esc(B.name)}</b>${/^\d+$/.test(b) ? `<small>bay ${esc(b)}</small>` : ''}${meterLine(b)}</div><div class="eb-f">${[b + 'I', b + 'E'].map(fieldHtml).join('')}</div></div>`; }).join('')}</section>`).join('') + auxHtml() + intrHtml() +
+    ${bays.map(b => { const B = BAYS.find(x => x.bay === b) || { name: b }; return `<div class="ebay"><div class="eb-n"><b>${esc(B.name)}</b>${/^\d+$/.test(b) ? `<small>bay ${esc(b)}</small>` : ''}${meterLine(b)}</div><div class="eb-f">${[b + 'I', b + 'E'].map(fieldHtml).join('')}</div></div>`; }).join('')}</section>`).join('') + auxHtml() + intrHtml() + asmHtml() +
     `<div class="card" style="margin-top:12px"><label class="f">Note for this save (optional)<input id="note" placeholder="e.g. corrected from log book"></label></div>`;
-  wire(main); refresh(); draftRestore(); guardLeave();
+  wire(main); refresh(); draftRestore(); guardLeave(); asmWire();
   $('#note')?.addEventListener('input', draftSave);
 }
 
@@ -202,6 +203,9 @@ function intrOpen(bay) {
     onSave: it => { E.intr[it.bay] = { type: it.type, from: it.from, to: it.to, hours: it.hours, relay: it.relay, ptw: it.ptw, remarks: it.remarks }; redrawIntr(); refresh(); },
     onDelete: bay ? () => { E.intr[bay] = { type: 'No interruption' }; redrawIntr(); refresh(); } : null });
 }
+// the assessment is saved on its own, at once; readings being typed stay as they are
+function asmHtml() { const x = E.ea.day(E.d, ov()); return assessHtml(E.d, daySums(x)); }
+function asmWire() { assessWire(() => { E.ea.asmDay = S.audit.asmDay; $('#asmSec').outerHTML = asmHtml(); asmWire(); refresh(); }); }
 function redrawIntr() { const g = $('#g-intr'); if (g) g.outerHTML = intrHtml(); }
 
 // ---------- changes, undo / redo ----------
@@ -347,7 +351,7 @@ function guardLeave() {
 function refresh(touched = []) {
   queueMicrotask(draftSave);
   const a = E.ea, o = ov(), l7 = a.loading7(E.d), x = a.day(E.d, o);
-  E.sugs = {}; E.checks = {};
+  E.sugs = {}; E.checks = {}; sumsRefresh(daySums(x));
   for (const c of CHANNELS) {
     const k = c.key, v = E.work[k], row = $('#row-' + k); if (!row) continue;
     const inp = $('#f-' + k); if (document.activeElement !== inp) inp.value = v == null ? '' : v;
@@ -361,7 +365,7 @@ function refresh(touched = []) {
     if (touched.includes(k)) { row.animate?.([{ boxShadow: '0 0 0 4px rgba(99,102,241,.25)' }, { boxShadow: '0 0 0 0 rgba(99,102,241,0)' }], { duration: 700, easing: 'ease-out' }); }
     const mw = x ? x.mw[k] : null, ref = l7.mw[k];
     $('#c-' + k).innerHTML = v == null ? '<span class="muted">–</span>' :
-      `<b>${mw == null ? '–' : fmt(mw, 1)}</b> MW avg<br><span class="muted">7-day ${ref == null ? '–' : fmt(ref, 1)} MW · ${x && x.inc[k] != null ? fmt(x.inc[k], 2) + ' MWh' : ''}</span>${changed && E.exists ? `<br><span class="muted">saved ${E.base[k] == null ? 'blank' : reg(E.base[k])}</span>` : ''}`;
+      `<b>${mw == null ? '–' : fmt(mw, 1)}</b> MW avg<br><span class="muted">7-day ${ref == null ? '–' : fmt(ref, 1)} MW · ${x && x.inc[k] != null ? fmt(x.inc[k], 2) + ' MWh' : ''}${x && x.asm[k] ? `<br>with assessment ${fmt(x.asm[k], 2)} MWh` : ''}</span>${changed && E.exists ? `<br><span class="muted">saved ${E.base[k] == null ? 'blank' : reg(E.base[k])}</span>` : ''}`;
     $('#m-' + k).innerHTML = checks.map(z => `<div class="m"><span class="status ${z.level}">${z.level === 'bad' ? 'Check' : 'Note'}</span><span>${esc(z.text)}</span></div>`).join('') +
       (checks.length && v != null ? parHtml(k, x) : '') +
       (sugs.length && !E.readonly ? `<div class="sugs">${sugs.map((s, i) => sugChip(k, s, i)).join('')}</div>` : '') +
@@ -455,8 +459,8 @@ function parHtml(k, x) {
   return `<div class="par"><div class="par-h">Same day · parallel elements <span class="muted">(this reading ${f3(mine)} MU)</span></div>${pes.map(pe => {
     const diff = pe.exp != null && mine != null ? mine - pe.exp : null, tol = pe.exp != null ? Math.max(pe.tolAbs, pe.tolRel * pe.exp) : 0;
     const st = !pe.usable ? `<span class="muted">${esc(pe.why)}</span>` : Math.abs(diff) <= tol ? '<span class="status good">agrees</span>' : `<span class="status warn">${diff > 0 ? '+' : ''}${f3(diff)} MU</span>`;
-    const pv = a.val(a.prevDate(E.d), k, o), use = pe.usable && pe.exp != null && pv != null && !E.readonly && Math.abs(diff) > tol
-      ? `<button class="btn ghost sm" data-act="puse" data-k="${k}" data-v="${+(pv + pe.exp).toFixed(2)}" data-lab="${esc(pe.label.toLowerCase())}" title="Use the value this element implies">Use ${reg(+(pv + pe.exp).toFixed(2))}</button>` : '';
+    const z = a.asm(a.prevDate(E.d), E.d, k), pv = a.val(a.prevDate(E.d), k, o), use = pe.usable && pe.exp != null && pv != null && !E.readonly && Math.abs(diff) > tol && pe.exp >= z
+      ? `<button class="btn ghost sm" data-act="puse" data-k="${k}" data-v="${+(pv + pe.exp - z).toFixed(2)}" data-lab="${esc(pe.label.toLowerCase())}" title="Use the value this element implies">Use ${reg(+(pv + pe.exp - z).toFixed(2))}</button>` : '';
     return `<div class="par-r"><span class="par-l"><b>${esc(pe.label)}</b><small>${esc(CH[pe.key].name)} · ${f3(pe.mu)} MU${pe.ratio ? ` × ${pe.ratio.toFixed(4)}` : ''}</small></span><span class="num">${pe.exp == null ? '–' : f3(pe.exp)}</span>${st}${use}</div>`;
   }).join('')}</div>`;
 }

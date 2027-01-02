@@ -1,7 +1,11 @@
 // Data service client. Live mode talks to the Apps Script web app; demo mode keeps
 // everything in this browser. The service URL is entered once and kept in localStorage.
+import { keepMin, MIN_KEYS } from './maxmin.js';
 import { demoRows, demoMax, demoMeters, demoForm } from './demo.js';
 import { N_VALS, CHANNELS, AUX } from './channels.js';
+import { wrong } from './assess.js';
+import { sapStore } from './sapstore.js';
+import { iso } from './engine.js';
 import { SUPABASE } from './config.js';
 
 const LS = { url: 'kea.serviceUrl', token: 'kea.token', user: 'kea.user', demo: 'kea.demo' };
@@ -54,13 +58,15 @@ const demo = {
     const saved = sessionStorage.getItem('kea.demoDb');
     this.db = saved ? JSON.parse(saved) : { rows: demoRows(), log: [], flags: [], intr: [], plan: [], settings: demoMeters(), users: [{ name: 'Admin', role: 'Admin', active: true }, { name: 'Operator', role: 'Operator', active: true }, { name: 'Engineer', role: 'Engineer', active: true }] };
   },
+  get kept() { try { return JSON.parse(localStorage.getItem('kea.demoAssess') || '[]'); } catch { return []; } },
   persist() { if (!this.ext) sessionStorage.setItem('kea.demoDb', JSON.stringify(this.db)); },
   async handle(action, b, ext, user) {
     if (ext) this.ext = true; else { this.ext = false; this.init(); await new Promise(r => setTimeout(r, 250)); }
     const db = ext || this.db, u = user || store.user || { name: 'Admin', role: 'Admin' };
     const stamp = () => new Date().toISOString();
     switch (action) {
-      case 'data': if (!db.maxload) { const own = !ext && localStorage.getItem('kea.demoMax'); db.maxload = own ? JSON.parse(own) : demoMax(db.rows); db.maxSrc = own ? 'imported' : 'demo'; this.persist(); } return { ok: true, user: u, maxload: db.maxload, maxSrc: db.maxSrc || 'demo', rows: db.rows, settings: { rows: db.settings }, interruptions: { rows: db.intr }, flags: { rows: db.flags }, plan: { rows: db.plan }, target: 'Demo data (this browser only)', header: CHANNELS.map(c => c.name).concat(AUX.name), form: demoForm() };
+      case 'data': if (!db.maxload) { const own = !ext && localStorage.getItem('kea.demoMax'); db.maxload = own ? JSON.parse(own) : demoMax(db.rows); db.maxSrc = own ? 'imported' : 'demo'; this.persist(); } return { ok: true, user: u, maxload: db.maxload, maxSrc: db.maxSrc || 'demo', rows: db.rows, assess: db.assess ||= ext ? [] : this.kept, settings: { rows: db.settings }, interruptions: { rows: db.intr }, flags: { rows: db.flags }, plan: { rows: db.plan }, target: 'Demo data (this browser only)', header: CHANNELS.map(c => c.name).concat(AUX.name), form: demoForm(), hidden: db.hidden || [] };
+      case 'saveViewerPages': if (!/^(Admin|Engineer)$/.test(u.role)) return { ok: false, error: 'Only the Editor (engineer) or Admin chooses what viewers see.' }; db.hidden = b.hidden; this.persist(); return { ok: true, hidden: b.hidden };
       case 'save': {
         let r = db.rows.find(x => x.date === b.date), changes = 0;
         if (!r) { r = { row: db.rows.length + 2, ts: stamp(), by: u.name, date: b.date, vals: Array(N_VALS).fill(null) }; db.rows.push(r); db.rows.sort((a, z) => a.date.localeCompare(z.date)); }
@@ -68,13 +74,24 @@ const demo = {
         (b.flags || []).forEach(f => db.flags.push({ _row: db.flags.length + 2, Time: stamp(), User: u.name, Date: b.date, Channel: f.ch, Value: f.value, Check: f.check, Reason: f.reason, Status: 'Open' }));
         this.persist(); return { ok: true, row: r.row, changes };
       }
+      case 'sapList': case 'sapSave': case 'sapFile': return sapStore(action, b, u);
+      case 'saveAssess': {
+        const L = db.assess ||= ext ? [] : this.kept, it = b.item, old = L.find(x => x.id === (b.del || it?.id)), now = new Date(), from = new Date(Date.UTC(now.getFullYear(), now.getMonth() - 1, 1)).toISOString().slice(0, 10);
+        if (u.role === 'Viewer' || (u.role !== 'Admin' && u.role !== 'Engineer' && [old?.from, it?.from].some(d => d && d < from))) return { ok: false, error: 'You cannot change the assessment of this date.' };
+        if (it) { const w = wrong(it, iso(now)); if (w) return { ok: false, error: w }; }
+        const say = x => x ? `${x.mwh} MWh, ${x.from} to ${x.to}, ${x.reason}` : '';
+        if (b.del) db.assess = L.filter(x => x.id !== b.del); else { const r = { ...it, id: old ? old.id : Math.random().toString(36).slice(2, 10), by: u.name, at: stamp() }; old ? L.splice(L.indexOf(old), 1, r) : L.push(r); }
+        if (old || it) db.log.push({ Time: stamp(), User: u.name, Action: 'assessment', Date: (it || old).from, Cell: (it || old).k, 'Old value': say(old), 'New value': b.del ? 'removed' : say(it), Reason: '' });
+        if (!ext) try { localStorage.setItem('kea.demoAssess', JSON.stringify(db.assess)); } catch { }   // kept after the tab is closed
+        this.persist(); return { ok: true, rows: db.assess };
+      }
       case 'saveInterruptions': db.intr = db.intr.filter(x => x.Date !== b.date).concat(b.items.map(it => ({ Id: Math.random().toString(36).slice(2, 8), Date: b.date, Bay: it.bay, Type: it.type, From: it.from, To: it.to, 'Hours out': it.hours, 'Relay / reason': it.relay, 'PTW / permit': it.ptw, Remarks: it.remarks, User: u.name }))); this.persist(); return { ok: true };
       case 'resolveFlags': { for (const f of db.flags) if (b.rows.includes(f._row)) { f.Status = b.status; f['Reviewed by'] = u.name; } this.persist(); return { ok: true }; }
       case 'resolveFlag': { const f = db.flags.find(x => x._row === b.row); if (f) { f.Status = b.status; f['Reviewed by'] = u.name; } this.persist(); return { ok: true }; }
       case 'users': if (b.op === 'list') return { ok: true, users: db.users }; { const x = db.users.find(z => z.name.toLowerCase() === b.user.name.toLowerCase()); if (x) Object.assign(x, { role: b.user.role || x.role, active: b.user.active ?? x.active }); else db.users.push({ name: b.user.name, role: b.user.role || 'Operator', active: true }); this.persist(); return { ok: true }; }
       case 'log': return { ok: true, rows: db.log.slice(-500) };
       case 'saveSettings': for (const [k, v] of Object.entries(b.settings)) { const x = db.settings.find(z => z.Key === k); x ? (x.Value = v) : db.settings.push({ Key: k, Value: v }); } this.persist(); return { ok: true };
-      case 'saveMaxLoad': if (b.replace) { if (u.role !== 'Admin') return { ok: false, error: 'Only the admin can import the whole register.' }; db.maxload = []; }
+      case 'saveMaxLoad': { const was = new Map(db.maxload.map(r => [r.el + '|' + r.ym, r])); b.items = b.items.map(it => keepMin(it, was.get(it.el + '|' + it.ym))); } if (b.replace) { if (u.role !== 'Admin') return { ok: false, error: 'Only the admin can import the whole register.' }; db.maxload = []; }
         for (const it of b.items) { const i = db.maxload.findIndex(z => z.el === it.el && z.ym === it.ym); const row = { ...it, by: u.name }; i >= 0 ? (db.maxload[i] = row) : db.maxload.push(row); }
         if (!ext) { db.maxSrc = 'imported'; try { localStorage.setItem('kea.demoMax', JSON.stringify(db.maxload)); } catch {} }
         this.persist(); return { ok: true, n: b.items.length };
@@ -149,38 +166,71 @@ async function sb(action, b) {
   }
   return call(action, b);   // maximum-loading workbook, backup, portal users: the data service
 }
+/* The monthly minimum lives in the shared database (kea.maxmin), whichever way the other data comes, so the older sheet service cannot drop it. */
+let mmOk = true;
+async function withMM(j0, sess) {
+  const j = j0, [as, vp] = await Promise.all([rpc('kea_as_read', { p_session: sess }).then(x => ({ assess: x.rows }), e => ({ assessError: e.message })), rpc('kea_vp_read', { p_session: sess }).catch(() => null)]); Object.assign(j, as);
+  if (vp) { j.hidden = vp.hidden; if (j.user && vp.role) j.user = { ...j.user, role: vp.role }; }   // the role as DMS and this portal give it; an older sheet service does not know it
+    // the assessments too, so totals never leave them out without saying so
+  try { const at = new Map((j.maxload || []).map((r, i) => [r.el + '|' + r.ym, i])), list = [...(j.maxload || [])];
+    for (const r of (await rpc('kea_mm_read', { p_session: sess })).rows) { const i = at.get(r.el + '|' + r.ym); i == null ? list.push(r) : list[i] = { ...list[i], ...r }; }
+    mmOk = true; return { ...j, maxload: list };
+  } catch (e) { mmOk = false; return { ...j, mmError: e.message }; }
+}
+/* The filled SAP files: every version stays in the shared database. */
+async function sapFiles(action, b) {
+  const s = store.user?.sess; if (!s) throw new Error('Sign in again to use the saved SAP files.');
+  if (action === 'sapList') return rpc('kea_sap_list', { p_session: s, p_ym: b.ym });
+  if (action === 'sapFile') return rpc('kea_sap_file', { p_session: s, p_id: b.id, p_which: b.which });
+  return rpc('kea_sap_save', { p_session: s, p_ym: b.ym, p_name: b.name, p_info: b.info || {}, p_filled: b.filled, p_sap: b.sap });
+}
+async function live(action, b) {
+  const sess = store.user?.sess, go = () => store.master && sess ? sb(action, b) : call(action, b);
+  if (action === 'data' && sess) { const j = await go(); return j.ok === false ? j : withMM(j, sess); }
+  if (action === 'saveViewerPages') { if (!sess) throw new Error('Sign in again to change this.'); return rpc('kea_vp_save', { p_session: sess, p_hidden: b.hidden }); }
+  if (action === 'saveAssess') { if (!sess) throw new Error('Sign in again to save an assessment.'); const j = await rpc('kea_as_save', { p_session: sess, p_item: b.item || null, p_del: b.del || null }); pokeBackup(); return j; }
+  if (action !== 'saveMaxLoad' || !sess) return go();
+  const min = (b.items || []).filter(hasKeys); if (min.length && !mmOk) throw new Error('The minimum values could not be read, so saving now could clear them. Nothing was saved: reload the page first.');
+  const j = await go(); if (j.ok === false || !min.length) return j;
+  try { await rpc('kea_mm_save', { p_session: sess, p_items: min }); } catch (e) { throw new Error(`The maximum was saved, but not the minimum: ${e.message}`); }
+  pokeBackup(); return j;
+}
+const hasKeys = r => MIN_KEYS.some(k => k in r);
 export const api = {
   async login(name, pin, useDemo, remember = false) {
-    if (useDemo) { store.remember = false; store.demo = true; const role = /engineer/i.test(name) ? 'Engineer' : /operator/i.test(name) ? 'Operator' : 'Admin'; store.user = { name: name || 'Admin', role }; store.token = 'demo'; return store.user; }
+    if (useDemo) { store.remember = false; store.demo = true; const role = /engineer/i.test(name) ? 'Engineer' : /operator/i.test(name) ? 'Operator' : /viewer/i.test(name) ? 'Viewer' : 'Admin'; store.user = { name: name || 'Admin', role }; store.token = 'demo'; return store.user; }
     store.demo = false;
     store.remember = false; store.token = ''; store.user = null;
     if (store.master && !store.localOnly) {   // straight to Supabase: one quick request instead of the Apps Script round trip
       let e = null;
       try { e = await rpc('kea_epm_login', { p_id: String(name), p_hash: epmHash(String(pin)), p_days: remember ? 30 : 1 }); } catch (err) { e = { ok: false, error: err.message }; }
       if (e.ok) { store.remember = !!remember; store.token = ''; store.user = { name: e.name, role: EPM_ROLE[String(e.role).toLowerCase()] || 'Viewer', id: e.id, epmRole: e.role, sess: e.session }; store.lastName = name;
-        try { this.pre = await rpc('kea_data', { p_session: e.session }); store.user = { ...store.user, role: this.pre.user.role }; } catch { this.pre = null; }
+        try { this.pre = await withMM(await rpc('kea_data', { p_session: e.session }), e.session); store.user = { ...store.user, role: this.pre.user.role }; } catch { this.pre = null; }
         return store.user; }
       if (!store.url || /not approved|Too many/i.test(e.error || '')) throw new Error(e.error || 'Wrong user ID or password.');
     }
-    const j = await call('login', { name, pin, remember: !!remember, withData: !store.localOnly, original: store.original }); this.pre = j.data && j.data.ok ? j.data : null; store.remember = !!remember; store.token = j.token; store.user = j.user; store.lastName = name; return j.user;
+    const j = await call('login', { name, pin, remember: !!remember, withData: !store.localOnly, original: store.original }); store.remember = !!remember; store.token = j.token; store.user = j.user; store.lastName = name;
+    this.pre = j.data && j.data.ok ? j.user.sess ? await withMM(j.data, j.user.sess) : j.data : null; if (this.pre?.user?.role) store.user = { ...store.user, role: this.pre.user.role }; return store.user;
   },
   takePre() { const p = this.pre; this.pre = null; return p; },
   logout() { try { localStorage.removeItem('kea.dataCache'); } catch { } this.pre = null; const sess = store.user?.sess; if (sess && !store.demo) rpc('kea_logout', { p_session: sess }).catch(() => {}); store.token = ''; store.user = null; store.remember = false; sessionStorage.removeItem('kea.demoDb'); },
-  run(action, body = {}) { return store.demo ? demo.handle(action, body) : store.localOnly ? local(action, body) : store.master && store.user?.sess ? sb(action, body) : call(action, body); },
+  run(action, body = {}) { return store.demo ? demo.handle(action, body) : /^sap(List|File|Save)$/.test(action) ? sapFiles(action, body) : store.localOnly ? local(action, body) : live(action, body); },
 };
 
 // ----- local mode: the sheet is read, never written; the user's changes live in this browser -----
 let LDB = null;
 const dbOf = j => ({ rows: j.rows || [], settings: [...(j.settings?.rows || j.settings || [])], intr: [...(j.interruptions?.rows || j.interruptions || [])], flags: [...(j.flags?.rows || j.flags || [])],
-  plan: [...(j.plan?.rows || j.plan || [])], maxload: [...(j.maxload || [])], log: [], users: [] });
+  plan: [...(j.plan?.rows || j.plan || [])], maxload: [...(j.maxload || [])], assess: [...(j.assess || [])], log: [], users: [] });
 async function local(action, body) {
   if (action === 'data') {
-    const j = await call('data', { original: store.original }), db = dbOf(j), J = journal.get();
+    const j0 = await call('data', { original: store.original }), j = store.user?.sess ? await withMM(j0, store.user.sess) : j0, db = dbOf(j), J = journal.get();
     db.rows = db.rows.map(r => ({ ...r, vals: [...r.vals] }));
     for (const e of J) await demo.handle(e.action, e.body, db, e.user);
     demo.ext = false; LDB = db;
-    return { ...j, rows: db.rows, settings: { rows: db.settings }, interruptions: { rows: db.intr }, flags: { rows: db.flags }, plan: { rows: db.plan }, maxload: db.maxload, local: J.length };
+    return { ...j, rows: db.rows, settings: { rows: db.settings }, interruptions: { rows: db.intr }, flags: { rows: db.flags }, plan: { rows: db.plan }, maxload: db.maxload, assess: db.assess, local: J.length };
   }
+  if (action === 'saveViewerPages') return live(action, body);
+  if (action === 'saveAssess') return { ok: false, error: 'Assessments are kept in the shared database. Turn off "Keep changes in this browser" first.' };
   if (WRITES.has(action)) {
     const u = store.user || { name: 'Admin', role: 'Admin' };
     if (!LDB) await local('data');

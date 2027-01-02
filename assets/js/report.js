@@ -34,7 +34,7 @@ const serial = (y, m) => Math.round((Date.UTC(y, m - 1, 1) - Date.UTC(1899, 11, 
 export function fillReport(layout, a, y, m, opt = {}) {
   const r = a.month(y, m); if (!r) return null;
   const by = Object.fromEntries(r.rows.map(x => [x.key, x]));
-  const curOf = x => x.mwh != null && Math.abs(x.start + x.mwh - x.end) > 1e-6 ? x.start + x.mwh : x.end;
+  const curOf = x => x.reg != null && Math.abs(x.start + x.reg - x.end) > 1e-6 ? x.start + x.reg : x.end;   // the reading itself: an assessment never changes it
   const days = new Date(y, m, 0).getDate(); MONTH_DAYS = days; const MU = k => (by[k]?.mwh || 0) / 1000;
   const bayMU = b => /^H\d/.test(b) ? MU(b + 'E') : /^L\d/.test(b) ? MU(b + 'I') : Math.abs(MU(b + 'I') - MU(b + 'E'));
   const slot = key => {
@@ -58,16 +58,20 @@ export function fillReport(layout, a, y, m, opt = {}) {
     const x = by[h]; if (!x || x.start == null || x.end == null) return null;   // a reading: 404I.prev / 404I.cur
     return t === 'prev' ? x.start : curOf(x);
   };
-  const out = {}, notes = [];
+  const out = {}, notes = [], formulas = {}, asmOf = x => x && Math.abs(x.asm || 0) > 1e-9 ? +x.asm.toFixed(3) : 0;
+  const aset = r.rows.filter(asmOf); if (aset.length) notes.push(`Assessment added to the reading difference: ${aset.map(x => `${x.name} ${asmOf(x)} MWh`).join(', ')}.`);
   for (const sh of layout.sheets) {
     const spec = IN[sh.name], v = {}; if (!spec) continue;
     v[L(...spec.month)] = serial(y, m);
+    const fx = formulas[sh.name] = {};
     if (spec.rows) for (const [row, bay] of Object.entries(spec.rows)) {
       ['I', 'E'].forEach((d, j) => {
         const x = by[bay + d]; if (!x || x.start == null || x.end == null) return;
         // a meter rollover: show the closing reading as it counts on, so Current − Last gives the energy
         const cur = curOf(x);
         if (cur !== x.end && sh.name === 'SS & BUS LOSS' && d === 'I') notes.push(`${x.name}: meter rolled over; closing reading shown as ${cur.toFixed(2)} (${x.end.toFixed(2)} + ${a.s.rollover}).`);
+        // these tabs have no assessment column: it is added in the MU cell, so every tab gives the same final MU
+        const ak = L(+row, spec.cols[j * 2] + 4); if (asmOf(x) && sh.cells[ak]?.[2]) fx[ak] = `${sh.cells[ak][2]}+${asmOf(x)}/1000`;
         v[L(+row, spec.cols[j * 2])] = cur; v[L(+row, spec.cols[j * 2 + 1])] = x.start;
       });
     }
@@ -78,12 +82,13 @@ export function fillReport(layout, a, y, m, opt = {}) {
     if (vals[name]) return vals[name];
     const sh = layout.sheets.find(s => s.name === name), v = { ...(out[name] || {}) }, done = {};
     const spec = IN[name] || {};
-    for (const [k, c] of Object.entries(sh.cells)) if (c[3]) v[k] = slot(c[3]);
+    for (const [k, c] of Object.entries(sh.cells)) if (c[3]) { v[k] = slot(c[3]);
+      const q = name === MAIN && /^(\w+[IE])\.cur$/.exec(c[3]), z = q && asmOf(by[q[1]]); if (z) { const [r0, c0] = k.split(',').map(Number); v[L(r0, c0 + 2)] = z; } }   // the workbook's Assessment column
     if (spec.link) { const src = evalSheet(spec.link.from); for (const [r1, c1, r2, c2] of spec.link.map) v[L(r1, c1)] = src[L(r2, c2)] ?? 0; }
     const get = k => {
       if (k in done) return done[k];
       const cell = sh.cells[k];
-      if (cell && cell[2]) { done[k] = 0; done[k] = calc(cell[2], get); return done[k]; }
+      if (cell && cell[2]) { done[k] = 0; done[k] = calc(formulas[name]?.[k] || cell[2], get); return done[k]; }
       const x = k in v ? v[k] : cell ? cell[0] : null;
       return done[k] = x;
     };
@@ -92,7 +97,7 @@ export function fillReport(layout, a, y, m, opt = {}) {
     return vals[name] = done;
   };
   for (const n of TAB_ORDER) evalSheet(n);
-  return { r, vals, notes, label: monthName(y, m), y, m };
+  return { r, vals, formulas, notes, label: monthName(y, m), y, m };
 }
 export const monthName = (y, m) => new Date(y, m - 1, 1).toLocaleDateString('en-GB', { month: 'long' }) + ' - ' + y;
 
@@ -379,7 +384,8 @@ export async function reportXLSX(rep, filled, view = VIEW) {
       if (!row) { row = doc.createElementNS(NS, 'row'); row.setAttribute('r', r); const after = [...data.children].find(x => +x.getAttribute('r') > r); data.insertBefore(row, after || null); rows[r] = row; }
       let el = [...row.children].find(x => x.getAttribute('r') === ref);
       if (!el) { el = doc.createElementNS(NS, 'c'); el.setAttribute('r', ref); const after = [...row.children].find(x => colN(x.getAttribute('r').replace(/\d+/g, '')) > c); row.insertBefore(el, after || null); }
-      const fEl = el.getElementsByTagNameNS(NS, 'f')[0];
+      const fEl = el.getElementsByTagNameNS(NS, 'f')[0], fx = filled.formulas?.[sh.name]?.[k];
+      if (fEl && fx) { fEl.textContent = fx; ['t', 'si', 'ref'].forEach(n => fEl.removeAttribute(n)); }
       [...el.childNodes].forEach(n => { if (n !== fEl) el.removeChild(n); });
       el.removeAttribute('t');
       if (str) { el.setAttribute('t', 'inlineStr'); const is = doc.createElementNS(NS, 'is'), tt = doc.createElementNS(NS, 't'); tt.textContent = v; is.appendChild(tt); el.appendChild(is); }

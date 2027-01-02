@@ -6,6 +6,8 @@ import { $, $$, esc, icon, toast, modal, download, sparkline } from './ui.js';
 import { S, isStaff, isAdmin, today } from './state.js';
 import { top, reload, route, repSeg, chkSeg } from './app.js';
 import { loadReport, fillReport, sheetHTML, reportXLSX, sheetsPDF, TAB_ORDER, TAB_LABEL, monthName, VIEW, saveView } from './report.js';
+import { assessHtml, assessWire, monthSums } from './assess-ui.js';
+import { sapHtml, sapWire } from './sap-ui.js';
 import { saveFile } from './pdf.js';
 import { sldPrintHTML, sldAll } from './sldprint.js';
 import { lvToggle, bindLv } from './lv.js';
@@ -91,6 +93,7 @@ export async function reportPage(main, ym, tab) {
     const lf = pk && pk.loadMW > 0 ? 100 * r.loadMW / pk.loadMW : null, ch = (lab, v, sub = '') => `<span class="rchip"><small>${lab}</small><b class="num">${v}</b>${sub ? `<small>${sub}</small>` : ''}</span>`;
     return ch('Energy in', r.bal.SS.I.toFixed(3) + ' MU') + ch('Energy out', r.bal.SS.E.toFixed(3) + ' MU') + ch('Through the ICTs', r.ict.E.toFixed(3) + ' MU') + ch('Average loading', r.loadMW.toFixed(0) + ' MW') + (pk ? ch('Peak day', pk.loadMW.toFixed(0) + ' MW', fmtDate(pk.date)) : '') + (lf != null ? ch('Load factor', lf.toFixed(0) + ' %') : ''); })()}</div>
     ${F.notes.length ? `<div class="small muted" style="margin-top:10px">${F.notes.map(esc).join('<br>')}</div>` : ''}</section>
+  ${assessHtml(ym, monthSums(r))}${sapHtml()}
   <div class="rep-tabs" role="tablist">${TABS.map(n => `<button role="tab" aria-selected="${n === T}" data-t="${esc(n)}">${esc(TAB_LABEL[n] || n)}</button>`).join('')}<span class="sp"></span>
     <div class="vopts" id="vopts"><span data-on="sld">${lvToggle('Loading shown on the diagram')}</span><button class="tg" data-sldall data-on="sld" aria-pressed="${sldAll()}" title="Print the all-time maximum too">All-time max</button><button class="tg" data-sldpdf data-on="sld" aria-pressed="${sldFull()}" title="Add this page at the end of PDF, all tabs">${icon('print')} In the full PDF</button><button class="tg" data-v="spare" data-on="main" aria-pressed="${VIEW.spare}">${icon('eye')} Spare bays</button><button class="tg" data-v="meter" data-on="main" aria-pressed="${VIEW.meter}">${icon('eye')} Meter info</button></div>
     <div class="seg" aria-label="Zoom"><button data-z="fit" aria-selected="${!PHONE()}">Fit</button><button data-z="1" aria-selected="${PHONE()}">100 %</button></div><button class="btn ghost sm" id="pone">${icon('print')} This tab</button></div>
@@ -128,6 +131,7 @@ export async function reportPage(main, ym, tab) {
     const q = e.target.closest('[data-sldpdf]'); if (q) { const on = !sldFull(); localStorage.setItem('kea.sldpdf', on ? '1' : '0'); q.setAttribute('aria-pressed', on); return; }
     const z = e.target.closest('[data-z]'); if (z) { zoom = z.dataset.z; $$('[data-z]').forEach(b => b.setAttribute('aria-selected', b === z)); fit(); }
   };
+  assessWire(() => { const y0 = scrollY; reportPage(main, ym, cur).then(() => scrollTo(0, y0)); }); sapWire(r, ok);
   $('#ym').onchange = e => location.hash = '#/report/' + e.target.value;
   $('#pdf').onclick = () => printSet(TAB_ORDER);
   $('#pone').onclick = () => printSet([cur]);
@@ -267,7 +271,7 @@ export async function adminPage(main) {
     <label class="f">Role<select name="role">${['Viewer', 'Operator', 'Engineer', 'Admin'].map(r => `<option ${u?.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
     <label class="f">${u ? 'New PIN (leave blank to keep)' : 'PIN'}<input name="pin" type="password" inputmode="numeric" minlength="4" ${u ? '' : 'required'}></label>
     ${u ? `<label class="row small"><input type="checkbox" name="active" ${u.active ? 'checked' : ''} style="min-height:auto"> Active</label>` : ''}
-    <p class="small muted">Operators enter and correct readings for last month and this month. Engineers also review flags and approve outages. Admin can change any date. Viewers only look. EPM users sign in with their EPM user ID and password; a row here overrides their EPM role.</p>
+    <p class="small muted">Operators enter and correct readings for last month and this month. Engineers change any date, review flags and approve outages. Viewers only look. EPM users sign in with their EPM user ID and password; a row here overrides their EPM role.</p>
     <div class="row" style="justify-content:flex-end"><button class="btn" type="button" data-close>Cancel</button><button class="btn pri">Save</button></div></form>`, (card, close) => {
     $('#fu', card).onsubmit = async e => { e.preventDefault(); const fd = new FormData(e.target), user = { name: fd.get('name'), role: fd.get('role') };
       if (fd.get('pin')) user.pin = fd.get('pin'); if (u) user.active = fd.get('active') === 'on';
