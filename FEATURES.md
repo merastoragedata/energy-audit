@@ -54,3 +54,5 @@
 10. **Statutory formats.** Export in the formats SLDC or the circle office asks for.
 11. **Load-flow sanity view.** One-line diagram coloured by each bay's MW against its 7-day average.
 12. **Learned normal bands.** Per bay and season, so festival and monsoon loading do not raise false alarms.
+
+- **Values to check** (Review page, and a notice on the overview): one query for each reading, maximum or minimum that does not fit, wherever it was entered: the range it must lie in, the likely value, circuits and ICTs that do not agree, and amps against MW, MVAr and kV. Nothing is changed by itself; the admin can mark a value as right, and it is asked again only if the value changes (`assets/js/queries.js`).

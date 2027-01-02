@@ -4,7 +4,7 @@ import { fmt, fmtDate, fmtDT, addDays, iso, DEFAULTS } from './engine.js';
 import { CHANNELS, BAYS, AUDIT_BAYS, BALANCES, INTERRUPTION_TYPES } from './channels.js';
 import { $, $$, esc, icon, toast, modal, download, sparkline } from './ui.js';
 import { S, isStaff, isAdmin, today } from './state.js';
-import { top, reload, route, repSeg, chkSeg } from './app.js';
+import { top, reload, route, repSeg, chkSeg, valueQueries } from './app.js';
 import { loadReport, fillReport, sheetHTML, reportXLSX, sheetsPDF, TAB_ORDER, TAB_LABEL, monthName, VIEW, saveView } from './report.js';
 import { assessHtml, assessWire, monthSums } from './assess-ui.js';
 import { sapHtml, sapWire } from './sap-ui.js';
@@ -22,6 +22,15 @@ const strip = items => `<div class="hstrip">${items.filter(Boolean).map(([lab, v
 const dayList = (end, n) => Array.from({ length: n }, (_, i) => addDays(end, i - n + 1));
 
 // ---------- review ----------
+/** The values that do not fit, each with the reason and the place to correct it. */
+function askHtml() {
+  const Q = valueQueries(), nb = Q.filter(q => q.lv === 'bad').length, MAX = 12;
+  const line = q => `<div class="mr-ck ${q.lv}"><div class="mr-ckh"><span class="status ${q.lv}">${q.lv === 'bad' ? 'Correct' : 'Look at'}</span><b>${esc(q.name)}</b><span class="muted">${q.kind === 'max' ? `${q.min ? 'Minimum' : q.max ? 'Maximum' : 'Maximum and minimum'}, ${monthName(...q.ym.split('-').map(Number)).replace(' - ', ' ')}` : q.dates.length > 1 ? `${fmtDate(q.dates[0])} to ${fmtDate(q.dates.at(-1))}` : fmtDate(q.dates[0])}</span></div>
+    ${q.t.split('\n').map(t => `<div class="mr-ckt">${esc(t)}</div>`).join('')}<div class="row" style="margin-top:8px"><a class="btn sm" href="${q.kind === 'max' ? '#/maxsheet/m/' + q.ym : '#/entry/' + q.dates[0]}">${icon('edit')} Open</a>${isAdmin() ? `<button class="btn ghost sm" data-okq="${esc(q.key)}">${icon('check')} Value is right</button>` : ''}</div></div>`;
+  return `<section class="card" id="askList" style="margin-bottom:16px"><h3>${icon('alert')} Values to check <span class="status ${nb ? 'bad' : Q.length ? 'warn' : 'good'}">${Q.length || 'none'}</span></h3>
+    <p class="muted" style="margin:0 0 12px">Readings of the last 62 days and the maximum and minimum of the last three months, from the portal, the form, the sheet or an upload. Nothing is changed by itself.</p>
+    ${Q.length ? Q.slice(0, MAX).map(line).join('') + (Q.length > MAX ? `<details><summary class="btn sm">Show the other ${Q.length - MAX}</summary><div style="margin-top:10px">${Q.slice(MAX).map(line).join('')}</div></details>` : '') : '<div class="empty">Every value fits.</div>'}</section>`;
+}
 export function reviewPage(main) {
   const a = S.audit, open = S.flags.filter(f => f.Status === 'Open'), done = S.flags.filter(f => f.Status !== 'Open').slice(-30).reverse();
   const days = a.dates.slice(-90).map(d => a.day(d)).filter(x => x && (x.bal.SS.loss == null || Math.abs(x.bal.SS.loss) >= a.s.ignoreBelow)).reverse();
@@ -53,7 +62,7 @@ export function reviewPage(main) {
     <div class="calkey small muted"><span><i class="hc g"></i>under ${a.s.ignoreBelow} %</span><span><i class="hc w"></i>${a.s.ignoreBelow}–${a.s.alertAbove} %</span><span><i class="hc b"></i>${a.s.alertAbove} % or more</span><span><i class="hc na"></i>not entered</span></div></details>`;
   main.innerHTML = top('Reading check', 'Review: readings saved with a reason, and days outside the band') + chkSeg('review') +
   strip([['Waiting for review', open.length, open.length ? 'an engineer decides' : 'nothing waiting'], ['Days outside the band', days.length, 'last 90 days', days.length ? 'warn-t' : ''], ['Days in the band', inBand, `of ${entered} entered`], ['Reviewed', S.flags.length - open.length, 'all time']]) + heat +
-  `<section class="card" style="margin-bottom:16px"><h3>${icon('review')} Waiting for review <span class="status warn">${open.length}</span><span class="sp"></span><span class="small muted">${isStaff() ? 'Accept keeps the value. Reject: open the date and correct it.' : 'An engineer reviews these.'}</span>${isStaff() && open.length > 1 ? `<button class="btn pri sm" id="accAll" style="margin-left:10px">${icon('check')} Accept all ${open.length}</button>` : ''}</h3>
+  askHtml() + `<section class="card" style="margin-bottom:16px"><h3>${icon('review')} Waiting for review <span class="status warn">${open.length}</span><span class="sp"></span><span class="small muted">${isStaff() ? 'Accept keeps the value. Reject: open the date and correct it.' : 'An engineer reviews these.'}</span>${isStaff() && open.length > 1 ? `<button class="btn pri sm" id="accAll" style="margin-left:10px">${icon('check')} Accept all ${open.length}</button>` : ''}</h3>
    ${open.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Reading</th><th class="r">Value</th><th>Check</th><th>Reason</th><th>Status</th><th></th></tr></thead><tbody>${open.map(flagRow).join('')}</tbody></table></div>` : '<div class="empty">Nothing waiting. Calm waters.</div>'}</section>
   <section class="card" style="margin-bottom:16px"><h3>${icon('alert')} Days outside ±${a.s.ignoreBelow} % · last 90 days <span class="sp"></span><span class="small muted">days under ${a.s.ignoreBelow} % are not listed</span></h3>
    <div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th class="r">Substation</th><th class="r">400 kV bus</th><th class="r">220 kV bus</th><th class="r">Loading</th><th>Assistant</th></tr></thead><tbody>
@@ -64,6 +73,9 @@ export function reviewPage(main) {
     const all = e.target.closest('#accAll');
     if (all) { if (!confirm(`Accept all ${open.length} readings waiting for review? Each keeps its value as entered.`)) return; all.disabled = true; all.textContent = 'Accepting…';
       try { const j = await api.run('resolveFlags', { rows: open.map(f => +f._row), status: 'Accepted' }); if (j && j.ok === false) throw new Error(j.error); toast(`Accepted ${open.length} readings.`, 'good'); await reload(); route(); } catch (err) { toast(err.message, 'bad'); all.disabled = false; } return; }
+    const okb = e.target.closest('[data-okq]');
+    if (okb) { if (!confirm('Keep this value as it is and stop asking about it? It is asked again if the value changes.')) return; okb.disabled = true;
+      try { const j = await api.run('saveSettings', { settings: { [okb.dataset.okq]: JSON.stringify({ by: S.user.name, on: today() }) } }); if (j && j.ok === false) throw new Error(j.error); toast('Marked as right.', 'good'); await reload(); route(); } catch (err) { toast(err.message, 'bad'); okb.disabled = false; } return; }
     const b = e.target.closest('[data-fl]'); if (!b) return;
     b.disabled = true;
     try { await api.run('resolveFlag', { row: +b.dataset.fl, status: b.dataset.s }); toast(`Marked ${b.dataset.s.toLowerCase()}.`, 'good'); await reload(); route(); } catch (err) { toast(err.message, 'bad'); b.disabled = false; }

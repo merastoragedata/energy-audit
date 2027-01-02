@@ -26,6 +26,7 @@ import { lvToggle, bindLv, applyLv, spanLabel, spanToggle } from './lv.js';
 import { syncPrefs, applyTheme } from './prefs.js';
 import { changePasswordDialog } from './accounts.js';
 import { sheetReqPage } from './sheetreq.js';
+import { readingQueries, maxQueries } from './queries.js';
 import { viewersPage } from './viewers.js';
 
 const app = $('#app');
@@ -244,10 +245,17 @@ export function badges() { $$('[data-badge]').forEach(b => { const n = NAV.find(
 
 // the three report sections, side by side at the top of each
 const NAV_OF = { settle: 'review', timing: 'review' };
+/** Every value that does not fit, from the readings and the monthly maximum and minimum. Worked out once for the data on the page. */
+let QC = {};
+export function valueQueries() {
+  if (QC.a !== S.audit || QC.m !== S.maxload || QC.o !== S.okq) QC = { a: S.audit, m: S.maxload, o: S.okq, q: [...readingQueries(S.audit, { ok: S.okq || {} }), ...maxQueries(MAXEL, S.maxload || [], checks, { ok: S.okq || {} })].sort((x, y) => (x.lv === 'bad' ? 0 : 1) - (y.lv === 'bad' ? 0 : 1)) };
+  return QC.q;
+}
+const queryBar = () => { if (S.user?.role === 'Viewer') return ''; const q = valueQueries(), n = q.length, b = q.filter(x => x.lv === 'bad').length; return n ? `<div class="alert" role="alert" data-ask>${icon('alert')}<div><b>${n} value${n > 1 ? 's' : ''} to check</b>${b ? `, ${b} of them cannot be right` : ''}. <a href="#/review">See what does not fit</a></div></div>` : ''; };
 /** Reading check: Review and Settlement plan under one menu entry. */
 export function chkSeg(cur) {
-  const n = S.flags.filter(f => f.Status === 'Open').length;
-  const it = [['settle', '#/settle', 'wand', 'Settlement plan', 'changes that settle the losses'], ['review', '#/review', 'review', 'Review', n ? `${n} waiting · days outside the band` : 'flags and days outside the band'], ['timing', '#/timing', 'clock', 'Reading time', 'days read at another hour']];
+  const n = S.flags.filter(f => f.Status === 'Open').length, q = valueQueries().length;
+  const it = [['settle', '#/settle', 'wand', 'Settlement plan', 'changes that settle the losses'], ['review', '#/review', 'review', 'Review', [q ? `${q} value${q > 1 ? 's' : ''} to check` : '', n ? `${n} waiting` : ''].filter(Boolean).join(' · ') || 'values, flags and days outside the band'], ['timing', '#/timing', 'clock', 'Reading time', 'days read at another hour']];
   return `<nav class="repseg chkseg" aria-label="Reading check">${it.map(([id, h, ic, t, s]) => `<a href="${h}" ${id === cur ? 'aria-current="page"' : ''}>${icon(ic)}<span><b>${t}</b><small>${s}</small></span></a>`).join('')}</nav>`;
 }
 export function repSeg(cur) {
@@ -387,7 +395,7 @@ function homePage(main) {
   main.innerHTML = top('Overview', `Latest readings: <b>${fmtDate(last)}</b>${sel !== last ? ` · viewing ${fmtDate(sel)} <a href="#/home" id="tolast">back to latest</a>` : ''}`) +
   (miss.length ? `<div class="alert" role="alert">${icon('alert')}<div><b>${miss.length} date${miss.length > 1 ? 's are' : ' is'} not entered.</b> The audit for these days and the day after each cannot be finished until they are entered.
      <div class="chips">${miss.map(d => `<a class="chip" href="#/entry/${d}">${fmtDate(d)}</a>`).join('')}</div></div></div>` : '') +
-  (dups.length ? (() => {
+  queryBar() + (dups.length ? (() => {
     // a date whose chosen row is already the first row (the sheet's) needs nothing more: the user can hide it.
     // Hidden per date and row, kept per user; a further row for that date brings it back.
     const pick = d => a.entry(d).pick, key = d => `${d}@${pick(d)?.row ?? ''}`, ok = dupOk();
@@ -601,7 +609,7 @@ function homeMonth(main) {
     return `<button class="hc ${c}" data-day="${d}" ${d > last ? 'disabled' : ''} title="${fmtDate(d)} · ${x ? (l == null ? 'no balance' : l.toFixed(2) + ' %') : d > last ? '' : 'not entered'}">${k + 1}</button>`; }).join('');
   main.innerHTML = top('Overview', `Latest readings: <b>${fmtDate(last)}</b> · showing the month of <b>${ymLabel(ym)}</b>`) +
   (miss.length ? `<div class="alert" role="alert">${icon('alert')}<div><b>${miss.length} date${miss.length > 1 ? 's are' : ' is'} not entered in ${ymLabel(ym)}.</b><div class="chips">${miss.map(d => `<a class="chip" href="#/entry/${d}">${fmtDate(d)}</a>`).join('')}</div></div></div>` : '') +
-  periodBar('month', ym) +
+  queryBar() + periodBar('month', ym) +
   `<div class="hero stagger">
     <section class="card lead ai-card" aria-label="Audit assistant">
       <div class="eyebrow"><span class="orb lg" aria-hidden="true"></span>Audit assistant · ${ymLabel(ym)}</div>

@@ -50,6 +50,8 @@ export async function load(j0) {
   // which row to use where a date has several: chosen by the admin (settings pick.<date>) or on this device
   S.picks = {}; for (const r of rowsOf(j.settings)) if (/^pick\.\d{4}-\d{2}-\d{2}$/.test(r.Key) && r.Value) S.picks[r.Key.slice(5)] = +r.Value;
   try { Object.assign(S.picks, JSON.parse(localStorage.getItem('kea.picks') || '{}')); } catch { }
+  // queries about values that the admin has marked as right: okq.<query> = who and when
+  S.okq = {}; for (const r of rowsOf(j.settings)) if (/^okq\./.test(r.Key) && r.Value) S.okq[r.Key] = r.Value;
   S.hidden = j.hidden || [];   // pages the editor closed to the viewers
   S.assessError = j.assessError || ''; setAssess(j.assess);
   // master database: the register is kea.maxload; the workbook is not read here, and a change made in it waits for the admin (sheetReq)
