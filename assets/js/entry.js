@@ -43,7 +43,7 @@ export function entryPage(main, d) {
     readonly: !canEdit(d) || d > today() || !!(ent && ent.first.hist) };
   E.why = !E.readonly ? '' : ent && ent.first.hist ? `These readings come from the older register in <b>${esc(S.history || 'MWh Data')}</b>, row ${ent.first.hist}. Correct them there; the portal shows them for the audit and reports.`
     : d > today() ? 'This date is in the future.'
-    : isViewer() ? `Your account <b>${esc(S.user?.name || '')}</b> is <b>View only</b> in the EPM portal, so the boxes are locked and no keyboard opens. Ask the Admin to set your role to <b>User</b> in EPM, then sign out and in again.`
+    : isViewer() ? `Your account <b>${esc(S.user?.name || '')}</b> is <b>View only</b> in the DMS, so the boxes are locked and no keyboard opens. Ask the Admin to set your role to <b>User</b> in DMS, then sign out and in again.`
     : `Only Admin can change dates before ${fmtDate(iso(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1)))}. You can still view the checks and suggestions.`;
   render(main);
 }

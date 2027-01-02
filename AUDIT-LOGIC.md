@@ -14,7 +14,7 @@ Checked against the sheet's MUs tab (1-5 Aug 2025, 12-18 Dec 2026): substation l
 Every keystroke on Enter readings is written at once to this device (localStorage, key kea.draft.<date>): the typed values, reasons, interruptions and note. Opening that date again restores them with a banner and a Discard button; a successful save clears the draft; leaving the page with a draft asks first.
 
 ## 35. Data service version
-Code.gs carries SERVICE_VERSION and returns it with the data. When it is older than the version in config.js, every page says so and shows the admin how to deploy a new version; an EPM admin can also paste a new /exec link there (Supabase function kea_set_service_url, admin only, /exec links only).
+Code.gs carries SERVICE_VERSION and returns it with the data. When it is older than the version in config.js, every page says so and shows the admin how to deploy a new version; a DMS admin can also paste a new /exec link there (Supabase function kea_set_service_url, admin only, /exec links only).
 
 ## 36. Several rows for one date
 The portal scores every row of that date: substation loss away from its usual value (counted twice), 400 kV and 220 kV bus losses, on that day and the next; +5 for each register that would run backwards; +0.5 for each blank reading. The first row is kept unless another scores clearly better (by more than 0.2). An admin can fix the choice for a date (setting pick.<date>); other users can choose on their own device. The sheet's MWh Data always reads the first row, so where the portal uses another row the date page says so and offers to copy that row's readings into the first row: the values appear for review and nothing is written until Save. Checked on 30-Nov-2026 (row 463 complete, row 464 holds two readings): row 463 is used in either order.
@@ -39,7 +39,7 @@ With the master database connected, the register is `kea.maxload` in Supabase an
 - Bay loading shows average MW and % of rating (lines by Amp rating at rated kV, ICT sides by 501 MVA, at the pf setting) on a bordered bar with an 80 % mark.
 
 ## 41. Accounts, theme and where saves go
-- New users register on the sign-in page (Supabase function kea_register). The account waits until an admin approves it in Admin → Users or in EPM. An admin can also add a user there directly.
+- New users register on the sign-in page (Supabase function kea_register). The account waits until an admin approves it in Admin → Users or in DMS. An admin can also add a user there directly.
 - Every password box has Show/Hide.
 - Light theme only.
 - Saves are written to the Google Sheet at once. Keeping changes in the browser is an opt-in test setting. Changes kept on a device by the earlier default show a banner with Send to the sheet / Discard.
@@ -89,7 +89,7 @@ The source note is not shown. "One element" opens on a chooser with every ICT an
 An open page does not wait for a reload. Every minute while it is visible, and at once when the tab or phone app comes back to the front, the portal asks the data service for a small fingerprint of the readings tab (its last 80 rows) and of the portal tabs; when it changes (a new form entry, a corrected cell, a flag, an outage) the data is loaded again and the page redrawn in place. If someone is typing or a dialog is open, the update waits until they finish. A data service older than this (no fingerprint) is reloaded in full every two minutes instead; the master database is reloaded every 45 seconds.
 
 ## 51. Timed triggers before the master database is connected
-The sync triggers (each minute, each hour, form submit, sheet edit, max-workbook edit) first check, once per 10 minutes, that Supabase accepts the script's sync key. Until the EPM admin presses Admin → Connect the master database, they do nothing and only write a note in the Apps Script log, so there are no hourly failure e-mails. A key left from an unfinished setup no longer counts as connected: portal saves of maximum loading keep going straight into the workbook. testSheet says plainly whether the master database is connected.
+The sync triggers (each minute, each hour, form submit, sheet edit, max-workbook edit) first check, once per 10 minutes, that Supabase accepts the script's sync key. Until the DMS admin presses Admin → Connect the master database, they do nothing and only write a note in the Apps Script log, so there are no hourly failure e-mails. A key left from an unfinished setup no longer counts as connected: portal saves of maximum loading keep going straight into the workbook. testSheet says plainly whether the master database is connected.
 
 ## 52. Hiding the duplicate-row note
 When a date has more than one form row and the row the portal uses is already the first row (the sheet's), nothing needs doing, so the note has an "OK, hide" button. It is hidden per date and row and remembered per user; a further row for that date brings the note back. A date whose best row is not yet the first row stays in the note until it is copied into the first row (adopted or accepted), and can then be hidden too.
@@ -122,8 +122,8 @@ Loss stays in the tables and checks; the graphs show load analytics instead.
 
 ## 57. Locked reading boxes say why
 
-- A box is locked (read only, so no phone keyboard) when the account is **View only** in EPM, the date is before the start of last month (non-Admin), the date is in the future, or the readings come from the older register.
-- The yellow note names the exact reason; a View-only account is told to ask the Admin for the **User** role in EPM and to sign in again. Tapping a locked box shows the same reason; locked boxes are hatched and dashed.
+- A box is locked (read only, so no phone keyboard) when the account is **View only** in DMS, the date is before the start of last month (non-Admin), the date is in the future, or the readings come from the older register.
+- The yellow note names the exact reason; a View-only account is told to ask the Admin for the **User** role in DMS and to sign in again. Tapping a locked box shows the same reason; locked boxes are hatched and dashed.
 - Tapping an open box focuses it inside the tap itself, which makes Android show the keyboard even where an earlier focus did not.
 
 ## 58. Max loading register (replaces the Google Sheet view)

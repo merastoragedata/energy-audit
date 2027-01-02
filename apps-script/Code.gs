@@ -10,8 +10,8 @@
  *   TOKEN_SECRET any long random text (signs session tokens)
  *   SHEET_ID     the sheet's ID, needed when this script is not opened from the sheet
  *
- * Sign-in: EPM users (Supabase project msetcl-prod, table epm.users) sign in with their
- * EPM user ID and password, checked by the Supabase function kea_epm_login. EPM roles map
+ * Sign-in: DMS users (Supabase project msetcl-prod, table epm.users) sign in with their
+ * DMS user ID and password, checked by the Supabase function kea_epm_login. DMS roles map
  * to admin -> Admin, user -> Operator, viewer -> Viewer (view only). A Portal_Users row with
  * the same name overrides that role. The admin name/PIN and Portal_Users PINs still work.
  *   TARGET_SHEET optional: tab name to write to (default "Form Responses 2").
@@ -106,7 +106,7 @@ function doPost(e) {
         lock.waitLock(20000);
         return json_(mwhCell_(user, req));
       case 'syncSetup':
-        if (user.role !== 'Admin' || !req.sess) return json_({ ok: false, error: 'Sign in with an EPM admin account to connect the backup.' });
+        if (user.role !== 'Admin' || !req.sess) return json_({ ok: false, error: 'Sign in with a DMS admin account to connect the backup.' });
         lock.waitLock(30000);
         return json_(syncSetup_(req.sess));
       case 'maxConvert':
@@ -188,7 +188,7 @@ function verify_(t) {
   if (sign_(parts[0]) !== parts[1]) return null;
   var o = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(parts[0])).getDataAsString());
   if (o.x < Date.now()) return null;
-  if (o.s) {                // EPM account: follow removals, rejections, password and role changes made in either portal
+  if (o.s) {                // DMS account: follow removals, rejections, password and role changes made in either portal
     var c = CacheService.getScriptCache(), key = 'ks' + o.s.slice(0, 48), v = c.get(key);
     if (!v) {
       var r = rpc_('kea_session_check', { p_session: o.s });
@@ -209,7 +209,7 @@ function log_(user, action, date, cell, oldv, newv, reason) {
 function colLetter_(c) { var s = ''; while (c > 0) { var m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = (c - m - 1) / 26; } return s; }
 
 /* ---------- users and login ---------- */
-/* EPM password fingerprint: the same function the EPM portal uses. */
+/* DMS password fingerprint: the same function the DMS uses. */
 function epmHash_(p) {
   var h = 0;
   for (var i = 0; i < p.length; i++) { h = ((h << 5) - h) + p.charCodeAt(i); h |= 0; }
@@ -221,9 +221,9 @@ function rpc_(fn, args) {
       method: 'post', contentType: 'application/json', muteHttpExceptions: true,
       headers: { apikey: SUPA_KEY }, payload: JSON.stringify(args)
     });
-    if (r.getResponseCode() !== 200) return { ok: false, error: 'EPM sign-in service unavailable (' + r.getResponseCode() + ').', down: true };
+    if (r.getResponseCode() !== 200) return { ok: false, error: 'DMS sign-in service unavailable (' + r.getResponseCode() + ').', down: true };
     return JSON.parse(r.getContentText());
-  } catch (e) { return { ok: false, error: 'EPM sign-in service unavailable.', down: true }; }
+  } catch (e) { return { ok: false, error: 'DMS sign-in service unavailable.', down: true }; }
 }
 function epmLogin_(id, pass, remember) {
   return rpc_('kea_epm_login', { p_id: String(id), p_hash: epmHash_(String(pass)), p_days: remember ? REMEMBER_DAYS : 1 });
@@ -264,8 +264,8 @@ function login_(name, pin, remember) {
     if (hash_(v[i][2] + pin) !== v[i][3]) {
       var f = (+v[i][6] || 0) + 1;
       sh.getRange(i + 1, 7, 1, 2).setValues([[f, f >= 5 ? new Date(Date.now() + 15 * 60e3) : '']]);
-      // the same name is both an EPM account and a portal user: the password matched neither
-      return { ok: false, error: (epmTried ? (epmDown ? 'EPM sign-in is unreachable just now, and this is not the portal PIN for ' + v[i][0] + '.' : 'Wrong user ID or password (it matches neither the EPM password nor the portal PIN).') : 'Wrong PIN.') + (f >= 5 ? ' Locked for 15 minutes.' : '') };
+      // the same name is both a DMS account and a portal user: the password matched neither
+      return { ok: false, error: (epmTried ? (epmDown ? 'DMS sign-in is unreachable just now, and this is not the portal PIN for ' + v[i][0] + '.' : 'Wrong user ID or password (it matches neither the DMS password nor the portal PIN).') : 'Wrong PIN.') + (f >= 5 ? ' Locked for 15 minutes.' : '') };
     }
     sh.getRange(i + 1, 7, 1, 2).setValues([[0, '']]);
     var u = { name: v[i][0], role: v[i][1] };
@@ -491,7 +491,7 @@ function sessUser_(sess) {
   return { name: o.name, role: EPM_ROLE[String(o.role).toLowerCase()] || 'Viewer', sess: sess };
 }
 function sha256_(s) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
-var NOT_LINKED = 'The Google Sheet is not connected to the master database yet (or its key was reset). Open the portal as the EPM admin: Admin → Connect the master database.';
+var NOT_LINKED = 'The Google Sheet is not connected to the master database yet (or its key was reset). Open the portal as the DMS admin: Admin → Connect the master database.';
 function sbIn_(kind, rows, replace) {
   var r = rpc_('kea_sync_in', { p_key: prop_('SYNC_KEY'), p_kind: kind, p_rows: rows, p_replace: !!replace });
   if (!r.ok) throw new Error('Supabase (' + kind + '): ' + (/key not accepted/i.test(r.error || '') ? NOT_LINKED : (r.error || 'failed')));

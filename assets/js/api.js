@@ -94,8 +94,8 @@ export async function serviceUrl() {
   return store.url;   // offline or not set yet: the link this browser used last
 }
 
-// ----- EPM accounts (Supabase, shared with the EPM portal) -----
-/** The password fingerprint the EPM portal uses; both portals must compute it the same way. */
+// ----- DMS accounts (Supabase, shared with the DMS) -----
+/** The password fingerprint the DMS uses; both portals must compute it the same way. */
 export function epmHash(p) { let h = 0; for (let i = 0; i < p.length; i++) { h = ((h << 5) - h) + p.charCodeAt(i); h |= 0; } return 'h' + Math.abs(h).toString(36); }
 export async function rpc(fn, args) {
   let r;
@@ -108,7 +108,7 @@ export async function rpc(fn, args) {
 let DEMO_USERS = null;
 const demoUsers = () => DEMO_USERS ||= [{ id: 'admin', name: 'Admin', role: 'admin', status: 'approved' }, { id: 'operator', name: 'Operator', role: 'user', status: 'approved' }, { id: 'viewer1', name: 'Viewer One', role: 'viewer', status: 'approved' }, { id: 'newjoin', name: 'New Joinee', role: 'user', status: 'pending' }];
 export const account = {
-  /** True when the signed-in person has an EPM account this portal can manage. */
+  /** True when the signed-in person has a DMS account this portal can manage. */
   get linked() { return !!(store.user && (store.user.sess || store.demo)); },
   get isEpmAdmin() { return store.demo ? store.user?.role === 'Admin' : store.user?.epmRole === 'admin'; },
   async register(id, name, password) { if (!password || password.length < 4) throw new Error('Password: at least 4 characters.'); const j = await rpc('kea_register', { p_id: id, p_name: name, p_hash: epmHash(password) }); if (j && j.ok === false) throw new Error(j.error); return j; },

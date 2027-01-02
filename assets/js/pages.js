@@ -218,7 +218,7 @@ export async function adminPage(main) {
   main.innerHTML = top('Admin', 'Users, settings, data service and the change log') +
   `<div class="grid g2" style="margin-bottom:16px"><section class="card" style="grid-column:1/-1;min-width:0"><h3>${icon('users')} Users<span class="sp"></span><button class="btn sm" id="nu">${icon('plus')} Add user</button></h3><div id="epmu"></div>
      <details class="loc-u" style="margin-top:12px"><summary class="small"><b>Portal-only PINs and role overrides</b> <span class="muted">(Engineer role, backup sign-in)</span></summary>
-     <div class="row" style="margin:8px 0"><span class="small muted">A row with the same name as an EPM user sets their role here; disabling it blocks them here only.</span><span class="sp"></span><button class="btn sm" id="nu2">${icon('plus')} Add</button></div>
+     <div class="row" style="margin:8px 0"><span class="small muted">A row with the same name as a DMS user sets their role here; disabling it blocks them here only.</span><span class="sp"></span><button class="btn sm" id="nu2">${icon('plus')} Add</button></div>
      <div id="users"><div class="skeleton" style="height:120px"></div></div></details></section>
    <section class="card"><h3>${icon('cog')} Audit settings</h3><form id="fs" class="grid g2">${SET.map(([k, l]) => `<label class="f">${l}<input class="num" name="${k}" value="${s[k]}"></label>`).join('')}
      <div class="row" style="grid-column:1/-1;justify-content:flex-end"><button class="btn pri">Save settings</button></div></form></section></div>
@@ -230,7 +230,7 @@ export async function adminPage(main) {
       ${account.isEpmAdmin ? `<div class="row" style="gap:8px"><button class="btn sm" id="syncNow">${icon('check')} Copy to the sheet now</button><button class="btn ghost sm" id="syncSetup">Import the sheet again</button></div>` : ''}
 `
     : `<p>The portal reads the Google Sheet through the data service, which is slow. Connect the <b>Supabase master database</b> for fast loading: the whole sheet is imported once, then the portal works on Supabase and every change is copied back to the sheet as a backup.</p>
-      ${account.isEpmAdmin ? `<button class="btn pri sm" id="syncSetup">${icon('check')} Connect the master database</button><p class="small muted">Needs the latest Code.gs deployed as a new version. It takes about a minute.</p>` : '<p class="small muted">The EPM admin connects it here.</p>'}`}
+      ${account.isEpmAdmin ? `<button class="btn pri sm" id="syncSetup">${icon('check')} Connect the master database</button><p class="small muted">Needs the latest Code.gs deployed as a new version. It takes about a minute.</p>` : '<p class="small muted">The DMS admin connects it here.</p>'}`}
     <h4 style="margin:14px 0 4px">Maximum loading workbook</h4>
     <p class="small">${!S.maxFile || S.maxFile.none ? 'Not linked: set the Script property MAX_FILE_ID and deploy a new version.' : S.maxFile.live ? `<span class="status good">Both ways</span> “${esc(S.maxFile.name)}” is a Google Sheet. Months entered on the portal are written into its element tabs${S.master ? '; a change made there comes into Supabase after your approval' : ''}.` : S.maxFile.live === false ? `<span class="status warn">Read only</span> “${esc(S.maxFile.name)}” is an .xlsx file. Apps Script can read it but cannot write into it.` : `“${esc(S.maxFile.name)}”.`}</p>
     ${account.isEpmAdmin && S.maxFile && !S.maxFile.none && S.maxFile.live === false ? `<button class="btn sm" id="maxConv">${icon('report')} Make it a Google Sheet</button><p class="small muted">Makes a Google Sheet copy beside the .xlsx and links the copy; the .xlsx is not changed and stays as the archive. Enter future months in the Google Sheet.</p>` : ''}</section>
@@ -267,7 +267,7 @@ export async function adminPage(main) {
     <label class="f">Role<select name="role">${['Viewer', 'Operator', 'Engineer', 'Admin'].map(r => `<option ${u?.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
     <label class="f">${u ? 'New PIN (leave blank to keep)' : 'PIN'}<input name="pin" type="password" inputmode="numeric" minlength="4" ${u ? '' : 'required'}></label>
     ${u ? `<label class="row small"><input type="checkbox" name="active" ${u.active ? 'checked' : ''} style="min-height:auto"> Active</label>` : ''}
-    <p class="small muted">Operators enter and correct readings for last month and this month. Engineers also review flags and approve outages. Admin can change any date. Viewers only look. EPM users sign in with their EPM user ID and password; a row here overrides their EPM role.</p>
+    <p class="small muted">Operators enter and correct readings for last month and this month. Engineers also review flags and approve outages. Admin can change any date. Viewers only look. DMS users sign in with their DMS user ID and password; a row here overrides their DMS role.</p>
     <div class="row" style="justify-content:flex-end"><button class="btn" type="button" data-close>Cancel</button><button class="btn pri">Save</button></div></form>`, (card, close) => {
     $('#fu', card).onsubmit = async e => { e.preventDefault(); const fd = new FormData(e.target), user = { name: fd.get('name'), role: fd.get('role') };
       if (fd.get('pin')) user.pin = fd.get('pin'); if (u) user.active = fd.get('active') === 'on';

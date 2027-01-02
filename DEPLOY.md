@@ -98,10 +98,10 @@ The first sign-in registers you as Admin. Then open **Admin → Users** and add 
 Press **Explore with demo data** on the sign-in page. It uses synthetic data kept in that browser tab only.
 
 
-## Sign-in with EPM accounts
+## Sign-in with DMS accounts
 
-People sign in with the **same user ID and password as EPM**. The data service asks the Supabase function `public.kea_epm_login` (project msetcl-prod), which checks `epm.users` (approved users only) and locks a user ID for 15 minutes after 5 wrong passwords. Roles: EPM admin → Admin, user → Operator, viewer → Viewer (view only). To give someone a different role, add them under Admin → Users with the same name; that row's role wins. Disabling the row blocks the person here without touching EPM. The admin name/PIN in Script properties still works as a backup.
+People sign in with the **same user ID and password as DMS**. The data service asks the Supabase function `public.kea_epm_login` (project msetcl-prod), which checks `epm.users` (approved users only) and locks a user ID for 15 minutes after 5 wrong passwords. Roles: DMS admin → Admin, user → Operator, viewer → Viewer (view only). To give someone a different role, add them under Admin → Users with the same name; that row's role wins. Disabling the row blocks the person here without touching DMS. The admin name/PIN in Script properties still works as a backup.
 
-### Managing users (shared with EPM)
+### Managing users (shared with DMS)
 
-Admin → Users lists the EPM accounts (`epm.users`). An EPM admin can add a user, change the role, approve or reject a waiting registration, reset a password and delete a user. Everyone can change their own password (lock button next to the name, or More → Password). All of it writes to the same table EPM uses, through Supabase functions that check the person's sign-in session: `kea_users`, `kea_user_save`, `kea_user_delete`, `kea_change_password`, `kea_session_check`, `kea_logout`. A change made in EPM shows here at once, and the other way round. Resetting a password, rejecting or deleting a user ends that person's sessions here within about two minutes.
+Admin → Users lists the DMS accounts (`epm.users`). A DMS admin can add a user, change the role, approve or reject a waiting registration, reset a password and delete a user. Everyone can change their own password (lock button next to the name, or More → Password). All of it writes to the same table DMS uses, through Supabase functions that check the person's sign-in session: `kea_users`, `kea_user_save`, `kea_user_delete`, `kea_change_password`, `kea_session_check`, `kea_logout`. A change made in DMS shows here at once, and the other way round. Resetting a password, rejecting or deleting a user ends that person's sessions here within about two minutes.

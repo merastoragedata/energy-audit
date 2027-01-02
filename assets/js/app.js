@@ -153,9 +153,9 @@ function fatal(e) {
 // ---------- sign in ----------
 // Static sample flow for the sign-in page (illustrative values, not readings).
 const SAMPLE = { '404I': 310, '407I': 305, '410E': 120, '413E': 118, H1E: 190, H2E: 188, L1I: 189, L2I: 187, '205E': 70, '206E': 55, '209E': 60, '210E': 48, '211E': 72, '212E': 71 };
-// a new user asks for an account; it waits until an admin approves it (Admin → Users, or the EPM portal)
+// a new user asks for an account; it waits until an admin approves it (Admin → Users, or DMS)
 function registerDialog() {
-  modal(`<h3>${icon('users')} Register a new user</h3><p class="small muted" style="margin-top:0">The same account works here and in EPM. It can be used once an admin approves it.</p>
+  modal(`<h3>${icon('users')} Register a new user</h3><p class="small muted" style="margin-top:0">The same DMS login works in every portal. It can be used once an admin approves it.</p>
     <form id="rgf" style="display:grid;gap:10px" autocomplete="off">
       <label class="f">User ID<input name="id" required minlength="3" maxlength="40" pattern="[A-Za-z0-9._@-]{3,40}" autocomplete="username" placeholder="e.g. your CPF no. or name"></label>
       <label class="f">Full name<input name="name" required minlength="2" maxlength="80" autocomplete="name"></label>
@@ -181,10 +181,10 @@ function loginPage(msg) {
     </section>
     <div class="card box enter">
     <div class="eyebrow"><span class="orb" aria-hidden="true"></span>Secure sign-in</div>
-    <h2 style="margin:10px 0 4px;font-size:26px;letter-spacing:-.02em">Welcome back</h2><p class="muted" style="margin:0 0 8px">Sign in with your EPM user ID and password.</p>
+    <h2 style="margin:10px 0 4px;font-size:26px;letter-spacing:-.02em">Welcome back</h2><p class="muted" style="margin:0 0 8px">Sign in with your DMS user ID and password.</p>
     <form id="lf" autocomplete="on">
-      <label class="f">User ID<input name="name" autocomplete="username" placeholder="Same as EPM" value="${esc(store.lastName)}" required></label>
-      <label class="f">Password<input name="pin" type="password" autocomplete="current-password" placeholder="EPM password" required></label>
+      <label class="f">User ID<input name="name" autocomplete="username" placeholder="Same as DMS" value="${esc(store.lastName)}" required></label>
+      <label class="f">Password<input name="pin" type="password" autocomplete="current-password" placeholder="DMS password" required></label>
       <div class="hint" id="lmsg" role="alert" style="color:var(--bad)">${esc(msg || '')}</div>
       <label class="chk" style="display:flex;align-items:center;gap:8px;margin:2px 0 4px;cursor:pointer"><input type="checkbox" name="remember" ${store.remember || localStorage.getItem('kea.rememberPick') === '1' ? 'checked' : ''} style="width:18px;height:18px"> Remember me on this device (30 days)</label>
       <button class="btn pri" type="submit">Sign in</button>
