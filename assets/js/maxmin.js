@@ -46,3 +46,25 @@ export function minChecks(e, r, ym, { au, ds } = {}) {
   if (ok(mw) && r.mnDate && r.mnTime && r.mnDate === r.date && r.mnTime === r.time) say('warn', 'The minimum and the maximum have the same date and time');
   return out;
 }
+
+/* ---------- rows copied from the MPR's "Load record statement for the month" ---------- */
+const MPR = ['MW', 'A', 'date', 'time', 'MVAr', 'hi', 'mnMW', 'mnA', 'mnDate', 'mnTime', 'mnMVAr', 'kV', 'mnKV', 'ct'], ROMAN = { i: '1', ii: '2', iii: '3' };
+const day = s => { const x = String(s).match(/(\d{1,2})[./-](\d{1,2})[./-](\d{4})/); return x ? `${x[3]}-${x[2].padStart(2, '0')}-${x[1].padStart(2, '0')}` : ''; }, numb = s => { const t = String(s).replace(/,(?=\d{3}\b)/g, '').trim(); return /^-?\d+(\.\d+)?$/.test(t) ? +t : null; };
+function bayNamed(t, els) {
+  const n = t.toLowerCase(), c = (n.match(/(?:^|[^a-z0-9])(i{1,3}|[1-3])\s*$/) || [])[1], no = c && (ROMAN[c] || c);
+  return els.find(e => { const [w, k] = e.short.toLowerCase().split(/[ -]/); return (n.includes(w.slice(0, 4)) || (w === 'ahilyanagar' && /nagar/.test(n))) && (!k || k === no); });
+}
+/** The pasted text as rows of the month form: cells apart by tabs (Excel) or bars. Only what is there is returned; left: bays that are not in this portal. */
+export function readMpr(text, els) {
+  const rows = [], left = [], ym = {};
+  for (const ln of String(text).split(/\r?\n/)) {
+    const c = ln.split(ln.includes('\t') ? '\t' : '|').map(x => x.trim()), i = c.findIndex(x => /[a-z]{3}/i.test(x)); if (i < 0 || c.length - i < 6 || !c.slice(i + 1).some(x => day(x))) continue;
+    const e = bayNamed(c[i], els); if (!e || rows.some(r => r.el === e.id)) { left.push(c[i]); continue; } const r = { el: e.id };
+    MPR.forEach((k, j) => { const v = c[i + 1 + j]; if (!v) return;
+      if (k === 'hi') { const d = day(v), q = numb(v.replace(/[, ]*\d{1,2}[./-]\d{1,2}[./-]\d{4}.*$/, '')); if (q != null) r.hiMVAr = q; if (d) r.hiDate = d; }
+      else if (/date/i.test(k)) { if (day(v)) r[k] = day(v); } else if (/time/i.test(k)) { const t = v.match(/^(\d{1,2})[:.](\d{2})/); if (t && +t[1] < 24 && +t[2] < 60) r[k] = `${t[1].padStart(2, '0')}:${t[2]}`; }
+      else if (k === 'ct') { if (/^\d+\/\d+$/.test(v)) r.ct = v; } else if (numb(v) != null) r[k] = numb(v); });
+    for (const d of [r.date, r.mnDate]) if (d) ym[d.slice(0, 7)] = (ym[d.slice(0, 7)] || 0) + 1; rows.push(r);
+  }
+  return { rows, left, ym: Object.keys(ym).sort((a, b) => ym[b] - ym[a])[0] || '' };
+}

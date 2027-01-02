@@ -13,7 +13,7 @@ import { unzip } from './report.js';
 import { saveFile } from './pdf.js';
 import { C, nice, pct, tx, header, foot, xlsx, fitPaper, pdfOf, xlOf, docStyle, curveSeries, pointLabels } from './download.js';
 import { pairBars } from './flowdoc.js';
-import { MIN_FIELDS, minChecks, hasMin, asMin, lastCT } from './maxmin.js';
+import { MIN_FIELDS, minChecks, hasMin, asMin, lastCT, readMpr } from './maxmin.js';
 import { monthMM, allMM, elMM, pageMM, anyMin } from './mpr.js';
 import { addExport } from './pageexport.js';
 import { lv, lvToggle, bindLv, span, spanLabel, spanToggle, inSpan } from './lv.js';
@@ -506,6 +506,8 @@ function entryModal(ym0) {
   const now = new Date(), def = ym0 || ended()[0] || `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
   modal(`<h3>${icon('edit')} Enter maximum and minimum loading</h3>
     <form id="mlf" class="mlform"><label class="f">Month<input type="month" name="ym" value="${def}" required></label>
+    <details class="xsec" id="mprBox" style="margin:10px 0"><summary><h3>Paste from the MPR</h3></summary><p class="small muted">In the MPR's sheet “Monthly Max-Min” select the rows from the bay names to the CT ratio, copy, and paste here. The form below is filled; nothing is saved until you press Save month.</p>
+      <label class="f">Copied rows<textarea id="mprT" rows="4" spellcheck="false"></textarea></label><div class="row" style="margin-top:8px"><button type="button" class="btn" id="mprGo">Fill the form</button></div><p id="mprS" role="status"></p></details>
     <p class="small muted">For each element, the highest amps in the month with the MW, MVAr and voltage at that moment. MVA, % loading and the checks update as you type.</p>
     <div class="scroll"><table class="tbl mlin"><thead><tr><th class="l">Element</th><th>Amp</th><th>MW</th><th>MVAr</th><th>kV</th><th>Date</th><th>Time</th><th>MVA · %</th></tr></thead><tbody>
     ${MAXEL.map(e => `<tr data-el="${e.id}"><td class="l"><b>${esc(e.name)}</b></td>${['A', 'MW', 'MVAr', 'kV'].map(k => `<td><input name="${e.id}.${k}" inputmode="decimal" class="num" aria-label="${esc(e.name)} ${k}"></td>`).join('')}
@@ -528,6 +530,10 @@ function entryModal(ym0) {
       cm.innerHTML = low.map(c => `<div class="mlck ${c.lv}">${esc(c.t)}</div>`).join(''); cm.parentElement.hidden = !low.length; ck.innerHTML = top_.map(c => `<div class="mlck ${c.lv}">${esc(c.t)}</div>`).join(''); ck.parentElement.hidden = !top_.length; };
     form.ym.onchange = fill; form.oninput = ev => { const n = ev.target.name || ''; if (n.includes('.')) live(n.split('.')[0]); };
     fill();
+    $('#mprGo', card).onclick = () => { const m = readMpr($('#mprT', card).value, MAXEL), say = $('#mprS', card); if (!m.rows.length) { say.textContent = 'No row of the Max-Min sheet was found in this text. Copy the rows with the bay names and all columns.'; return; }
+      if (m.ym && m.ym !== form.ym.value) { form.ym.value = m.ym; fill(); } let over = 0;
+      for (const { el, ...v } of m.rows) { for (const [k, x] of Object.entries(v)) { const i = form[`${el}.${k}`]; if (k !== 'ct' && i.value && i.value !== String(x)) over++; i.value = x; } live(el); }
+      const miss = MAXEL.filter(e => !m.rows.some(r => r.el === e.id)).map(e => e.short); say.textContent = `${m.rows.length} bay${m.rows.length > 1 ? 's' : ''} filled for ${ymLong(form.ym.value)}.${over ? ` ${over} values differ from what was there before.` : ''}${m.left.length ? ` Not known here: ${m.left.join(', ')}.` : ''}${miss.length ? ` Not in the text: ${miss.join(', ')}.` : ''} Look through them, then press Save month.`; };
     form.onsubmit = async ev => { ev.preventDefault(); const all = MAXEL.map(e => read(e.id)), items = all.filter(r => ok(r.A) || ok(r.MW)), lone = all.find(r => hasMin(r) && !items.includes(r));
       if (lone) return toast(`${EL[lone.el].short}: enter the maximum too, the minimum is kept with it.`, 'warn', 5000);
       if (!items.length) return toast('Enter at least one element.', 'warn');
