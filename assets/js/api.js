@@ -164,8 +164,17 @@ export const api = {
     }
     const j = await call('login', { name, pin, remember: !!remember, withData: !store.localOnly, original: store.original }); this.pre = j.data && j.data.ok ? j.data : null; store.remember = !!remember; store.token = j.token; store.user = j.user; store.lastName = name; return j.user;
   },
+  /** Use the DMS sign-in of this browser, if there is one and it is not the one already in use. */
+  async fromDms() {
+    let t = null; try { t = JSON.parse(localStorage.getItem('dms.session')); } catch { }
+    if (!t || store.user?.sess === t) return;
+    try {
+      const u = await rpc('kea_session_check', { p_session: t }); if (!await masterState()) return;
+      store.remember = false; store.token = ''; store.user = { name: u.name, role: EPM_ROLE[String(u.role).toLowerCase()] || 'Viewer', id: u.id, epmRole: u.role, sess: t };
+    } catch { }   // not valid any more, or offline: the usual sign-in page
+  },
   takePre() { const p = this.pre; this.pre = null; return p; },
-  logout() { try { localStorage.removeItem('kea.dataCache'); } catch { } this.pre = null; const sess = store.user?.sess; if (sess && !store.demo) rpc('kea_logout', { p_session: sess }).catch(() => {}); store.token = ''; store.user = null; store.remember = false; sessionStorage.removeItem('kea.demoDb'); },
+  logout() { try { localStorage.removeItem('kea.dataCache'); } catch { } this.pre = null; const sess = store.user?.sess; if (sess && !store.demo) { rpc('kea_logout', { p_session: sess }).catch(() => {}); if (localStorage.getItem('dms.session') === JSON.stringify(sess)) { localStorage.removeItem('dms.session'); localStorage.removeItem('dms.open'); } } store.token = ''; store.user = null; store.remember = false; sessionStorage.removeItem('kea.demoDb'); },
   run(action, body = {}) { return store.demo ? demo.handle(action, body) : store.localOnly ? local(action, body) : store.master && store.user?.sess ? sb(action, body) : call(action, body); },
 };
 
